@@ -3,7 +3,6 @@ package com.fma11y.football.ui
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -409,26 +408,74 @@ class LeagueTableActivity : AppCompatActivity() {
     }
 
     private fun renderRulesAndHistoryTab() {
-        val sb = StringBuilder()
-        sb.append("Số đội tham dự: ${rulesSummary.clubCount} CLB • Tổng ${rulesSummary.totalRounds} vòng (lượt đi – lượt về)\n")
-        sb.append("Thứ tự phân hạng khi bằng điểm:\n")
-        rulesSummary.tiebreakersVi.forEachIndexed { idx, tb ->
-            sb.append("  ${idx + 1}. $tb\n")
+        val legsText = when (rulesSummary.legs) {
+            1 -> "vòng tròn 1 lượt"
+            2 -> "vòng tròn 2 lượt (lượt đi – lượt về)"
+            else -> "vòng tròn ${rulesSummary.legs} lượt"
         }
-        sb.append("\nVùng phân hạng:\n")
+
+        val structureSb = StringBuilder()
+        structureSb.append("Bộ quy tắc áp dụng: ${rulesSummary.ruleSourceLabel}\n")
+        structureSb.append("Số đội tham dự: ${rulesSummary.clubCount} CLB • $legsText • Tổng ${rulesSummary.totalRounds} vòng\n")
+        if (rulesSummary.seasonWindowVi.isNotBlank()) {
+            structureSb.append("Khung mùa giải: ${rulesSummary.seasonWindowVi}\n")
+        }
+        if (rulesSummary.prizeUnitGbp > 0) {
+            val formattedPrize = String.format(Locale.US, "%,d", rulesSummary.prizeUnitGbp)
+            structureSb.append("Mức thưởng phân hạng: £$formattedPrize / bậc xếp hạng\n")
+        }
+        structureSb.append("Lịch thi đấu: Dùng ngày thi đấu thật 1993–2050 và tự động kế thừa quy tắc năm 2050 cho các mùa giải dài hạn về sau.")
+        contentContainer.addView(
+            TalkBackHelpers.makeInfoCard(this, "1. Cấu trúc giải đấu — ${rulesSummary.divisionName}", structureSb.toString())
+        )
+
+        val promoSb = StringBuilder()
+        promoSb.append("Thứ tự phân hạng khi bằng điểm:\n")
+        rulesSummary.tiebreakersVi.forEachIndexed { idx, tb ->
+            promoSb.append("  ${idx + 1}. $tb\n")
+        }
+        promoSb.append("\nVùng phân hạng & Thăng xuống hạng:\n")
         if (rulesSummary.tier == 1) {
-            if (rulesSummary.clSpots > 0) sb.append("• Hạng 1–${rulesSummary.clSpots}: Dự Cúp C1 châu lục\n")
-            if (rulesSummary.elSpots > 0) sb.append("• Hạng ${rulesSummary.clSpots + 1}–${rulesSummary.clSpots + rulesSummary.elSpots}: Dự Cúp C2 châu lục\n")
+            if (rulesSummary.clSpots > 0) promoSb.append("• Hạng 1–${rulesSummary.clSpots}: Dự Cúp C1 châu lục\n")
+            if (rulesSummary.elSpots > 0) promoSb.append("• Hạng ${rulesSummary.clSpots + 1}–${rulesSummary.clSpots + rulesSummary.elSpots}: Dự Cúp C2 châu lục\n")
         } else {
-            if (rulesSummary.promoSpots > 0) sb.append("• Hạng 1–${rulesSummary.promoSpots}: Thăng hạng trực tiếp\n")
-            if (rulesSummary.playoffSpots > 0) sb.append("• Hạng ${rulesSummary.promoSpots + 1}–${rulesSummary.promoSpots + rulesSummary.playoffSpots}: Đá Play-off thăng hạng\n")
+            if (rulesSummary.promoSpots > 0) promoSb.append("• Hạng 1–${rulesSummary.promoSpots}: Thăng hạng trực tiếp\n")
+            if (rulesSummary.playoffSpots > 0) promoSb.append("• Hạng ${rulesSummary.promoSpots + 1}–${rulesSummary.promoSpots + rulesSummary.playoffSpots}: Đá Play-off thăng hạng\n")
+        }
+        if (rulesSummary.relegPlayoffSpots > 0) {
+            promoSb.append("• ${rulesSummary.relegPlayoffSpots} đội áp chót vùng nguy hiểm: Đá Play-off trụ hạng\n")
         }
         if (rulesSummary.relegationSpots > 0) {
-            sb.append("• ${rulesSummary.relegationSpots} đội cuối bảng: Xuống hạng\n")
+            promoSb.append("• ${rulesSummary.relegationSpots} đội cuối bảng: Xuống hạng trực tiếp")
+        } else if (rulesSummary.relegPlayoffSpots == 0) {
+            promoSb.append("• Không có suất xuống hạng trực tiếp ở giải này")
         }
-        sb.append("\nLịch thi đấu: Dùng ngày thi đấu thật theo dữ liệu 1993–2050 và tự động kế thừa quy tắc năm 2050 cho các mùa giải dài hạn về sau.")
+        contentContainer.addView(
+            TalkBackHelpers.makeInfoCard(this, "2. Luật phân hạng & Thăng xuống hạng", promoSb.toString().trim())
+        )
 
-        contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Thể thức & Luật ${rulesSummary.divisionName}", sb.toString()))
+        val twText = if (rulesSummary.transferWindowsVi.isNotEmpty()) {
+            rulesSummary.transferWindowsVi.joinToString("\n• ", prefix = "• ")
+        } else {
+            "• Theo lịch chuyển nhượng chuẩn FIFA (Hè & Đông)"
+        }
+        val regSb = StringBuilder()
+        regSb.append("Kỳ chuyển nhượng:\n$twText\n\n")
+        if (rulesSummary.registrationRuleVi.isNotBlank()) {
+            regSb.append("Quy định đăng ký & Ngoại binh:\n• ${rulesSummary.registrationRuleVi}\n\n")
+        }
+        if (rulesSummary.disciplineRuleVi.isNotBlank()) {
+            regSb.append("Kỷ luật thẻ phạt:\n• ${rulesSummary.disciplineRuleVi}")
+        }
+        contentContainer.addView(
+            TalkBackHelpers.makeInfoCard(this, "3. Chuyển nhượng, Đăng ký & Kỷ luật", regSb.toString().trim())
+        )
+
+        if (rulesSummary.cupSummaryVi.isNotBlank()) {
+            contentContainer.addView(
+                TalkBackHelpers.makeInfoCard(this, "4. Thể thức Cúp Quốc gia", rulesSummary.cupSummaryVi)
+            )
+        }
 
         val champions = CalendarDataRepository.getPastChampionsForDivision(this, activeDivisionId, 15)
         if (champions.isNotEmpty()) {

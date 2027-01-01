@@ -9,9 +9,9 @@ import com.fma11y.football.model.LeagueStandingRow
 import com.fma11y.football.model.LeagueTableMode
 import com.fma11y.football.model.SavedMatchReport
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.exp
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.random.Random
 
 class LeagueEngine(private val context: Context, careerId: String) {
@@ -46,6 +46,15 @@ class LeagueEngine(private val context: Context, careerId: String) {
             if (id != null && id > 0) id to c.name else null
         }
 
+        val rules = CalendarDataRepository.getLeagueRules(
+            context,
+            divisionId,
+            divName,
+            div?.tier ?: 1,
+            clubPairs.size
+        )
+        val legs = rules.legs.coerceIn(1, 4)
+
         val rng = Random(divisionId.hashCode().toLong() * 1009L + seasonYear.toLong() * 31L)
         val shuffled = clubPairs.shuffled(rng).toMutableList()
         val hasBye = shuffled.size % 2 != 0
@@ -53,7 +62,7 @@ class LeagueEngine(private val context: Context, careerId: String) {
 
         val n = shuffled.size
         val halfRounds = (n - 1).coerceAtLeast(1)
-        val totalRounds = halfRounds * 2
+        val totalRounds = halfRounds * legs
         val roundDates = CalendarDataRepository.getRoundEpochDays(context, divName, seasonYear, totalRounds)
 
         val fixtures = mutableListOf<LeagueFixture>()
@@ -77,49 +86,44 @@ class LeagueEngine(private val context: Context, careerId: String) {
         }
 
         var seq = 1
-        for (r in 0 until halfRounds) {
-            val epoch = roundDates.getOrElse(r) { NewsStore.toEpochDay(seasonYear, 8, 15) + r * 7 }
-            val label = CalendarDataRepository.epochDayToDateLabelVi(epoch)
-            firstLegRounds[r].forEach { (h, a) ->
-                fixtures.add(
-                    LeagueFixture(
-                        id = "${divisionId}_${seasonYear}_${seq++}",
-                        divisionId = divisionId,
-                        round = r + 1,
-                        epochDay = epoch,
-                        dateLabelVi = label,
-                        homeClubId = h.first,
-                        awayClubId = a.first,
-                        homeName = h.second,
-                        awayName = a.second
+        for (legIdx in 0 until legs) {
+            val swapHomeAway = legIdx % 2 == 1
+            for (r in 0 until halfRounds) {
+                val roundNum = legIdx * halfRounds + r + 1
+                val epoch = roundDates.getOrElse(roundNum - 1) {
+                    NewsStore.toEpochDay(seasonYear, 8, 15) + (roundNum - 1) * 7
+                }
+                val label = CalendarDataRepository.epochDayToDateLabelVi(epoch)
+                firstLegRounds[r].forEach { (h, a) ->
+                    val home = if (swapHomeAway) a else h
+                    val away = if (swapHomeAway) h else a
+                    fixtures.add(
+                        LeagueFixture(
+                            id = "${divisionId}_${seasonYear}_${seq++}",
+                            divisionId = divisionId,
+                            round = roundNum,
+                            epochDay = epoch,
+                            dateLabelVi = label,
+                            homeClubId = home.first,
+                            awayClubId = away.first,
+                            homeName = home.second,
+                            awayName = away.second
+                        )
                     )
-                )
-            }
-        }
-
-        for (r in 0 until halfRounds) {
-            val roundNum = halfRounds + r + 1
-            val epoch = roundDates.getOrElse(roundNum - 1) { NewsStore.toEpochDay(seasonYear, 8, 15) + (roundNum - 1) * 7 }
-            val label = CalendarDataRepository.epochDayToDateLabelVi(epoch)
-            firstLegRounds[r].forEach { (h, a) ->
-                fixtures.add(
-                    LeagueFixture(
-                        id = "${divisionId}_${seasonYear}_${seq++}",
-                        divisionId = divisionId,
-                        round = roundNum,
-                        epochDay = epoch,
-                        dateLabelVi = label,
-                        homeClubId = a.first,
-                        awayClubId = h.first,
-                        homeName = a.second,
-                        awayName = h.second
-                    )
-                )
+                }
             }
         }
 
         val realClubIds = clubPairs.map { it.first }
-        AppLogger.event("LEAGUE", "generated_season", "div" to divName, "year" to seasonYear, "clubs" to realClubIds.size, "fixtures" to fixtures.size)
+        AppLogger.event(
+            "LEAGUE",
+            "generated_season",
+            "div" to divName,
+            "year" to seasonYear,
+            "clubs" to realClubIds.size,
+            "legs" to legs,
+            "fixtures" to fixtures.size
+        )
         return LeagueSeasonState(
             divisionId = divisionId,
             divisionName = divName,
@@ -466,13 +470,26 @@ class LeagueEngine(private val context: Context, careerId: String) {
                 else -> {
                     val pDiff = b.pts - a.pts
                     if (pDiff != 0) return@Comparator pDiff
-                    if (rules.usesHeadToHead && mode == LeagueTableMode.OVERALL) {
-                        val ha = h2hPts[a.clubId to b.clubId] ?: 0
-                        val hb = h2hPts[b.clubId to a.clubId] ?: 0
-                        if (hb != ha) return@Comparator hb - ha
-                        val ga = h2hGd[a.clubId to b.clubId] ?: 0
-                        val gb = h2hGd[b.clubId to a.clubId] ?: 0
-                        if (gb != ga) return@Comparator gb - ga
+                    if (mode == LeagueTableMode.OVERALL) {
+                        for (code in rules.tieBreakerCodes) {
+                            val diff = when (code.lowercase(Locale.US)) {
+                                "h2h" -> {
+                                    val ha = h2hPts[a.clubId to b.clubId] ?: 0
+                                    val hb = h2hPts[b.clubId to a.clubId] ?: 0
+                                    if (hb != ha) hb - ha else {
+                                        val ga = h2hGd[a.clubId to b.clubId] ?: 0
+                                        val gb = h2hGd[b.clubId to a.clubId] ?: 0
+                                        gb - ga
+                                    }
+                                }
+                                "gd" -> b.gd - a.gd
+                                "gf" -> b.gf - a.gf
+                                "wins" -> b.w - a.w
+                                "away_goals" -> b.agf - a.agf
+                                else -> 0
+                            }
+                            if (diff != 0) return@Comparator diff
+                        }
                     }
                     val gdDiff = b.gd - a.gd
                     if (gdDiff != 0) return@Comparator gdDiff
@@ -522,6 +539,9 @@ class LeagueEngine(private val context: Context, careerId: String) {
 
     private fun resolveZoneTag(pos: Int, total: Int, rules: LeagueRulesSummary): String {
         if (rules.relegationSpots > 0 && pos > total - rules.relegationSpots) return "Xuống hạng"
+        if (rules.relegPlayoffSpots > 0 && pos > total - rules.relegationSpots - rules.relegPlayoffSpots) {
+            return "Play-off trụ hạng"
+        }
         if (rules.tier == 1) {
             if (pos <= rules.clSpots) return "Cúp C1"
             if (pos <= rules.clSpots + rules.elSpots) return "Cúp C2"

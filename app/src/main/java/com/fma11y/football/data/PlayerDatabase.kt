@@ -15,7 +15,7 @@ import java.util.zip.GZIPInputStream
 object PlayerDatabase {
     private const val DB_FILE_NAME = "fm2026.db"
     private const val ASSET_GZ_PATH = "data/2026/fm2026.db.bin"
-    private const val DB_SCHEMA_VERSION = 1
+    private const val DB_SCHEMA_VERSION = 2
 
     @Volatile
     private var db: SQLiteDatabase? = null

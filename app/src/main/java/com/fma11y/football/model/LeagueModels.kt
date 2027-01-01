@@ -175,7 +175,17 @@ data class LeagueRulesSummary(
     val elSpots: Int,
     val promoSpots: Int,
     val playoffSpots: Int,
-    val relegationSpots: Int
+    val relegationSpots: Int,
+    val legs: Int = 2,
+    val tieBreakerCodes: List<String> = listOf("gd", "gf", "h2h", "wins"),
+    val relegPlayoffSpots: Int = 0,
+    val seasonWindowVi: String = "",
+    val transferWindowsVi: List<String> = emptyList(),
+    val registrationRuleVi: String = "",
+    val disciplineRuleVi: String = "",
+    val cupSummaryVi: String = "",
+    val prizeUnitGbp: Int = 0,
+    val ruleSourceLabel: String = "Chuẩn Ngoại hạng Anh"
 )
 
 data class LeagueSeasonState(
