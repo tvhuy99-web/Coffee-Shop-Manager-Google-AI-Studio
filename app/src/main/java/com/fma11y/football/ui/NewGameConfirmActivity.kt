@@ -3,19 +3,24 @@ package com.fma11y.football.ui
 import android.content.Intent
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CareerStore
 import com.fma11y.football.data.WorldCatalog
+import com.fma11y.football.data.WorldGenerator
 import com.fma11y.football.model.LeagueLoadMode
 import com.fma11y.football.model.NewGameDraftHolder
 import com.fma11y.football.model.SavedCareerSummary
 import com.fma11y.football.model.StartRoleMode
 import java.util.UUID
+import java.util.concurrent.Executors
 
 class NewGameConfirmActivity : BaseScreenActivity() {
     private lateinit var saveNameInput: EditText
+    private var isCreatingCareer = false
 
     override fun screenTitle(): String = getString(R.string.ng_step4_title)
     override fun showBackButton(): Boolean = false
@@ -120,6 +125,7 @@ class NewGameConfirmActivity : BaseScreenActivity() {
         roleSummary: String,
         leaguesSummary: String
     ) {
+        if (isCreatingCareer) return
         val draft = NewGameDraftHolder.draft
         val cleanSaveName = draft.saveName.trim()
         if (cleanSaveName.isEmpty()) {
@@ -130,6 +136,7 @@ class NewGameConfirmActivity : BaseScreenActivity() {
             return
         }
 
+        isCreatingCareer = true
         val career = SavedCareerSummary(
             id = UUID.randomUUID().toString(),
             saveName = cleanSaveName,
@@ -145,15 +152,58 @@ class NewGameConfirmActivity : BaseScreenActivity() {
             clubId = if (draft.startRoleMode == StartRoleMode.CLUB) draft.selectedClubId.removePrefix("c_").toIntOrNull() ?: -1 else -1
         )
         CareerStore(this).saveCareer(career)
-        Toast.makeText(this, getString(R.string.ng_created_toast), Toast.LENGTH_SHORT).show()
+        val startYear = draft.season.substringBefore("/").toIntOrNull() ?: 2026
 
-        val mainIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val statusView = TextView(this).apply {
+            text = "Đang khởi tạo thế giới bóng đá ${draft.season}..."
+            textSize = 15f
+            setPadding(
+                TalkBackHelpers.dp(this@NewGameConfirmActivity, 20),
+                TalkBackHelpers.dp(this@NewGameConfirmActivity, 16),
+                TalkBackHelpers.dp(this@NewGameConfirmActivity, 20),
+                TalkBackHelpers.dp(this@NewGameConfirmActivity, 16)
+            )
         }
-        val gameIntent = Intent(this, GameMainActivity::class.java).apply {
-            putExtra(GameMainActivity.EXTRA_CAREER_ID, career.id)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Khởi tạo sự nghiệp mới")
+            .setView(statusView)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+        TalkBackHelpers.announce(statusView, "Đang khởi tạo thế giới bóng đá, vui lòng chờ vài giây.")
+
+        val executor = Executors.newSingleThreadExecutor()
+        executor.execute {
+            val summary = runCatching {
+                WorldGenerator.bootstrapWorldIfNeeded(applicationContext, career.id, startYear) { stepMsg ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            statusView.text = stepMsg
+                            TalkBackHelpers.announce(statusView, stepMsg)
+                        }
+                    }
+                }
+            }.getOrNull()
+            executor.shutdown()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    runCatching { dialog.dismiss() }
+                    val doneMsg = if (summary != null) {
+                        "Đã khởi tạo xong: bổ sung ${summary.addedClubs} CLB, ${summary.addedPlayers} cầu thủ và ${summary.addedStaff} nhân sự."
+                    } else {
+                        getString(R.string.ng_created_toast)
+                    }
+                    Toast.makeText(this, doneMsg, Toast.LENGTH_SHORT).show()
+                    val mainIntent = Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    val gameIntent = Intent(this, GameMainActivity::class.java).apply {
+                        putExtra(GameMainActivity.EXTRA_CAREER_ID, career.id)
+                    }
+                    startActivities(arrayOf(mainIntent, gameIntent))
+                    finish()
+                }
+            }
         }
-        startActivities(arrayOf(mainIntent, gameIntent))
-        finish()
     }
 }

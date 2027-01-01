@@ -68,7 +68,12 @@ class GameMainActivity : AppCompatActivity() {
         career = allSaves.firstOrNull { it.id == requestedId } ?: allSaves.firstOrNull()
 
         val startYear = career?.season?.substringBefore("/")?.toIntOrNull() ?: 2026
-        newsStore = NewsStore(this, career?.id ?: "")
+        val activeCareerId = career?.id ?: ""
+        if (activeCareerId.isNotBlank()) {
+            com.fma11y.football.data.CareerWorldDb.setActiveCareer(this, activeCareerId)
+            WorldCatalog.applyCareerOverlay(this, activeCareerId)
+        }
+        newsStore = NewsStore(this, activeCareerId)
         leagueEngine = LeagueEngine(this, career?.id ?: "")
         inboxState = newsStore.load(startYear)
         ensureUserLeagueSeason()

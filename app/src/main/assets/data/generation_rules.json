@@ -1,0 +1,36 @@
+{
+  "version": "2026.2",
+  "bootstrap": {
+    "minDivisionClubs": 10,
+    "minSquadSize": 22,
+    "positionMinQuotas": {
+      "gk": 2,
+      "def": 6,
+      "mid": 6,
+      "fwd": 4
+    },
+    "ageMin": 18,
+    "ageMax": 32,
+    "caSpread": 12,
+    "paBonusMax": 18,
+    "contractYearsMin": 1,
+    "contractYearsMax": 4,
+    "coreStaffRoles": ["manager", "assistant", "physio", "scout"],
+    "genClubIdStart": 100000,
+    "genPersonIdStart": 1000000
+  },
+  "annualRollover": {
+    "caGrowthMaxAge": 24,
+    "caPrimeMaxAge": 30,
+    "retirementMinAgeOutfield": 33,
+    "retirementMaxAgeOutfield": 40,
+    "retirementMinAgeGk": 35,
+    "retirementMaxAgeGk": 42,
+    "exPlayerToStaffChance": 0.18,
+    "exPlayerToStaffMinRep": 110,
+    "youthIntakeEnabled": false,
+    "youthIntakePerClubMin": 3,
+    "youthIntakePerClubMax": 5
+  },
+  "clubSuffixes": ["FC", "United", "SC", "Athletic", "City", "Sporting", "Club"]
+}

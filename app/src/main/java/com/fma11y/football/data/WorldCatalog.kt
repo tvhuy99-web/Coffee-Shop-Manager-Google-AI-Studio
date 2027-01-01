@@ -18,6 +18,7 @@ object WorldCatalog {
     private var _nations: List<NationInfo> = emptyList()
     private var _playableNations: List<NationInfo> = emptyList()
     private var _divisions: List<DivisionInfo> = emptyList()
+    private var baseClubs: List<ClubInfo> = emptyList()
     private var _clubs: List<ClubInfo> = emptyList()
 
     private var nationMap: Map<String, NationInfo> = emptyMap()
@@ -96,6 +97,7 @@ object WorldCatalog {
             _nations = parsedNations
             _playableNations = parsedNations.filter { it.playable }
             _divisions = parsedDivs
+            baseClubs = parsedClubs
             _clubs = parsedClubs
 
             nationMap = parsedNations.associateBy { it.code }
@@ -108,6 +110,21 @@ object WorldCatalog {
             loaded = true
             val elapsed = SystemClock.elapsedRealtime() - startMs
             AppLogger.metric("WORLD", "load_world_2026", "${elapsed}ms nations=${_nations.size} divs=${_divisions.size} clubs=${_clubs.size}")
+        }
+    }
+
+    fun applyCareerOverlay(context: Context, careerId: String) {
+        ensureLoaded(context)
+        if (careerId.isBlank()) return
+        val extra = CareerWorldDb.loadGeneratedClubs(context, careerId)
+        synchronized(this) {
+            val merged = LinkedHashMap<String, ClubInfo>(baseClubs.size + extra.size)
+            baseClubs.forEach { merged[it.id] = it }
+            extra.forEach { merged[it.id] = it }
+            val list = merged.values.toList()
+            _clubs = list
+            clubMap = merged
+            clubsByDivision = list.groupBy { it.divisionId }
         }
     }
 

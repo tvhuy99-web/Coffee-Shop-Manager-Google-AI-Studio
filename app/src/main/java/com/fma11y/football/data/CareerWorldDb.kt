@@ -1,0 +1,328 @@
+package com.fma11y.football.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import com.fma11y.football.model.ClubInfo
+import com.fma11y.football.model.PlayerDetail
+import com.fma11y.football.model.PlayerSummary
+import com.fma11y.football.model.PositionFormatter
+import com.fma11y.football.model.StaffSummary
+
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS gen_clubs (
+                id INTEGER PRIMARY KEY,
+                division_id TEXT NOT NULL,
+                nation_code TEXT NOT NULL,
+                name TEXT NOT NULL,
+                budget_m REAL DEFAULT 0.5,
+                reputation INTEGER DEFAULT 1500,
+                stadium_name TEXT DEFAULT '',
+                training INTEGER DEFAULT 10
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_gen_clubs_div ON gen_clubs(division_id)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS gen_people (
+                id INTEGER PRIMARY KEY,
+                first_name TEXT NOT NULL,
+                second_name TEXT NOT NULL,
+                common_name TEXT DEFAULT '',
+                birth_year INTEGER NOT NULL,
+                nation_id INTEGER DEFAULT -1,
+                club_id INTEGER DEFAULT -1,
+                job TEXT DEFAULT 'player',
+                is_player INTEGER DEFAULT 1,
+                is_staff INTEGER DEFAULT 0,
+                wage INTEGER DEFAULT 500,
+                value INTEGER DEFAULT 10000,
+                squad_number INTEGER DEFAULT 0,
+                ca INTEGER DEFAULT 80,
+                pa INTEGER DEFAULT 90,
+                rep INTEGER DEFAULT 60,
+                pos_blob BLOB,
+                attr_blob BLOB,
+                pers_blob BLOB,
+                contract_end TEXT DEFAULT ''
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_gen_people_club ON gen_people(club_id, is_player, is_staff)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS people_overrides (
+                person_id INTEGER PRIMARY KEY,
+                club_id INTEGER NOT NULL,
+                ca INTEGER NOT NULL,
+                pa INTEGER NOT NULL,
+                wage INTEGER NOT NULL,
+                value INTEGER NOT NULL,
+                contract_end TEXT DEFAULT '',
+                retired INTEGER DEFAULT 0,
+                job TEXT DEFAULT 'player',
+                is_player INTEGER DEFAULT 1,
+                is_staff INTEGER DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_po_club ON people_overrides(club_id)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS meta (
+                k TEXT PRIMARY KEY,
+                v TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    }
+}
+
+data class PersonOverrideRow(
+    val personId: Int,
+    val clubId: Int,
+    val ca: Int,
+    val pa: Int,
+    val wage: Int,
+    val value: Int,
+    val contractEnd: String,
+    val retired: Boolean,
+    val job: String,
+    val isPlayer: Boolean,
+    val isStaff: Boolean
+)
+
+object CareerWorldDb {
+    @Volatile
+    private var activeCareerId: String = ""
+
+    @Volatile
+    private var helper: CareerWorldOpenHelper? = null
+
+    private fun dbNameFor(careerId: String): String {
+        val safe = careerId.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "default" }
+        return "fm_a11y_world_$safe.db"
+    }
+
+    fun setActiveCareer(context: Context, careerId: String) {
+        val clean = careerId.trim()
+        if (clean.isEmpty()) return
+        synchronized(this) {
+            if (activeCareerId == clean && helper != null) return
+            runCatching { helper?.close() }
+            activeCareerId = clean
+            helper = CareerWorldOpenHelper(context.applicationContext, dbNameFor(clean))
+        }
+    }
+
+    fun getActiveCareerId(): String = activeCareerId
+
+    fun getWritableDb(context: Context, careerId: String): SQLiteDatabase {
+        setActiveCareer(context, careerId)
+        return helper!!.writableDatabase
+    }
+
+    fun getReadableDbIfActive(): SQLiteDatabase? {
+        if (activeCareerId.isBlank()) return null
+        return runCatching { helper?.readableDatabase }.getOrNull()
+    }
+
+    fun isBootstrapped(context: Context, careerId: String): Boolean {
+        val db = getWritableDb(context, careerId)
+        db.rawQuery("SELECT v FROM meta WHERE k = 'bootstrapped' LIMIT 1", null).use { c ->
+            return c.moveToFirst() && c.getString(0) == "1"
+        }
+    }
+
+    fun getMeta(context: Context, careerId: String, key: String): String {
+        val db = getWritableDb(context, careerId)
+        db.rawQuery("SELECT v FROM meta WHERE k = ? LIMIT 1", arrayOf(key)).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else ""
+        }
+    }
+
+    fun setMeta(db: SQLiteDatabase, key: String, value: String) {
+        db.execSQL("INSERT OR REPLACE INTO meta(k, v) VALUES(?, ?)", arrayOf(key, value))
+    }
+
+    fun loadGeneratedClubs(context: Context, careerId: String): List<ClubInfo> {
+        setActiveCareer(context, careerId)
+        val db = getReadableDbIfActive() ?: return emptyList()
+        val out = mutableListOf<ClubInfo>()
+        db.rawQuery(
+            "SELECT id, division_id, name, budget_m, reputation FROM gen_clubs ORDER BY reputation DESC, name ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getInt(0)
+                out.add(
+                    ClubInfo(
+                        id = "c_$id",
+                        divisionId = c.getString(1),
+                        name = c.getString(2),
+                        transferBudgetGbpMillions = c.getDouble(3),
+                        mediaPrediction = "Nửa dưới BXH",
+                        boardExpectation = "Nỗ lực trụ hạng thành công"
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun loadOverridesMap(): Map<Int, PersonOverrideRow> {
+        val db = getReadableDbIfActive() ?: return emptyMap()
+        val map = HashMap<Int, PersonOverrideRow>()
+        db.rawQuery(
+            "SELECT person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff FROM people_overrides",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val row = PersonOverrideRow(
+                    personId = c.getInt(0),
+                    clubId = c.getInt(1),
+                    ca = c.getInt(2),
+                    pa = c.getInt(3),
+                    wage = c.getInt(4),
+                    value = c.getInt(5),
+                    contractEnd = c.getString(6) ?: "",
+                    retired = c.getInt(7) == 1,
+                    job = c.getString(8) ?: "player",
+                    isPlayer = c.getInt(9) == 1,
+                    isStaff = c.getInt(10) == 1
+                )
+                map[row.personId] = row
+            }
+        }
+        return map
+    }
+
+    fun getGeneratedSquadForClub(clubId: Int): List<PlayerSummary> {
+        val db = getReadableDbIfActive() ?: return emptyList()
+        val out = mutableListOf<PlayerSummary>()
+        db.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM gen_people WHERE club_id = ? AND is_player = 1 ORDER BY ca DESC, second_name ASC",
+            arrayOf(clubId.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val common = c.getString(3) ?: ""
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                val posBlob = c.getBlob(12)
+                out.add(
+                    PlayerSummary(
+                        id = c.getInt(0),
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        squadNumber = c.getInt(7),
+                        ca = c.getInt(8),
+                        pa = c.getInt(9),
+                        wage = c.getInt(10),
+                        value = c.getInt(11),
+                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun getGeneratedStaffForClub(clubId: Int): List<StaffSummary> {
+        val db = getReadableDbIfActive() ?: return emptyList()
+        val out = mutableListOf<StaffSummary>()
+        db.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, wage FROM gen_people WHERE club_id = ? AND is_staff = 1 ORDER BY ca DESC, second_name ASC",
+            arrayOf(clubId.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val common = c.getString(3) ?: ""
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                out.add(
+                    StaffSummary(
+                        id = c.getInt(0),
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        jobVi = PositionFormatter.formatJobVi(c.getString(7) ?: "coach"),
+                        ca = c.getInt(8),
+                        wage = c.getInt(9)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun getGeneratedPlayerDetail(personId: Int): PlayerDetail? {
+        val db = getReadableDbIfActive() ?: return null
+        db.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob, attr_blob, pers_blob FROM gen_people WHERE id = ? LIMIT 1",
+            arrayOf(personId.toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            val common = c.getString(3) ?: ""
+            val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+            val pos = c.getBlob(12) ?: ByteArray(12)
+            val attr = c.getBlob(13) ?: ByteArray(42)
+            val pers = c.getBlob(14) ?: ByteArray(8)
+            val summary = PlayerSummary(
+                id = c.getInt(0),
+                displayName = full,
+                birthYear = c.getInt(4),
+                nationId = c.getInt(5),
+                clubId = c.getInt(6),
+                squadNumber = c.getInt(7),
+                ca = c.getInt(8),
+                pa = c.getInt(9),
+                wage = c.getInt(10),
+                value = c.getInt(11),
+                positionLabelVi = PositionFormatter.formatPosition(pos)
+            )
+            return PlayerDetail(summary, pos, attr, pers)
+        }
+    }
+
+    fun searchGeneratedPlayers(query: String, limit: Int): List<PlayerSummary> {
+        val db = getReadableDbIfActive() ?: return emptyList()
+        val like = "%${query.trim()}%"
+        val out = mutableListOf<PlayerSummary>()
+        db.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM gen_people WHERE is_player = 1 AND (first_name LIKE ? OR second_name LIKE ? OR common_name LIKE ?) ORDER BY ca DESC LIMIT ?",
+            arrayOf(like, like, like, limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val common = c.getString(3) ?: ""
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                val posBlob = c.getBlob(12)
+                out.add(
+                    PlayerSummary(
+                        id = c.getInt(0),
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        squadNumber = c.getInt(7),
+                        ca = c.getInt(8),
+                        pa = c.getInt(9),
+                        wage = c.getInt(10),
+                        value = c.getInt(11),
+                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                    )
+                )
+            }
+        }
+        return out
+    }
+}

@@ -99,6 +99,11 @@ object PlayerDatabase {
                 )
             }
         }
+        val gen = CareerWorldDb.getGeneratedSquadForClub(clubId)
+        if (gen.isNotEmpty()) {
+            list.addAll(gen)
+            list.sortWith(compareByDescending<PlayerSummary> { it.ca }.thenBy { it.displayName })
+        }
         AppLogger.metric("DB", "squad_club_$clubId", "${list.size} players")
         return list
     }
@@ -127,10 +132,18 @@ object PlayerDatabase {
                 )
             }
         }
+        val gen = CareerWorldDb.getGeneratedStaffForClub(clubId)
+        if (gen.isNotEmpty()) {
+            list.addAll(gen)
+            list.sortWith(compareByDescending<StaffSummary> { it.ca }.thenBy { it.displayName })
+        }
         return list
     }
 
     fun getPlayerDetail(context: Context, personId: Int): PlayerDetail? {
+        if (personId >= 1_000_000) {
+            return CareerWorldDb.getGeneratedPlayerDetail(personId)
+        }
         val database = ensureReady(context)
         database.rawQuery(
             "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob, attr_blob, pers_blob FROM people WHERE id = ? LIMIT 1",
@@ -189,6 +202,12 @@ object PlayerDatabase {
                     )
                 )
             }
+        }
+        val gen = CareerWorldDb.searchGeneratedPlayers(clean, limit)
+        if (gen.isNotEmpty()) {
+            list.addAll(gen)
+            list.sortByDescending { it.ca }
+            if (list.size > limit) return list.take(limit)
         }
         return list
     }
