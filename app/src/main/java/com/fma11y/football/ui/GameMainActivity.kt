@@ -26,6 +26,7 @@ import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
+import com.fma11y.football.data.TransferAiEngine
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.WorldCatalog
 import com.fma11y.football.data.WorldGenerator
@@ -528,8 +529,8 @@ class GameMainActivity : AppCompatActivity() {
     private fun buildTransferTab(): LinearLayout {
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layout.addView(
-            TalkBackHelpers.makeActionButton(this, getString(R.string.game_transfer_center), R.color.bg_surface) {
-                showPendingFeatureDialog(getString(R.string.game_transfer_center))
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_transfer_center), R.color.bg_button_primary) {
+                openTransferCenter()
             }
         )
         layout.addView(
@@ -553,6 +554,18 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         return layout
+    }
+
+    private fun openTransferCenter() {
+        val intent = Intent(this, TransferCenterActivity::class.java).apply {
+            putExtra(TransferCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(TransferCenterActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(TransferCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(TransferCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(TransferCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(TransferCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+        }
+        startActivity(intent)
     }
 
     private fun showBoardConfidenceDialog() {
@@ -866,6 +879,17 @@ class GameMainActivity : AppCompatActivity() {
                 cupEngine.simulatePastCupMatches(contCup, epoch)
             }
         }
+
+        val userDivId = userSeasonState?.divisionId ?: resolveUserDivisionId()
+        TransferAiEngine(this, career?.id ?: "").runDailyAiMarketTick(
+            userClubId = clubId,
+            userDivisionId = userDivId,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
+        )
 
         val added = career?.let {
             NewsGenerator.generateDailyNews(this, it, clubId, inboxState)

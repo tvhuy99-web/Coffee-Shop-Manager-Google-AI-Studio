@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.18.0-rust-headless-replay"
+        versionCode = 13
+        versionName = "0.19.0-transfer-ai"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

@@ -17,23 +17,34 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
+import com.fma11y.football.data.CalendarDataRepository
+import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
+import com.fma11y.football.data.TransferAiEngine
 import com.fma11y.football.data.WorldCatalog
 import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerFormatters
 import com.fma11y.football.model.ProfileReadMode
+import com.fma11y.football.model.TransferOffer
+import com.fma11y.football.model.TransferOfferStatus
+import java.util.UUID
+import kotlin.math.roundToInt
 
 class PlayerProfileActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PLAYER_ID = "extra_player_id"
         const val EXTRA_CAREER_ID = "extra_career_id"
         const val EXTRA_USER_CLUB_ID = "extra_user_club_id"
+        const val EXTRA_CURRENT_YEAR = "extra_current_year"
+        const val EXTRA_CURRENT_MONTH = "extra_current_month"
+        const val EXTRA_EPOCH_DAY = "extra_epoch_day"
     }
 
     private lateinit var settingsStore: SettingsStore
     private lateinit var playerState: PlayerStateStore
+    private lateinit var transferEngine: TransferAiEngine
     private lateinit var headingView: TextView
     private lateinit var moreOptionsButton: Button
     private lateinit var contentContainer: LinearLayout
@@ -46,6 +57,9 @@ class PlayerProfileActivity : AppCompatActivity() {
     private var playerId: Int = -1
     private var careerId: String = ""
     private var userClubId: Int = -1
+    private var currentYear: Int = 2026
+    private var currentMonth: Int = 8
+    private var currentEpochDay: Int = 0
     private var detail: PlayerDetail? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,7 +69,11 @@ class PlayerProfileActivity : AppCompatActivity() {
         playerId = intent.getIntExtra(EXTRA_PLAYER_ID, -1)
         careerId = intent.getStringExtra(EXTRA_CAREER_ID) ?: ""
         userClubId = intent.getIntExtra(EXTRA_USER_CLUB_ID, -1)
+        currentYear = intent.getIntExtra(EXTRA_CURRENT_YEAR, 2026)
+        currentMonth = intent.getIntExtra(EXTRA_CURRENT_MONTH, 8)
+        currentEpochDay = intent.getIntExtra(EXTRA_EPOCH_DAY, 0)
         playerState = PlayerStateStore(this, careerId)
+        transferEngine = TransferAiEngine(this, careerId)
         detail = PlayerDatabase.getPlayerDetail(this, playerId)
 
         val root = LinearLayout(this).apply {
@@ -201,7 +219,7 @@ class PlayerProfileActivity : AppCompatActivity() {
         val gp = settingsStore.loadGameplay()
         val s = d.summary
         val age = PlayerFormatters.ageFromBirthYear(s.birthYear)
-        val clubLabel = if (playerState.isReleased(s.id)) "Cầu thủ tự do" else WorldCatalog.clubNameByIntId(s.clubId)
+        val clubLabel = if (playerState.isReleased(s.id) || s.clubId <= 0) "Cầu thủ tự do" else WorldCatalog.clubNameByIntId(s.clubId)
         val squadNum = if (s.squadNumber > 0) "Số áo: ${s.squadNumber}\n" else ""
         val valueStr = PlayerFormatters.formatMoney(s.value, gp.currency)
         val wageStr = PlayerFormatters.formatWage(s.wage, gp.currency, gp.wagePeriod)
@@ -330,30 +348,33 @@ class PlayerProfileActivity : AppCompatActivity() {
         val gp = settingsStore.loadGameplay()
         val s = d.summary
         val isFree = playerState.isReleased(s.id) || s.clubId <= 0
+        val valInfo = transferEngine.computeFairValuation(s, currentYear, currentMonth)
         val contractBody = if (isFree) {
             "Đang là cầu thủ tự do, chưa ký hợp đồng với câu lạc bộ nào."
         } else {
             val squadTeam = if (isOwnPlayer() && playerState.isInReserves(s.id)) "Đội dự bị" else "Đội hình chính"
             val wageStr = PlayerFormatters.formatWage(s.wage, gp.currency, gp.wagePeriod)
             val role = playerState.getSquadStatus(s.id)
-            "Câu lạc bộ: ${WorldCatalog.clubNameByIntId(s.clubId)}\nĐội trực thuộc: $squadTeam\nMức lương: $wageStr\nVai trò trong đội: $role\nThời hạn: Đến hết mùa 2027/28 (Hợp đồng bảo vệ)"
+            val bosmanNote = if (valInfo.isBosmanEligible) " (Đủ điều kiện ký miễn phí Luật Bosman)" else ""
+            "Câu lạc bộ: ${WorldCatalog.clubNameByIntId(s.clubId)}\nĐội trực thuộc: $squadTeam\nMức lương: $wageStr\nVai trò trong đội: $role\nThời hạn: ${valInfo.contractEnd} (còn ${valInfo.contractMonthsLeft} tháng)$bosmanNote"
         }
         contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Chi tiết hợp đồng", contractBody))
 
         val valueStr = PlayerFormatters.formatMoney(s.value, gp.currency)
+        val fairStr = if (valInfo.fairFeeGbp > 0) PlayerFormatters.formatMoney(valInfo.fairFeeGbp, gp.currency) else "Miễn phí"
         val trfStatus = playerState.getTransferStatus(s.id)
         val askPrice = playerState.getAskingPriceGbp(s.id)
-        val askStr = if (askPrice > 0) PlayerFormatters.formatMoney(askPrice, gp.currency) else "Tự động theo định giá"
+        val askStr = if (askPrice > 0) PlayerFormatters.formatMoney(askPrice, gp.currency) else PlayerFormatters.formatMoney(valInfo.askingPriceGbp, gp.currency)
         val activeOffer = playerState.getActiveOfferLabel(s.id)
         val offerLine = if (activeOffer.isNotBlank()) "\nĐề nghị hiện tại: $activeOffer" else ""
 
-        val transferBody = "Giá trị hiện tại: $valueStr\nTrạng thái chuyển nhượng: $trfStatus\nGiá yêu cầu: $askStr$offerLine"
+        val transferBody = "Giá trị cơ bản: $valueStr\nĐịnh giá thị trường công bằng: $fairStr\nTrạng thái chuyển nhượng: $trfStatus\nGiá yêu cầu dự kiến: $askStr\nNhận định CLB chủ quản: ${valInfo.sellerReluctanceVi}$offerLine"
         contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Tình trạng chuyển nhượng", transferBody))
     }
 
     private fun renderHistoryTab(d: PlayerDetail) {
         val s = d.summary
-        val clubName = if (playerState.isReleased(s.id)) "Tự do" else WorldCatalog.clubNameByIntId(s.clubId)
+        val clubName = if (playerState.isReleased(s.id) || s.clubId <= 0) "Tự do" else WorldCatalog.clubNameByIntId(s.clubId)
         val body = "Mùa 2026/27 • $clubName • 0 trận • 0 bàn • Điểm TB: 0.0\n\nLịch sử thi đấu các mùa tiếp theo và danh hiệu sẽ tự động ghi nhận khi bạn tiến hành sự nghiệp."
         contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Lịch sử sự nghiệp", body))
     }
@@ -363,6 +384,7 @@ class PlayerProfileActivity : AppCompatActivity() {
         val s = d.summary
         val own = isOwnPlayer()
         val isFree = playerState.isReleased(s.id) || s.clubId <= 0
+        val valInfo = transferEngine.computeFairValuation(s, currentYear, currentMonth)
         val actions = mutableListOf<Pair<String, () -> Unit>>()
 
         if (own) {
@@ -376,11 +398,7 @@ class PlayerProfileActivity : AppCompatActivity() {
             )
             actions.add("Đặt trạng thái chuyển nhượng / cho mượn" to { showTransferStatusDialog(d) })
             actions.add("Đặt vai trò trong đội" to { showSquadStatusDialog(d) })
-            actions.add("Đề nghị hợp đồng mới" to {
-                playerState.setActiveOfferLabel(s.id, "Đang đàm phán gia hạn hợp đồng mới")
-                renderCurrentTab()
-                announceAction("Đã gửi đề nghị gia hạn hợp đồng mới cho ${s.displayName}.")
-            })
+            actions.add("Đề nghị hợp đồng mới" to { showContractRenewalDialog(d) })
             actions.add("Chào bán / chào mượn cho CLB khác" to { showOfferToClubsDialog(d) })
             actions.add("Nói chuyện với cầu thủ" to { showTalkToPlayerDialog(d) })
             actions.add("Kỷ luật cầu thủ" to { showDisciplineDialog(d) })
@@ -406,22 +424,15 @@ class PlayerProfileActivity : AppCompatActivity() {
             } })
         } else {
             if (isFree) {
-                actions.add("Đề nghị ký hợp đồng tự do" to {
-                    playerState.setActiveOfferLabel(s.id, "Đã gửi đề nghị ký hợp đồng tự do")
-                    renderCurrentTab()
-                    announceAction("Đã gửi đề nghị ký hợp đồng tự do tới ${s.displayName}.")
-                })
+                actions.add("Đề nghị ký hợp đồng tự do (Miễn phí)" to { showFreeOrBosmanNegotiation(d, isFree = true) })
                 actions.add("Mời thử việc (1 đến 4 tuần)" to { showTrialDialog(d) })
             } else {
+                if (valInfo.isBosmanEligible) {
+                    actions.add("Ký miễn phí theo Luật Bosman (HĐ ≤ 6 tháng)" to { showFreeOrBosmanNegotiation(d, isFree = false) })
+                }
                 actions.add("Đề nghị mua" to { showTransferBidDialog(d, isLoan = false) })
                 actions.add("Đề nghị mượn" to { showTransferBidDialog(d, isLoan = true) })
-                actions.add("Hỏi giá chuyển nhượng" to {
-                    val gp = settingsStore.loadGameplay()
-                    val est = PlayerFormatters.formatMoney((s.value * 1.25).toInt().coerceAtLeast(10000), gp.currency)
-                    playerState.setActiveOfferLabel(s.id, "Đã gửi thư hỏi giá (ước tính $est)")
-                    renderCurrentTab()
-                    announceAction("Đã gửi thư hỏi giá ${s.displayName}. Mức giá tham khảo khoảng $est.")
-                })
+                actions.add("Hỏi giá chuyển nhượng" to { showEnquiryDialog(d) })
             }
             if (playerState.getActiveOfferLabel(s.id).isNotBlank()) {
                 actions.add("Rút đề nghị đang gửi" to {
@@ -480,6 +491,105 @@ class PlayerProfileActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showEnquiryDialog(d: PlayerDetail) {
+        val gp = settingsStore.loadGameplay()
+        val s = d.summary
+        val valInfo = transferEngine.computeFairValuation(s, currentYear, currentMonth)
+        val clubName = WorldCatalog.clubNameByIntId(s.clubId)
+        val fairStr = PlayerFormatters.formatMoney(valInfo.fairFeeGbp, gp.currency)
+        val askStr = PlayerFormatters.formatMoney(valInfo.askingPriceGbp, gp.currency)
+        val msg = "$clubName phản hồi thư hỏi giá cho ${s.displayName}:\n\n" +
+            "• Giá yêu cầu mong muốn: $askStr\n" +
+            "• Định giá thị trường công bằng: $fairStr\n" +
+            "• Hợp đồng hiện tại: đến ${valInfo.contractEnd} (còn ${valInfo.contractMonthsLeft} tháng)\n" +
+            "• Thái độ CLB: ${valInfo.sellerReluctanceVi}\n\n" +
+            valInfo.explanationVi
+        playerState.setActiveOfferLabel(s.id, "Đã hỏi giá (CLB đòi $askStr)")
+        renderCurrentTab()
+        AlertDialog.Builder(this)
+            .setTitle("Kết quả hỏi giá chuyển nhượng")
+            .setMessage(msg)
+            .setPositiveButton("Đề nghị mua ngay") { _, _ -> showTransferBidDialog(d, isLoan = false) }
+            .setNegativeButton(getString(R.string.ng_close), null)
+            .show()
+        announceAction("$clubName yêu cầu mức giá khoảng $askStr cho ${s.displayName}.")
+    }
+
+    private fun showContractRenewalDialog(d: PlayerDetail) {
+        val gp = settingsStore.loadGameplay()
+        val s = d.summary
+        val expWage = transferEngine.expectedWeeklyWage(s, userClubId)
+        val wageChoices = listOf(
+            expWage,
+            (expWage * 1.12).roundToInt(),
+            (expWage * 1.25).roundToInt()
+        )
+        val wageLabels = wageChoices.mapIndexed { idx, w ->
+            val tag = when (idx) {
+                0 -> "Đúng kỳ vọng"
+                1 -> "Tăng nhẹ (+12%)"
+                else -> "Hậu hĩnh (+25%)"
+            }
+            "$tag: ${PlayerFormatters.formatWage(w, gp.currency, gp.wagePeriod)}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Gia hạn hợp đồng với ${s.displayName}")
+            .setItems(wageLabels) { _, wIdx ->
+                val chosenWage = wageChoices[wIdx]
+                val yearsArr = arrayOf("2 năm", "3 năm", "4 năm", "5 năm")
+                AlertDialog.Builder(this)
+                    .setTitle("Chọn thời hạn gia hạn")
+                    .setItems(yearsArr) { _, yIdx ->
+                        val years = yIdx + 2
+                        val role = playerState.getSquadStatus(s.id)
+                        val (accepted, msg) = transferEngine.evaluatePlayerContract(
+                            detail = d,
+                            targetClubId = userClubId,
+                            offeredWage = chosenWage,
+                            contractYears = years,
+                            promisedRoleVi = if (role.contains("Trụ cột")) "Ngôi sao chủ lực" else "Đá chính"
+                        )
+                        if (accepted) {
+                            val newEnd = "${currentYear + years}-06-30"
+                            val currentTier = CareerWorldDb.loadSquadTierOverrides()[s.id]?.first ?: CareerWorldDb.TIER_FIRST
+                            CareerWorldDb.applyPlayerTransfer(
+                                context = this,
+                                careerId = careerId,
+                                personId = s.id,
+                                newClubId = userClubId,
+                                newCa = s.ca,
+                                newPa = s.pa,
+                                newWage = chosenWage,
+                                newValue = s.value,
+                                newContractEnd = newEnd,
+                                newTier = currentTier
+                            )
+                            detail = PlayerDatabase.getPlayerDetail(this, playerId)
+                            playerState.setActiveOfferLabel(s.id, "")
+                            renderCurrentTab()
+                            AlertDialog.Builder(this)
+                                .setTitle("Gia hạn thành công!")
+                                .setMessage("${s.displayName} đã ký gia hạn đến $newEnd với mức lương ${PlayerFormatters.formatWage(chosenWage, gp.currency, gp.wagePeriod)}.")
+                                .setPositiveButton(getString(R.string.confirm), null)
+                                .show()
+                            announceAction("Đã gia hạn hợp đồng thành công cho ${s.displayName} đến $newEnd.")
+                        } else {
+                            AlertDialog.Builder(this)
+                                .setTitle("Cầu thủ chưa đồng ý gia hạn")
+                                .setMessage(msg)
+                                .setPositiveButton(getString(R.string.confirm), null)
+                                .show()
+                            announceAction(msg)
+                        }
+                    }
+                    .setNegativeButton(getString(R.string.cancel), null)
+                    .show()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
     private fun showTransferStatusDialog(d: PlayerDetail) {
         val options = arrayOf("Không rao bán", "Đang rao bán", "Cho mượn", "Yêu cầu chuyển nhượng")
         val current = options.indexOf(playerState.getTransferStatus(d.summary.id)).coerceAtLeast(0)
@@ -518,15 +628,52 @@ class PlayerProfileActivity : AppCompatActivity() {
     }
 
     private fun showOfferToClubsDialog(d: PlayerDetail) {
-        val options = arrayOf("Chào bán cho các CLB khác", "Chào cho mượn tới các CLB khác")
+        val gp = settingsStore.loadGameplay()
+        val s = d.summary
+        val valInfo = transferEngine.computeFairValuation(s, currentYear, currentMonth)
+        val fairFee = valInfo.fairFeeGbp
+        val discountFee = (fairFee * 0.85).roundToInt().coerceAtLeast(25_000)
+        val options = arrayOf(
+            "Chào bán giá thị trường (${PlayerFormatters.formatMoney(fairFee, gp.currency)})",
+            "Chào bán nhanh giảm 15% (${PlayerFormatters.formatMoney(discountFee, gp.currency)})",
+            "Chào cho mượn tới các CLB khác"
+        )
         AlertDialog.Builder(this)
-            .setTitle("Chào cầu thủ cho CLB khác")
+            .setTitle("Chào ${s.displayName} cho các CLB khác")
             .setItems(options) { _, which ->
-                val status = if (which == 0) "Đang rao bán" else "Cho mượn"
-                playerState.setTransferStatus(d.summary.id, status)
-                playerState.setActiveOfferLabel(d.summary.id, options[which])
+                val isLoan = which == 2
+                val askFee = when (which) {
+                    0 -> fairFee
+                    1 -> discountFee
+                    else -> 0
+                }
+                playerState.setTransferStatus(s.id, if (isLoan) "Cho mượn" else "Đang rao bán")
+                val offers = transferEngine.offerPlayerToAiClubs(
+                    player = s,
+                    userClubId = userClubId,
+                    askingFeeGbp = askFee,
+                    isLoan = isLoan,
+                    currentYear = currentYear,
+                    currentMonth = currentMonth,
+                    currentEpochDay = currentEpochDay
+                )
+                val summary = if (offers.isEmpty()) {
+                    "Chưa có CLB AI nào gửi đề nghị ngay lúc này cho ${s.displayName}. Cầu thủ đã được đưa lên danh sách chuyển nhượng."
+                } else {
+                    val listText = offers.joinToString("\n") { o ->
+                        val deal = if (o.isLoan) "Mượn (trả ${o.loanWagePct}% lương)" else PlayerFormatters.formatMoney(o.upfrontFeeGbp, gp.currency)
+                        "• ${o.toClubName}: $deal"
+                    }
+                    "Có ${offers.size} CLB đã gửi đề nghị chính thức cho ${s.displayName}:\n\n$listText\n\nHãy mở Trung tâm chuyển nhượng → Đề nghị đến để Chấp nhận, Đòi tăng giá hoặc Từ chối."
+                }
+                playerState.setActiveOfferLabel(s.id, if (offers.isEmpty()) "Đang rao bán" else "Có ${offers.size} CLB hỏi mua/mượn")
                 renderCurrentTab()
-                announceAction("Đã ${options[which].lowercase()} cho ${d.summary.displayName}.")
+                AlertDialog.Builder(this)
+                    .setTitle("Kết quả chào bán")
+                    .setMessage(summary)
+                    .setPositiveButton(getString(R.string.confirm), null)
+                    .show()
+                announceAction(if (offers.isEmpty()) "Chưa có CLB nào gửi đề nghị ngay lúc này." else "Có ${offers.size} câu lạc bộ đã gửi đề nghị cho ${s.displayName}.")
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()
@@ -586,30 +733,258 @@ class PlayerProfileActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showFreeOrBosmanNegotiation(d: PlayerDetail, isFree: Boolean) {
+        if (userClubId <= 0) {
+            announceAction("Bạn cần dẫn dắt một câu lạc bộ để ký hợp đồng với cầu thủ.")
+            return
+        }
+        val s = d.summary
+        val state = transferEngine.loadState(userClubId)
+        val offer = TransferOffer(
+            id = UUID.randomUUID().toString(),
+            playerId = s.id,
+            playerName = s.displayName,
+            positionVi = s.positionLabelVi,
+            age = (currentYear - s.birthYear).coerceIn(15, 45),
+            ca = s.ca,
+            pa = s.pa,
+            fromClubId = if (isFree) -1 else s.clubId,
+            fromClubName = if (isFree) "Cầu thủ tự do" else WorldCatalog.clubNameByIntId(s.clubId),
+            toClubId = userClubId,
+            toClubName = WorldCatalog.clubNameByIntId(userClubId),
+            isLoan = false,
+            isBosman = true,
+            upfrontFeeGbp = 0,
+            installmentFeeGbp = 0,
+            sellOnPct = 0,
+            npvFeeGbp = 0,
+            status = TransferOfferStatus.ACCEPTED_BY_CLUB,
+            createdEpochDay = currentEpochDay,
+            isIncomingToUser = false
+        )
+        state.offers.add(0, offer)
+        transferEngine.saveState(state)
+        showPlayerContractStep(d, offer)
+    }
+
     private fun showTransferBidDialog(d: PlayerDetail, isLoan: Boolean) {
+        if (userClubId <= 0) {
+            announceAction("Bạn cần dẫn dắt một câu lạc bộ để gửi đề nghị chuyển nhượng.")
+            return
+        }
         val gp = settingsStore.loadGameplay()
+        val s = d.summary
+        val state = transferEngine.loadState(userClubId)
+        val valInfo = transferEngine.computeFairValuation(s, currentYear, currentMonth)
+
         if (isLoan) {
-            val terms = arrayOf("Mượn 3 tháng", "Mượn nửa mùa giải", "Mượn hết mùa giải")
+            val wagePcts = listOf(40, 60, 80, 100)
+            val labels = wagePcts.map { "Mượn hết mùa (bạn trả $it% lương)" }.toTypedArray()
             AlertDialog.Builder(this)
-                .setTitle("Đề nghị mượn ${d.summary.displayName}")
-                .setItems(terms) { _, which ->
-                    playerState.setActiveOfferLabel(d.summary.id, "Đề nghị ${terms[which]}")
-                    renderCurrentTab()
-                    announceAction("Đã gửi đề nghị ${terms[which].lowercase()} cho ${d.summary.displayName}.")
+                .setTitle("Đề nghị mượn ${s.displayName}")
+                .setItems(labels) { _, which ->
+                    val offer = TransferOffer(
+                        id = UUID.randomUUID().toString(),
+                        playerId = s.id,
+                        playerName = s.displayName,
+                        positionVi = s.positionLabelVi,
+                        age = (currentYear - s.birthYear).coerceIn(15, 45),
+                        ca = s.ca,
+                        pa = s.pa,
+                        fromClubId = s.clubId,
+                        fromClubName = WorldCatalog.clubNameByIntId(s.clubId),
+                        toClubId = userClubId,
+                        toClubName = WorldCatalog.clubNameByIntId(userClubId),
+                        isLoan = true,
+                        isBosman = false,
+                        upfrontFeeGbp = 0,
+                        installmentFeeGbp = 0,
+                        sellOnPct = 0,
+                        npvFeeGbp = 0,
+                        loanWagePct = wagePcts[which],
+                        createdEpochDay = currentEpochDay,
+                        isIncomingToUser = false
+                    )
+                    handleClubBidEvaluation(d, state, offer)
                 }
                 .setNegativeButton(getString(R.string.cancel), null)
                 .show()
             return
         }
-        val base = d.summary.value.coerceAtLeast(50000)
-        val offers = listOf(base, (base * 1.2).toInt(), (base * 1.5).toInt())
-        val labels = offers.map { "Trả giá ${PlayerFormatters.formatMoney(it, gp.currency)}" }.toTypedArray()
+
+        val fair = valInfo.fairFeeGbp.coerceAtLeast(30_000)
+        val low = (fair * 0.85).roundToInt()
+        val high = valInfo.askingPriceGbp
+        val splitUpfront = (fair * 0.65).roundToInt()
+        val splitInst = (fair * 0.40).roundToInt()
+
+        data class BidPkg(val label: String, val upfront: Int, val inst: Int, val sellOn: Int)
+        val packages = listOf(
+            BidPkg("Trả thấp thăm dò: ${PlayerFormatters.formatMoney(low, gp.currency)} trả ngay", low, 0, 0),
+            BidPkg("Đúng giá thị trường: ${PlayerFormatters.formatMoney(fair, gp.currency)} trả ngay", fair, 0, 0),
+            BidPkg("Trả góp linh hoạt: ${PlayerFormatters.formatMoney(splitUpfront, gp.currency)} ngay + ${PlayerFormatters.formatMoney(splitInst, gp.currency)} trả góp + 15% bán lại", splitUpfront, splitInst, 15),
+            BidPkg("Đáp ứng giá yêu cầu: ${PlayerFormatters.formatMoney(high, gp.currency)} trả ngay", high, 0, 0)
+        )
+        val budgetStr = PlayerFormatters.formatMoney(state.userBudgetGbp.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), gp.currency)
+
         AlertDialog.Builder(this)
-            .setTitle("Đề nghị mua ${d.summary.displayName}")
-            .setItems(labels) { _, which ->
-                playerState.setActiveOfferLabel(d.summary.id, labels[which])
-                renderCurrentTab()
-                announceAction("Đã gửi đề nghị mua ${d.summary.displayName}: ${labels[which]}.")
+            .setTitle("Bước 1: Đề nghị mua ${s.displayName} (Ngân sách: $budgetStr)")
+            .setItems(packages.map { it.label }.toTypedArray()) { _, which ->
+                val pkg = packages[which]
+                if (pkg.upfront.toLong() > state.userBudgetGbp) {
+                    announceAction("Ngân sách chuyển nhượng hiện tại ($budgetStr) không đủ để trả trước ${PlayerFormatters.formatMoney(pkg.upfront, gp.currency)}.")
+                    return@setItems
+                }
+                val offer = TransferOffer(
+                    id = UUID.randomUUID().toString(),
+                    playerId = s.id,
+                    playerName = s.displayName,
+                    positionVi = s.positionLabelVi,
+                    age = (currentYear - s.birthYear).coerceIn(15, 45),
+                    ca = s.ca,
+                    pa = s.pa,
+                    fromClubId = s.clubId,
+                    fromClubName = WorldCatalog.clubNameByIntId(s.clubId),
+                    toClubId = userClubId,
+                    toClubName = WorldCatalog.clubNameByIntId(userClubId),
+                    isLoan = false,
+                    isBosman = false,
+                    upfrontFeeGbp = pkg.upfront,
+                    installmentFeeGbp = pkg.inst,
+                    sellOnPct = pkg.sellOn,
+                    npvFeeGbp = 0,
+                    createdEpochDay = currentEpochDay,
+                    isIncomingToUser = false
+                )
+                handleClubBidEvaluation(d, state, offer)
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun handleClubBidEvaluation(d: PlayerDetail, state: com.fma11y.football.model.TransferMarketState, offer: TransferOffer) {
+        val (status, responseVi) = transferEngine.evaluateClubBid(offer, d.summary, currentYear, currentMonth)
+        state.offers.add(0, offer)
+        transferEngine.saveState(state)
+        playerState.setActiveOfferLabel(d.summary.id, status.labelVi)
+        renderCurrentTab()
+
+        when (status) {
+            TransferOfferStatus.ACCEPTED_BY_CLUB -> {
+                AlertDialog.Builder(this)
+                    .setTitle("CLB chủ quản đã đồng ý!")
+                    .setMessage(responseVi)
+                    .setPositiveButton("Bước 2: Đàm phán hợp đồng cầu thủ") { _, _ ->
+                        showPlayerContractStep(d, offer)
+                    }
+                    .setNegativeButton("Để sau", null)
+                    .show()
+                announceAction(responseVi)
+            }
+            TransferOfferStatus.COUNTERED -> {
+                AlertDialog.Builder(this)
+                    .setTitle("CLB chủ quản phản đề nghị")
+                    .setMessage(responseVi)
+                    .setPositiveButton("Chấp nhận & đàm phán cầu thủ") { _, _ ->
+                        if (!offer.isLoan && offer.upfrontFeeGbp.toLong() > state.userBudgetGbp) {
+                            announceAction("Ngân sách chuyển nhượng không đủ để đáp ứng mức phản đề nghị này.")
+                            return@setPositiveButton
+                        }
+                        offer.status = TransferOfferStatus.ACCEPTED_BY_CLUB
+                        transferEngine.saveState(state)
+                        showPlayerContractStep(d, offer)
+                    }
+                    .setNegativeButton("Để sau", null)
+                    .show()
+                announceAction(responseVi)
+            }
+            else -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Đề nghị bị từ chối")
+                    .setMessage(responseVi)
+                    .setPositiveButton(getString(R.string.confirm), null)
+                    .show()
+                announceAction(responseVi)
+            }
+        }
+    }
+
+    private fun showPlayerContractStep(d: PlayerDetail, offer: TransferOffer) {
+        val gp = settingsStore.loadGameplay()
+        val s = d.summary
+        val expWage = transferEngine.expectedWeeklyWage(s, userClubId)
+        val wageChoices = listOf(
+            (expWage * 0.90).roundToInt(),
+            expWage,
+            (expWage * 1.15).roundToInt(),
+            (expWage * 1.30).roundToInt()
+        )
+        val wageLabels = wageChoices.mapIndexed { idx, w ->
+            val tag = when (idx) {
+                0 -> "Tiết kiệm (-10%)"
+                1 -> "Đúng kỳ vọng"
+                2 -> "Hấp dẫn (+15%)"
+                else -> "Hậu hĩnh (+30%)"
+            }
+            "$tag: ${PlayerFormatters.formatWage(w, gp.currency, gp.wagePeriod)}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Bước 2: Chọn mức lương cho ${s.displayName}")
+            .setItems(wageLabels) { _, wIdx ->
+                val chosenWage = wageChoices[wIdx]
+                val roles = arrayOf("Ngôi sao chủ lực", "Đá chính", "Xoay tua", "Dự bị U21")
+                AlertDialog.Builder(this)
+                    .setTitle("Chọn vai trò cam kết trong đội")
+                    .setItems(roles) { _, rIdx ->
+                        val chosenRole = roles[rIdx]
+                        val yearsArr = arrayOf("2 năm", "3 năm", "4 năm", "5 năm")
+                        AlertDialog.Builder(this)
+                            .setTitle("Chọn thời hạn hợp đồng")
+                            .setItems(yearsArr) { _, yIdx ->
+                                val years = yIdx + 2
+                                val (accepted, msg) = transferEngine.evaluatePlayerContract(
+                                    detail = d,
+                                    targetClubId = userClubId,
+                                    offeredWage = chosenWage,
+                                    contractYears = years,
+                                    promisedRoleVi = chosenRole
+                                )
+                                val state = transferEngine.loadState(userClubId)
+                                val stored = state.offers.firstOrNull { it.id == offer.id } ?: offer
+                                stored.proposedWageWeekly = chosenWage
+                                stored.proposedContractYears = years
+                                stored.promisedRoleVi = chosenRole
+                                stored.lastResponseVi = msg
+                                if (accepted) {
+                                    val dateLabel = CalendarDataRepository.epochDayToDateLabelVi(currentEpochDay)
+                                    transferEngine.completeTransfer(state, stored, userClubId, currentYear, currentEpochDay, dateLabel)
+                                    detail = PlayerDatabase.getPlayerDetail(this, playerId)
+                                    renderCurrentTab()
+                                    AlertDialog.Builder(this)
+                                        .setTitle("Hoàn tất chuyển nhượng!")
+                                        .setMessage("$msg\n\n${s.displayName} đã chính thức gia nhập ${WorldCatalog.clubNameByIntId(userClubId)}.")
+                                        .setPositiveButton(getString(R.string.confirm), null)
+                                        .show()
+                                    announceAction("Hoàn tất chuyển nhượng! ${s.displayName} đã gia nhập đội bóng của bạn.")
+                                } else {
+                                    stored.status = TransferOfferStatus.FAILED_PLAYER
+                                    transferEngine.saveState(state)
+                                    playerState.setActiveOfferLabel(s.id, "Cầu thủ từ chối hợp đồng")
+                                    renderCurrentTab()
+                                    AlertDialog.Builder(this)
+                                        .setTitle("Cầu thủ từ chối hợp đồng")
+                                        .setMessage(msg)
+                                        .setPositiveButton(getString(R.string.confirm), null)
+                                        .show()
+                                    announceAction(msg)
+                                }
+                            }
+                            .setNegativeButton(getString(R.string.cancel), null)
+                            .show()
+                    }
+                    .setNegativeButton(getString(R.string.cancel), null)
+                    .show()
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()

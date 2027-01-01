@@ -384,4 +384,96 @@ object CareerWorldDb {
         }
         return out
     }
+
+    fun applyPlayerTransfer(
+        context: Context,
+        careerId: String,
+        personId: Int,
+        newClubId: Int,
+        newCa: Int,
+        newPa: Int,
+        newWage: Int,
+        newValue: Int,
+        newContractEnd: String,
+        newTier: String = TIER_FIRST
+    ) {
+        val db = getWritableDb(context, careerId)
+        val cleanTier = when (newTier) {
+            TIER_U21 -> TIER_U21
+            TIER_U18 -> TIER_U18
+            else -> TIER_FIRST
+        }
+        if (personId >= 1_000_000) {
+            db.execSQL(
+                "UPDATE gen_people SET club_id = ?, wage = ?, value = ?, contract_end = ?, squad_tier = ? WHERE id = ?",
+                arrayOf(newClubId, newWage, newValue, newContractEnd, cleanTier, personId)
+            )
+        } else {
+            db.execSQL(
+                "INSERT OR REPLACE INTO people_overrides(person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff) VALUES(?, ?, ?, ?, ?, ?, ?, 0, 'player', 1, 0)",
+                arrayOf(personId, newClubId, newCa, newPa, newWage, newValue, newContractEnd)
+            )
+        }
+        db.execSQL(
+            "INSERT OR REPLACE INTO squad_tier_overrides(person_id, squad_tier, u21_match_fit) VALUES(?, ?, 0)",
+            arrayOf(personId, cleanTier)
+        )
+    }
+
+    fun loadPersonOverridesMap(): Map<Int, PersonOverrideRow> {
+        val db = getReadableDbIfActive() ?: return emptyMap()
+        val out = HashMap<Int, PersonOverrideRow>()
+        db.rawQuery(
+            "SELECT person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff FROM people_overrides",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getInt(0)
+                out[id] = PersonOverrideRow(
+                    personId = id,
+                    clubId = c.getInt(1),
+                    ca = c.getInt(2),
+                    pa = c.getInt(3),
+                    wage = c.getInt(4),
+                    value = c.getInt(5),
+                    contractEnd = c.getString(6) ?: "",
+                    retired = c.getInt(7) == 1,
+                    job = c.getString(8) ?: "player",
+                    isPlayer = c.getInt(9) == 1,
+                    isStaff = c.getInt(10) == 1
+                )
+            }
+        }
+        return out
+    }
+
+    fun getPersonOverride(personId: Int): PersonOverrideRow? {
+        val db = getReadableDbIfActive() ?: return null
+        db.rawQuery(
+            "SELECT person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff FROM people_overrides WHERE person_id = ? LIMIT 1",
+            arrayOf(personId.toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return PersonOverrideRow(
+                personId = c.getInt(0),
+                clubId = c.getInt(1),
+                ca = c.getInt(2),
+                pa = c.getInt(3),
+                wage = c.getInt(4),
+                value = c.getInt(5),
+                contractEnd = c.getString(6) ?: "",
+                retired = c.getInt(7) == 1,
+                job = c.getString(8) ?: "player",
+                isPlayer = c.getInt(9) == 1,
+                isStaff = c.getInt(10) == 1
+            )
+        }
+    }
+
+    fun getGeneratedContractEnd(personId: Int): String {
+        val db = getReadableDbIfActive() ?: return ""
+        db.rawQuery("SELECT contract_end FROM gen_people WHERE id = ? LIMIT 1", arrayOf(personId.toString())).use { c ->
+            return if (c.moveToFirst()) (c.getString(0) ?: "") else ""
+        }
+    }
 }

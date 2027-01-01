@@ -83,6 +83,7 @@ object PlayerDatabase {
         }
         val database = ensureReady(context)
         val overrides = CareerWorldDb.loadSquadTierOverrides()
+        val personOverrides = CareerWorldDb.loadPersonOverridesMap()
         val byId = LinkedHashMap<Int, PlayerSummary>()
 
         database.rawQuery(
@@ -91,6 +92,8 @@ object PlayerDatabase {
         ).use { c ->
             while (c.moveToNext()) {
                 val id = c.getInt(0)
+                val pov = personOverrides[id]
+                if (pov != null && (pov.retired || pov.clubId != clubId)) continue
                 val ov = overrides[id]
                 val effectiveTier = ov?.first ?: CareerWorldDb.TIER_FIRST
                 val matchFitU21 = ov?.second == true
@@ -105,14 +108,53 @@ object PlayerDatabase {
                     displayName = full,
                     birthYear = c.getInt(4),
                     nationId = c.getInt(5),
-                    clubId = c.getInt(6),
+                    clubId = pov?.clubId ?: c.getInt(6),
                     squadNumber = c.getInt(7),
-                    ca = c.getInt(8),
-                    pa = c.getInt(9),
-                    wage = c.getInt(10),
-                    value = c.getInt(11),
+                    ca = pov?.ca ?: c.getInt(8),
+                    pa = pov?.pa ?: c.getInt(9),
+                    wage = pov?.wage ?: c.getInt(10),
+                    value = pov?.value ?: c.getInt(11),
                     positionLabelVi = PositionFormatter.formatPosition(posBlob)
                 )
+            }
+        }
+
+        val incomingIds = personOverrides.values
+            .filter { !it.retired && it.isPlayer && it.clubId == clubId && !byId.containsKey(it.personId) }
+            .map { it.personId }
+        if (incomingIds.isNotEmpty()) {
+            val ph = incomingIds.joinToString(",") { "?" }
+            val args = incomingIds.map { it.toString() }.toTypedArray()
+            database.rawQuery(
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE id IN ($ph)",
+                args
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getInt(0)
+                    val pov = personOverrides[id] ?: continue
+                    val ov = overrides[id]
+                    val effectiveTier = ov?.first ?: CareerWorldDb.TIER_FIRST
+                    val matchFitU21 = ov?.second == true
+                    val include = effectiveTier == cleanTier ||
+                        (cleanTier == CareerWorldDb.TIER_U21 && effectiveTier == CareerWorldDb.TIER_FIRST && matchFitU21)
+                    if (!include) continue
+                    val common = c.getString(3)
+                    val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                    val posBlob = c.getBlob(12)
+                    byId[id] = PlayerSummary(
+                        id = id,
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = pov.clubId,
+                        squadNumber = c.getInt(7),
+                        ca = pov.ca,
+                        pa = pov.pa,
+                        wage = pov.wage,
+                        value = pov.value,
+                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                    )
+                }
             }
         }
 
@@ -183,17 +225,19 @@ object PlayerDatabase {
             val pos = c.getBlob(12) ?: ByteArray(0)
             val attr = c.getBlob(13) ?: ByteArray(0)
             val pers = c.getBlob(14) ?: ByteArray(0)
+            val pid = c.getInt(0)
+            val pov = CareerWorldDb.getPersonOverride(pid)
             val summary = PlayerSummary(
-                id = c.getInt(0),
+                id = pid,
                 displayName = full,
                 birthYear = c.getInt(4),
                 nationId = c.getInt(5),
-                clubId = c.getInt(6),
+                clubId = pov?.clubId ?: c.getInt(6),
                 squadNumber = c.getInt(7),
-                ca = c.getInt(8),
-                pa = c.getInt(9),
-                wage = c.getInt(10),
-                value = c.getInt(11),
+                ca = pov?.ca ?: c.getInt(8),
+                pa = pov?.pa ?: c.getInt(9),
+                wage = pov?.wage ?: c.getInt(10),
+                value = pov?.value ?: c.getInt(11),
                 positionLabelVi = PositionFormatter.formatPosition(pos)
             )
             return PlayerDetail(summary, pos, attr, pers)
@@ -384,5 +428,67 @@ object PlayerDatabase {
         database.rawQuery(sql, null).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
         }
+    }
+
+    fun getPlayerContractEnd(context: Context, personId: Int): String {
+        if (personId >= 1_000_000) {
+            return CareerWorldDb.getGeneratedContractEnd(personId)
+        }
+        CareerWorldDb.getPersonOverride(personId)?.contractEnd?.takeIf { it.isNotBlank() }?.let { return it }
+        val database = ensureReady(context)
+        return runCatching {
+            database.rawQuery("SELECT contract_end FROM people WHERE id = ? LIMIT 1", arrayOf(personId.toString())).use { c ->
+                if (c.moveToFirst()) (c.getString(0) ?: "") else ""
+            }
+        }.getOrDefault("")
+    }
+
+    fun getFreeAndExpiringPlayers(context: Context, maxContractYear: Int, limit: Int = 50): List<PlayerSummary> {
+        val database = ensureReady(context)
+        val povMap = CareerWorldDb.loadPersonOverridesMap()
+        val list = mutableListOf<PlayerSummary>()
+        runCatching {
+            database.rawQuery(
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob, contract_end FROM people WHERE is_player = 1 AND (club_id <= 0 OR (contract_end != '' AND contract_end <= ?)) ORDER BY ca DESC LIMIT ?",
+                arrayOf("$maxContractYear-06-30", (limit * 2).toString())
+            ).use { c ->
+                while (c.moveToNext() && list.size < limit) {
+                    val id = c.getInt(0)
+                    val pov = povMap[id]
+                    if (pov != null && pov.retired) continue
+                    val effClub = pov?.clubId ?: c.getInt(6)
+                    val effEnd = pov?.contractEnd?.takeIf { it.isNotBlank() } ?: (c.getString(13) ?: "")
+                    if (effClub > 0 && effEnd.isNotBlank() && effEnd > "$maxContractYear-06-30") continue
+                    val common = c.getString(3)
+                    val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                    val posBlob = c.getBlob(12)
+                    list.add(
+                        PlayerSummary(
+                            id = id,
+                            displayName = full,
+                            birthYear = c.getInt(4),
+                            nationId = c.getInt(5),
+                            clubId = effClub,
+                            squadNumber = c.getInt(7),
+                            ca = pov?.ca ?: c.getInt(8),
+                            pa = pov?.pa ?: c.getInt(9),
+                            wage = pov?.wage ?: c.getInt(10),
+                            value = pov?.value ?: c.getInt(11),
+                            positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                        )
+                    )
+                }
+            }
+        }
+        return list
+    }
+
+    fun getClubMeta(context: Context, clubId: Int): Pair<Int, Int> {
+        val database = ensureReady(context)
+        return runCatching {
+            database.rawQuery("SELECT reputation, training FROM clubs_detail WHERE id = ? LIMIT 1", arrayOf(clubId.toString())).use { c ->
+                if (c.moveToFirst()) (c.getInt(0) to c.getInt(1)) else (2500 to 10)
+            }
+        }.getOrDefault(2500 to 10)
     }
 }
