@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.13.0-news-system"
+        versionCode = 6
+        versionName = "0.13.1-news-expanded"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

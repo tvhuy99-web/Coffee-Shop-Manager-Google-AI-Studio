@@ -13,6 +13,7 @@ import com.fma11y.football.model.SavedCareerSummary
 import com.fma11y.football.model.SavedMatchReport
 import com.fma11y.football.model.TimeSlice
 import org.json.JSONArray
+import java.util.Locale
 import kotlin.random.Random
 
 object NewsGenerator {
@@ -33,7 +34,51 @@ object NewsGenerator {
 
     private val newspapers = listOf(
         "Thể Thao 24h", "Nhật Báo Bóng Đá", "Bóng Đá Thế Giới",
-        "The Football Chronicle", "L'Équipe Quốc Tế", "Gazzetta Châu Âu", "Kicker Quốc Tế"
+        "The Football Chronicle", "L'Équipe Quốc Tế", "Gazzetta Châu Âu",
+        "Kicker Quốc Tế", "Marca Quốc Tế", "Tạp chí Chiến Thuật 90'",
+        "Thời Báo Sân Cỏ", "Bản Tin Bóng Đá Châu Âu", "Diễn Đàn Túc Cầu",
+        "World Soccer Review", "Bóng Đá Toàn Cảnh", "Tin Nhanh Chuyển Nhượng",
+        "Tạp chí Khán Đài"
+    )
+
+    private val agentNames = listOf(
+        "Jorge Mendes-Silva", "Marco Bernardi", "David Whitaker", "Lukas Hoffmann",
+        "Pierre Laurent", "Carlos Mendoza", "Henrik Lindqvist", "Paolo Moretti",
+        "Tomás Delgado", "Sébastien Girard", "Martin O'Connor", "Bram van Dijk",
+        "Đặng Minh Khôi", "Trần Quốc Bảo", "Rafael Oliveira", "Stefan Novak"
+    )
+
+    private val chairmanNames = listOf(
+        "Hội đồng Quản trị", "Chủ tịch Richard Sterling", "Chủ tịch Roberto Conti",
+        "Chủ tịch Jean-Luc Moreau", "Chủ tịch Andreas Weber", "Chủ tịch Miguel Torres",
+        "Chủ tịch Nguyễn Hoàng Nam", "Chủ tịch Arthur Pendelton", "Tập đoàn Đầu tư Thể thao",
+        "Chủ tịch Kenji Takahashi", "Chủ tịch Anders Holm", "Chủ tịch Carlos Herrera"
+    )
+
+    private val scoutNames = listOf(
+        "Trưởng tuyển trạch Liam Gallagher", "Tuyển trạch viên Matteo Rossi",
+        "Tuyển trạch viên Hans Müller", "Tuyển trạch viên Olivier Blanc",
+        "Tuyển trạch viên Diego Navarro", "Tuyển trạch viên Lê Văn Hải",
+        "Tuyển trạch viên Jan de Vries", "Tuyển trạch viên Viktor Petrov",
+        "Tuyển trạch viên Callum Reid", "Tuyển trạch viên Thiago Costa",
+        "Tuyển trạch viên Mikkel Sørensen", "Tuyển trạch viên Phạm Đức Anh"
+    )
+
+    private val coachNames = listOf(
+        "Trợ lý Steve Harrison", "HLV chuyên môn Luca Ferretti",
+        "Trợ lý Markus Brandt", "Trợ lý Julien Lefèvre",
+        "HLV chuyên môn Sergio Molina", "Trợ lý Nguyễn Thành Công",
+        "HLV thể lực Kevin Doyle", "Trợ lý Henrik Olsen",
+        "HLV tấn công Bruno Teixeira", "HLV phòng ngự Franco Baresi-Jr",
+        "Trợ lý Vũ Minh Tuấn", "HLV thủ môn Petr Horák"
+    )
+
+    private val physioNames = listOf(
+        "Bác sĩ trưởng Dr. Claire Evans", "Bác sĩ Dr. Lorenzo Bellini",
+        "Chuyên gia vật lý trị liệu Dr. Klaus Becker", "Bác sĩ Dr. Sophie Martin",
+        "Bác sĩ Dr. Javier Ruiz", "Bác sĩ trưởng Trần Minh Đức",
+        "Bác sĩ Dr. Hannah Lind", "Chuyên gia phục hồi Dr. Paul Davies",
+        "Bác sĩ Dr. Elena Costa", "Bác sĩ Nguyễn Thị Lan Anh"
     )
 
     private val injuriesVi = listOf(
@@ -46,15 +91,55 @@ object NewsGenerator {
         "cảm cúm nặng" to "4 ngày",
         "va chạm vùng ống đồng" to "1 tuần",
         "rách cơ đùi" to "4 tuần",
-        "viêm gân Achilles" to "6 tuần"
+        "viêm gân Achilles" to "6 tuần",
+        "căng cơ lưng dưới" to "12 ngày",
+        "chấn thương cổ tay" to "10 ngày",
+        "đau gân kheo nhẹ" to "9 ngày",
+        "tụ máu bắp đùi" to "6 ngày"
     )
 
     private val positionsVi = listOf(
         "Tiền vệ cánh trái", "Tiền vệ trung tâm", "Hậu vệ phải",
-        "Tiền vệ tấn công", "Trung vệ", "Tiền đạo cắm"
+        "Tiền vệ tấn công", "Trung vệ", "Tiền đạo cắm",
+        "Tiền vệ phòng ngự", "Hậu vệ trái", "Tiền vệ cánh phải", "Thủ môn"
     )
 
-    private val routineIntlCodes = setOf("COMP_INTL_CALLUP", "COMP_INTL_U21_CALLUP", "COMP_INTL_REPORT")
+    private val tacticStylesVi = listOf(
+        "pressing tầm cao", "phòng ngự phản công sắc bén", "kiểm soát bóng chủ động",
+        "tấn công biên tốc độ", "chuyển trạng thái nhanh", "sơ đồ 3 trung vệ linh hoạt",
+        "phối hợp ngắn trung lộ", "bóng dài trực diện", "khối phòng ngự tầm trung chặt chẽ",
+        "gegenpressing giàu năng lượng"
+    )
+
+    private val trainingFocusVi = listOf(
+        "dứt điểm cận thành", "tình huống cố định", "pressing đồng bộ",
+        "chuyền bóng một chạm", "thể lực cường độ cao", "bọc lót hàng thủ",
+        "phản công tốc độ", "tạt bóng và không chiến", "thoát pressing từ sân nhà",
+        "phối hợp tam giác biên"
+    )
+
+    private val weatherVi = listOf(
+        "mưa lớn kéo dài khiến mặt sân ngập nước",
+        "bão gió mạnh và mưa xối xả",
+        "sương mù dày đặc hạn chế tầm nhìn",
+        "mặt sân đóng băng cục bộ do rét đậm",
+        "giông sét nguy hiểm gần khu vực sân vận động"
+    )
+
+    private val roundNamesVi = listOf(
+        "Vòng 3", "Vòng 4", "Vòng 1/8", "Tứ kết", "Bán kết", "Vòng Play-off"
+    )
+
+    private val sampleScores = listOf(
+        "1-0", "2-0", "2-1", "3-1", "3-2", "1-1", "2-2", "0-0", "4-1", "4-2", "3-0", "0-1", "1-2"
+    )
+
+    private val contractYearsPool = listOf("2 năm", "3 năm", "4 năm", "5 năm")
+    private val percentPool = listOf("10%", "15%", "20%", "25%", "30%")
+
+    private val routineIntlCodes = setOf(
+        "COMP_INTL_CALLUP", "COMP_INTL_U21_CALLUP", "COMP_INTL_REPORT", "COMP_INTL_STAR_DISPLAY"
+    )
 
     private fun ensureTemplates(context: Context): Map<String, NewsTemplate> {
         templateMap?.let { return it }
@@ -127,17 +212,24 @@ object NewsGenerator {
             "CLUB_APPOINTMENT" to TimeSlice.MORNING,
             "CLUB_FM_VISION" to TimeSlice.MORNING,
             "COMP_FIXTURES_DRAWN" to TimeSlice.MORNING,
+            "CM_CAPTAIN_APPOINTMENT" to TimeSlice.AFTERNOON,
             "CLUB_FM_BACKROOM_ADVICE" to TimeSlice.AFTERNOON,
             "COMP_FRIENDLY_INVITE" to TimeSlice.AFTERNOON,
             "CM_FM_PRESS_PRE_MATCH" to TimeSlice.EVENING
         )
+        val usedPlayers = mutableSetOf<Int>()
         for ((code, slice) in initialCodes) {
-            buildItem(context, career, clubId, state, code, slice, rng)?.let { state.items.add(0, it) }
+            buildItem(context, career, clubId, state, code, slice, rng, usedPlayerIds = usedPlayers)?.let {
+                state.items.add(0, it)
+                if (it.relatedPlayerId > 0) usedPlayers.add(it.relatedPlayerId)
+            }
         }
         if (state.worldNewsEnabled) {
-            val worldCodes = listOf("WORLD_BLOCKBUSTER_TRANSFER", "WORLD_WONDERKID_SPOTLIGHT")
+            val worldCodes = listOf("WORLD_BLOCKBUSTER_TRANSFER", "WORLD_WONDERKID_SPOTLIGHT", "WORLD_HOST_BIDS")
             for (code in worldCodes) {
-                buildItem(context, career, clubId, state, code, TimeSlice.EVENING, rng)?.let { state.items.add(0, it) }
+                buildItem(context, career, clubId, state, code, TimeSlice.EVENING, rng, usedPlayerIds = usedPlayers)?.let {
+                    state.items.add(0, it)
+                }
             }
         }
         state.items.sortByDescending { it.id }
@@ -153,65 +245,54 @@ object NewsGenerator {
         val epochDay = NewsStore.toEpochDay(state.currentYear, state.currentMonth, state.currentDay)
         val rng = Random(epochDay.toLong() * 31_337L + clubId.toLong() * 97L + state.nextNewsId.toLong())
         val created = mutableListOf<CareerNewsItem>()
-        val recentCodes = state.items.take(18).map { it.typeCode }.toSet()
+        val recentCodes = state.items.take(40).map { it.typeCode }.toSet()
+        val usedPlayerIds = mutableSetOf<Int>()
 
         val month = state.currentMonth
         val day = state.currentDay
 
         if (day == 1 && month == 7) {
-            addIfEligible(context, career, clubId, state, "COMP_SEASON_RULES_CHANGE", TimeSlice.MORNING, rng, recentCodes, created)
+            addIfEligible(context, career, clubId, state, "COMP_SEASON_RULES_CHANGE", TimeSlice.MORNING, rng, recentCodes, usedPlayerIds, created)
+            addIfEligible(context, career, clubId, state, "CLUB_SEASON_TICKET_SALES", TimeSlice.AFTERNOON, rng, recentCodes, usedPlayerIds, created)
         }
         if (day == 1) {
-            addIfEligible(context, career, clubId, state, "CLUB_FM_DUAL_CONFIDENCE", TimeSlice.MORNING, rng, recentCodes, created)
-            addIfEligible(context, career, clubId, state, "CLUB_FINANCE_MONTHLY", TimeSlice.MORNING, rng, recentCodes, created)
+            addIfEligible(context, career, clubId, state, "CLUB_FM_DUAL_CONFIDENCE", TimeSlice.MORNING, rng, recentCodes, usedPlayerIds, created)
+            addIfEligible(context, career, clubId, state, "CLUB_FINANCE_MONTHLY", TimeSlice.MORNING, rng, recentCodes, usedPlayerIds, created)
         }
         if (day == 15 && month == 12) {
-            addIfEligible(context, career, clubId, state, "CLUB_FM_YOUTH_PREVIEW", TimeSlice.MORNING, rng, recentCodes, created)
+            addIfEligible(context, career, clubId, state, "CLUB_FM_YOUTH_PREVIEW", TimeSlice.MORNING, rng, recentCodes, usedPlayerIds, created)
         }
         if (day == 15 && month == 3) {
-            addIfEligible(context, career, clubId, state, "CLUB_FM_YOUTH_INTAKE_DAY", TimeSlice.MORNING, rng, recentCodes, created)
+            addIfEligible(context, career, clubId, state, "CLUB_FM_YOUTH_INTAKE_DAY", TimeSlice.MORNING, rng, recentCodes, usedPlayerIds, created)
         }
         if ((month == 8 && day == 31) || (month == 1 && day == 31)) {
-            addIfEligible(context, career, clubId, state, "TRANS_DEADLINE_DAY", TimeSlice.MORNING, rng, recentCodes, created)
+            addIfEligible(context, career, clubId, state, "TRANS_DEADLINE_DAY", TimeSlice.MORNING, rng, recentCodes, usedPlayerIds, created)
         }
         if (day % 7 == 0) {
-            addIfEligible(context, career, clubId, state, "CLUB_FM_TRAINING_DIGEST", TimeSlice.MORNING, rng, recentCodes, created)
+            addIfEligible(context, career, clubId, state, "CLUB_FM_TRAINING_DIGEST", TimeSlice.MORNING, rng, recentCodes, usedPlayerIds, created)
         }
 
-        val clubPool = buildSeasonalClubPool(month, state)
+        val clubPool = buildSeasonalClubPool(context, month, state)
         val desiredClubCount = if (created.isEmpty()) rng.nextInt(2, 4) else rng.nextInt(1, 3)
         var guard = 0
-        while (created.size < desiredClubCount && guard < 20) {
+        while (created.size < desiredClubCount && guard < 30 && clubPool.isNotEmpty()) {
             guard++
             val pick = clubPool[rng.nextInt(clubPool.size)]
             val slice = TimeSlice.fromCode(rng.nextInt(3))
-            addIfEligible(context, career, clubId, state, pick, slice, rng, recentCodes, created)
+            addIfEligible(context, career, clubId, state, pick, slice, rng, recentCodes, usedPlayerIds, created)
         }
 
         if (state.worldNewsEnabled) {
-            val worldPool = listOf(
-                "WORLD_BLOCKBUSTER_TRANSFER",
-                "WORLD_BOSMAN_COUP",
-                "WORLD_TRANSFER_RECORD_BROKEN",
-                "WORLD_TOP_LEAGUES_ROUNDUP",
-                "WORLD_GIANT_UPSET",
-                "WORLD_UCL_SPOTLIGHT",
-                "WORLD_HISTORY_MILESTONE",
-                "WORLD_BALLON_DOR",
-                "WORLD_GOLDEN_SHOE",
-                "WORLD_GOLDEN_BOY",
-                "WORLD_WONDERKID_SPOTLIGHT",
-                "WORLD_LEGEND_RETIRING",
-                "WORLD_BIG_CLUB_MANAGER_CHANGE",
-                "WORLD_SUPERSTAR_INJURY"
-            )
-            val worldCount = if (rng.nextInt(100) < 75) 1 else 2
+            val worldPool = ensureTemplates(context).values
+                .filter { it.category == NewsCategory.WORLD_FOOTBALL }
+                .map { it.typeCode }
+            val worldCount = if (rng.nextInt(100) < 70) 1 else 2
             var wGuard = 0
             var wAdded = 0
-            while (wAdded < worldCount && wGuard < 12) {
+            while (wAdded < worldCount && wGuard < 16 && worldPool.isNotEmpty()) {
                 wGuard++
                 val code = worldPool[rng.nextInt(worldPool.size)]
-                if (addIfEligible(context, career, clubId, state, code, TimeSlice.EVENING, rng, recentCodes, created)) {
+                if (addIfEligible(context, career, clubId, state, code, TimeSlice.EVENING, rng, recentCodes, usedPlayerIds, created)) {
                     wAdded++
                 }
             }
@@ -241,7 +322,9 @@ object NewsGenerator {
         val overrides = mapOf(
             "{opponent}" to oppName,
             "{score}" to scoreText,
-            "{stadium}" to report.stadiumName
+            "{stadium}" to report.stadiumName,
+            "{referee}" to report.refereeName,
+            "{attendance}" to String.format(Locale.US, "%,d", report.attendance)
         )
         val added = mutableListOf<CareerNewsItem>()
         buildItem(context, career, clubId, state, "COMP_POST_MATCH_REPORT", TimeSlice.EVENING, rng, overrides)?.let {
@@ -271,68 +354,33 @@ object NewsGenerator {
         return added
     }
 
-    private fun buildSeasonalClubPool(month: Int, state: CareerInboxState): List<String> {
+    private fun buildSeasonalClubPool(context: Context, month: Int, state: CareerInboxState): List<String> {
         val transferWindow = month in setOf(7, 8, 1)
-        val list = mutableListOf(
-            "CLUB_FM_OPPOSITION_REPORT",
-            "CLUB_FM_SCOUT_REPORT",
-            "CLUB_FM_BACKROOM_ADVICE",
-            "CLUB_FM_LOAN_REPORT",
-            "CM_MEDIA_PRAISE_PLAYER",
-            "CM_FM_PLAYING_TIME_UNHAPPY",
-            "CM_FM_PRESS_PRE_MATCH",
-            "CM_LEARNED_NEW_POSITION",
-            "CM_CONTRACT_EXPIRING",
-            "CM_PLAYER_DEMANDS_NEW_DEAL",
-            "INJ_TRAINING_INJURY",
-            "INJ_RECOVERED",
-            "INJ_FM_FATIGUE_WARNING",
-            "INJ_BAN_YELLOWS",
-            "COMP_UPCOMING_RUN",
-            "COMP_TEAM_OF_WEEK",
-            "COMP_PLAYER_OF_MONTH",
-            "COMP_CUP_DRAW",
-            "REC_ATTENDANCE_RECORD",
-            "REC_UNBEATEN_RUN",
-            "JOB_MANAGER_SACKED",
-            "JOB_MANAGER_APPOINTED"
+        val intlMonth = month in setOf(9, 10, 11, 3, 6)
+        val endSeasonMonth = month in setOf(4, 5)
+        val excludedStatic = setOf(
+            "CLUB_APPOINTMENT", "CLUB_FM_VISION", "COMP_SEASON_RULES_CHANGE",
+            "CLUB_FM_YOUTH_PREVIEW", "CLUB_FM_YOUTH_INTAKE_DAY", "TRANS_DEADLINE_DAY",
+            "COMP_POST_MATCH_REPORT", "CM_FM_TUNNEL_INTERVIEW"
         )
-        if (transferWindow) {
-            list.addAll(
-                listOf(
-                    "TRANS_BID_RECEIVED",
-                    "TRANS_LOAN_OFFER_IN",
-                    "TRANS_ENQUIRY_REPLY",
-                    "TRANS_FM_AGENT_AVAILABILITY",
-                    "TRANS_FM_INTERMEDIARY_OFFLOAD",
-                    "TRANS_FM_TRANSFERROOM_PITCH",
-                    "TRANS_RIVAL_HIJACK",
-                    "TRANS_RUMOUR_LEAK",
-                    "COMP_FRIENDLY_INVITE",
-                    "COMP_EURO_REGISTRATION"
-                )
-            )
-        } else {
-            list.addAll(
-                listOf(
-                    "CM_FM_TEAM_LEADERS_CONCERN",
-                    "CM_MANAGER_MIND_GAMES",
-                    "CM_DISCIPLINE_FINE",
-                    "INJ_BAN_APPEAL",
-                    "COMP_EURO_DRAW",
-                    "COMP_GOAL_OF_MONTH",
-                    "COMP_PROMOTION_RACE",
-                    "JOB_CLUB_OFFER",
-                    "JOB_SHORTLIST_CANDIDATES"
-                )
-            )
-        }
-        if (!state.hideRoutineIntlNews && month in setOf(9, 10, 11, 3, 6)) {
-            list.addAll(routineIntlCodes)
-        }
-        if (state.boardConfidence <= 45) {
-            list.add("JOB_BOARD_ULTIMATUM")
-            list.add("JOB_SEAT_PRESSURE")
+        val allClubCodes = ensureTemplates(context).values
+            .filter { it.category != NewsCategory.WORLD_FOOTBALL && it.typeCode !in excludedStatic }
+            .map { it.typeCode }
+
+        val list = mutableListOf<String>()
+        for (code in allClubCodes) {
+            if (state.hideRoutineIntlNews && code in routineIntlCodes) continue
+            if (!intlMonth && code in routineIntlCodes) continue
+            if (!endSeasonMonth && (code == "COMP_CHAMPION_CROWNED" || code == "COMP_RELEGATION_BATTLE")) continue
+            if (state.boardConfidence > 50 && (code == "JOB_BOARD_ULTIMATUM" || code == "JOB_SEAT_PRESSURE")) continue
+            if (state.boardConfidence < 72 && code == "JOB_BOARD_CONTRACT_OFFER") continue
+            if (!transferWindow && code.startsWith("TRANS_") && code !in setOf("TRANS_RUMOUR_LEAK", "TRANS_BOSMAN_PRECONTRACT_IN", "TRANS_BOSMAN_APPROACH_OUT", "TRANS_PLAYER_REQUESTS_LIST", "TRANS_SELL_ON_CLAUSE_WINDFALL")) {
+                continue
+            }
+            list.add(code)
+            if (transferWindow && code.startsWith("TRANS_")) {
+                list.add(code)
+            }
         }
         return list
     }
@@ -346,11 +394,13 @@ object NewsGenerator {
         slice: TimeSlice,
         rng: Random,
         recentCodes: Set<String>,
+        usedPlayerIds: MutableSet<Int>,
         out: MutableList<CareerNewsItem>
     ): Boolean {
         if (state.hideRoutineIntlNews && typeCode in routineIntlCodes) return false
         if (typeCode in recentCodes || out.any { it.typeCode == typeCode }) return false
-        val item = buildItem(context, career, clubId, state, typeCode, slice, rng) ?: return false
+        val item = buildItem(context, career, clubId, state, typeCode, slice, rng, usedPlayerIds = usedPlayerIds) ?: return false
+        if (item.relatedPlayerId > 0) usedPlayerIds.add(item.relatedPlayerId)
         out.add(item)
         return true
     }
@@ -363,14 +413,24 @@ object NewsGenerator {
         typeCode: String,
         slice: TimeSlice,
         rng: Random,
-        overrides: Map<String, String> = emptyMap()
+        overrides: Map<String, String> = emptyMap(),
+        usedPlayerIds: Set<Int> = emptySet()
     ): CareerNewsItem? {
         val tpl = ensureTemplates(context)[typeCode] ?: return null
         WorldCatalog.ensureLoaded(context)
         val userClub = WorldCatalog.clubById("c_$clubId")
         val clubName = userClub?.name ?: WorldCatalog.clubNameByIntId(clubId)
         val leagueName = userClub?.let { WorldCatalog.divisionById(it.divisionId)?.nameVi } ?: "Giải Vô địch Quốc gia"
-        val stadiumName = resolveStadiumName(context, clubId)
+
+        val stadiums = WorldExtraRepository.loadStadiums(context)
+        val clubStadium = stadiums[clubId]
+        val stadiumName = clubStadium?.name ?: "Sân vận động chính"
+        val baseCapacity = (clubStadium?.capacity ?: 28000).coerceAtLeast(5000)
+        val newCapacity = ((baseCapacity * (115 + rng.nextInt(30))) / 100 / 500) * 500
+        val attendanceVal = (baseCapacity * (72 + rng.nextInt(27))) / 100
+
+        val officials = WorldExtraRepository.loadOfficials(context)
+        val refereeName = if (officials.isNotEmpty()) officials[rng.nextInt(officials.size)].name else "Trọng tài chính FIFA"
 
         val sameDivClubs = if (userClub != null) {
             WorldCatalog.clubsForDivision(userClub.divisionId).filter { it.id != userClub.id }
@@ -385,29 +445,61 @@ object NewsGenerator {
             if (it.isNotEmpty()) it[rng.nextInt(it.size)] else oppClub
         }
 
+        val otherDivisions = WorldCatalog.divisions.filter { it.id != userClub?.divisionId && it.tier == 1 }
+        val otherLeagueName = if (otherDivisions.isNotEmpty()) {
+            otherDivisions[rng.nextInt(otherDivisions.size)].nameVi
+        } else {
+            "Giải Vô địch Châu Âu"
+        }
+
+        val majorNations = WorldCatalog.nations.filter { it.isMajor }
+        val nationPool = if (majorNations.size >= 4) majorNations else WorldCatalog.nations
+        val otherNationName = if (nationPool.isNotEmpty()) nationPool[rng.nextInt(nationPool.size)].nameVi else "Anh"
+        val hostNation1 = if (nationPool.isNotEmpty()) nationPool[rng.nextInt(nationPool.size)].nameVi else "Tây Ban Nha"
+        val hostNation2 = if (nationPool.size > 1) {
+            val idx = rng.nextInt(nationPool.size)
+            val pick = nationPool[idx].nameVi
+            if (pick == hostNation1) nationPool[(idx + 1) % nationPool.size].nameVi else pick
+        } else {
+            "Ý"
+        }
+
+        val squad = if (clubId > 0) PlayerDatabase.getSquadForClub(context, clubId) else emptyList()
+        val captainPlayer = squad.maxByOrNull { (state.currentYear - it.birthYear).coerceAtLeast(18) * 2 + it.ca }
+        val youthSquadPlayer = squad.minByOrNull { state.currentYear - it.birthYear }
+
         val isWorld = tpl.category == NewsCategory.WORLD_FOOTBALL
+        val needsExternalPlayer = isWorld || typeCode in setOf(
+            "CLUB_FM_SCOUT_REPORT", "STAFF_SCOUT_ASSIGNMENT_DONE", "TRANS_ENQUIRY_REPLY",
+            "TRANS_FM_AGENT_AVAILABILITY", "TRANS_WORK_PERMIT_GRANTED", "TRANS_WORK_PERMIT_REJECTED",
+            "TRANS_MEDICAL_PASSED", "TRANS_MEDICAL_FAILED", "TRANS_BOSMAN_PRECONTRACT_IN"
+        )
         val chosenPlayer: PlayerSummary? = when {
             typeCode == "WORLD_WONDERKID_SPOTLIGHT" || typeCode == "WORLD_GOLDEN_BOY" -> {
-                val wk = PlayerDatabase.getWorldWonderkids(context, clubId, 2007, 30)
-                if (wk.isNotEmpty()) wk[rng.nextInt(wk.size)] else null
+                pickUnused(PlayerDatabase.getWorldWonderkids(context, clubId, 2007, 45), usedPlayerIds, rng)
             }
             typeCode == "WORLD_LEGEND_RETIRING" -> {
-                val vets = PlayerDatabase.getWorldVeterans(context, clubId, 1991, 30)
-                if (vets.isNotEmpty()) vets[rng.nextInt(vets.size)] else null
+                pickUnused(PlayerDatabase.getWorldVeterans(context, clubId, 1991, 45), usedPlayerIds, rng)
             }
-            isWorld || typeCode == "CLUB_FM_SCOUT_REPORT" || typeCode == "TRANS_ENQUIRY_REPLY" || typeCode == "TRANS_FM_AGENT_AVAILABILITY" -> {
-                val stars = PlayerDatabase.getTopWorldStars(context, clubId, 40)
-                if (stars.isNotEmpty()) stars[rng.nextInt(stars.size)] else null
+            needsExternalPlayer -> {
+                pickUnused(PlayerDatabase.getTopWorldStars(context, clubId, 60), usedPlayerIds, rng)
             }
             else -> {
-                val squad = if (clubId > 0) PlayerDatabase.getSquadForClub(context, clubId) else emptyList()
-                if (squad.isNotEmpty()) squad[rng.nextInt(squad.size.coerceAtMost(18))] else null
+                pickUnused(squad.take(22), usedPlayerIds, rng)
             }
+        }
+
+        val player3 = squad.filter { it.id != chosenPlayer?.id && it.id != captainPlayer?.id }.let {
+            if (it.isNotEmpty()) it[rng.nextInt(it.size)] else null
         }
 
         val oppClubIntId = oppClub?.id?.removePrefix("c_")?.toIntOrNull() ?: -1
         val oppSquad = if (oppClubIntId > 0) PlayerDatabase.getSquadForClub(context, oppClubIntId) else emptyList()
-        val player2Name = oppSquad.firstOrNull()?.displayName ?: "ngôi sao tấn công đối phương"
+        val player2Name = if (oppSquad.isNotEmpty()) {
+            oppSquad[rng.nextInt(oppSquad.size.coerceAtMost(11))].displayName
+        } else {
+            "ngôi sao tấn công đối phương"
+        }
 
         val resolvedOtherClubName = if (chosenPlayer != null && chosenPlayer.clubId > 0 && chosenPlayer.clubId != clubId) {
             WorldCatalog.clubNameByIntId(chosenPlayer.clubId)
@@ -416,8 +508,10 @@ object NewsGenerator {
         }
 
         val currency = SettingsStore(context).loadGameplay().currency
-        val rawMillions = ((chosenPlayer?.value ?: 12_000_000).coerceAtLeast(1_500_000) / 1_000_000.0) * (0.9 + rng.nextDouble() * 0.45)
+        val rawMillions = ((chosenPlayer?.value ?: 12_000_000).coerceAtLeast(1_500_000) / 1_000_000.0) * (0.85 + rng.nextDouble() * 0.55)
         val amountLabel = WorldCatalog.formatBudget(rawMillions, currency)
+        val fineMillions = (0.05 + rng.nextDouble() * 0.45)
+        val fineLabel = WorldCatalog.formatBudget(fineMillions, currency)
         val wageVal = (chosenPlayer?.wage ?: 45_000).coerceAtLeast(5_000)
         val wageLabel = formatWageShort(wageVal, currency)
         val (injName, injDur) = injuriesVi[rng.nextInt(injuriesVi.size)]
@@ -430,22 +524,46 @@ object NewsGenerator {
             "{opponent}" to (oppClub?.name ?: "Đội đối thủ"),
             "{otherClub}" to (histSample?.first ?: resolvedOtherClubName),
             "{league}" to (histSample?.second ?: leagueName),
+            "{otherLeague}" to otherLeagueName,
             "{stadium}" to stadiumName,
+            "{capacity}" to String.format(Locale.US, "%,d", baseCapacity),
+            "{newCapacity}" to String.format(Locale.US, "%,d", newCapacity),
+            "{attendance}" to String.format(Locale.US, "%,d", attendanceVal),
             "{player}" to (chosenPlayer?.displayName ?: "Trụ cột đội một"),
             "{player2}" to player2Name,
+            "{player3}" to (player3?.displayName ?: "cầu thủ dự bị"),
+            "{captain}" to (captainPlayer?.displayName ?: "Đội trưởng"),
+            "{youthPlayer}" to (youthSquadPlayer?.displayName ?: "tài năng trẻ học viện"),
+            "{referee}" to refereeName,
+            "{agent}" to agentNames[rng.nextInt(agentNames.size)],
+            "{chairman}" to chairmanNames[rng.nextInt(chairmanNames.size)],
+            "{scoutName}" to scoutNames[rng.nextInt(scoutNames.size)],
+            "{coachName}" to coachNames[rng.nextInt(coachNames.size)],
+            "{physioName}" to physioNames[rng.nextInt(physioNames.size)],
             "{amount}" to amountLabel,
+            "{fineAmount}" to fineLabel,
             "{wage}" to wageLabel,
             "{injury}" to injName,
             "{duration}" to injDur,
             "{season}" to career.season.ifBlank { "${state.currentYear}/${(state.currentYear + 1) % 100}" },
-            "{year}" to (histSample?.third?.toString() ?: state.currentYear.toString()),
+            "{year}" to (histSample?.third?.toString() ?: (state.currentYear + rng.nextInt(1, 5)).toString()),
             "{paper}" to newspapers[rng.nextInt(newspapers.size)],
             "{nation}" to career.managerNationality.ifBlank { "Việt Nam" },
-            "{score}" to "2-1",
+            "{otherNation}" to otherNationName,
+            "{hostNation1}" to hostNation1,
+            "{hostNation2}" to hostNation2,
+            "{score}" to sampleScores[rng.nextInt(sampleScores.size)],
             "{recordVal}" to (rng.nextInt(12, 48).toString()),
             "{position}" to (chosenPlayer?.positionLabelVi?.ifBlank { null } ?: positionsVi[rng.nextInt(positionsVi.size)]),
             "{age}" to age.toString(),
-            "{ca}" to (chosenPlayer?.ca ?: 155).toString()
+            "{ca}" to (chosenPlayer?.ca ?: 155).toString(),
+            "{contractYears}" to contractYearsPool[rng.nextInt(contractYearsPool.size)],
+            "{percent}" to percentPool[rng.nextInt(percentPool.size)],
+            "{banGames}" to rng.nextInt(2, 5).toString(),
+            "{weather}" to weatherVi[rng.nextInt(weatherVi.size)],
+            "{roundName}" to roundNamesVi[rng.nextInt(roundNamesVi.size)],
+            "{tacticStyle}" to tacticStylesVi[rng.nextInt(tacticStylesVi.size)],
+            "{trainingFocus}" to trainingFocusVi[rng.nextInt(trainingFocusVi.size)]
         )
         overrides.forEach { (k, v) -> tokens[k] = v }
 
@@ -484,9 +602,11 @@ object NewsGenerator {
         )
     }
 
-    private fun resolveStadiumName(context: Context, clubId: Int): String {
-        val stadiums = WorldExtraRepository.loadStadiums(context)
-        return stadiums[clubId]?.name ?: "Sân vận động chính"
+    private fun pickUnused(list: List<PlayerSummary>, usedIds: Set<Int>, rng: Random): PlayerSummary? {
+        if (list.isEmpty()) return null
+        val fresh = list.filter { it.id !in usedIds }
+        val pool = if (fresh.isNotEmpty()) fresh else list
+        return pool[rng.nextInt(pool.size)]
     }
 
     private fun formatWageShort(gbpWeekly: Int, currency: CurrencyUnit): String {
@@ -498,9 +618,9 @@ object NewsGenerator {
         }
         val converted = (gbpWeekly * rate).toLong()
         return if (converted >= 1_000_000L) {
-            String.format(java.util.Locale.US, "%.1f triệu %s/tuần", converted / 1_000_000.0, symbol)
+            String.format(Locale.US, "%.1f triệu %s/tuần", converted / 1_000_000.0, symbol)
         } else {
-            String.format(java.util.Locale.US, "%,d %s/tuần", converted, symbol)
+            String.format(Locale.US, "%,d %s/tuần", converted, symbol)
         }
     }
 
