@@ -42,6 +42,7 @@
         <activity android:name=".ui.LiveMatchActivity" android:exported="false" />
         <activity android:name=".ui.LeagueTableActivity" android:exported="false" />
         <activity android:name=".ui.FixturesActivity" android:exported="false" />
+        <activity android:name=".ui.CupsActivity" android:exported="false" />
         <activity android:name=".ui.QuickTestActivity" android:exported="false" />
         <activity android:name=".ui.LogActivity" android:exported="false" />
     </application>

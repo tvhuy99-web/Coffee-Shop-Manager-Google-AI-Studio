@@ -18,6 +18,7 @@ import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CalendarDataRepository
 import com.fma11y.football.data.CareerStore
+import com.fma11y.football.data.CupEngine
 import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.NewsGenerator
@@ -45,6 +46,7 @@ class GameMainActivity : AppCompatActivity() {
     private lateinit var careerStore: CareerStore
     private lateinit var newsStore: NewsStore
     private lateinit var leagueEngine: LeagueEngine
+    private lateinit var cupEngine: CupEngine
     private lateinit var inboxState: CareerInboxState
     private var career: SavedCareerSummary? = null
     private var userSeasonState: LeagueSeasonState? = null
@@ -77,6 +79,7 @@ class GameMainActivity : AppCompatActivity() {
         }
         newsStore = NewsStore(this, activeCareerId)
         leagueEngine = LeagueEngine(this, career?.id ?: "")
+        cupEngine = CupEngine(this, career?.id ?: "")
         inboxState = newsStore.load(startYear)
         ensureUserLeagueSeason()
 
@@ -249,6 +252,19 @@ class GameMainActivity : AppCompatActivity() {
             putExtra(SquadListActivity.EXTRA_CAREER_ID, c?.id ?: "")
             putExtra(SquadListActivity.EXTRA_CLUB_ID, clubId)
             putExtra(SquadListActivity.EXTRA_CLUB_NAME, WorldCatalog.clubNameByIntId(clubId))
+        }
+        startActivity(intent)
+    }
+
+    private fun openCups() {
+        val divId = resolveUserDivisionId()
+        val nationCode = WorldCatalog.divisionById(divId)?.nationCode ?: "ENG"
+        val intent = Intent(this, CupsActivity::class.java).apply {
+            putExtra(CupsActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(CupsActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(CupsActivity.EXTRA_NATION_CODE, nationCode)
+            putExtra(CupsActivity.EXTRA_SEASON_YEAR, currentSeasonStartYear())
+            putExtra(CupsActivity.EXTRA_CURRENT_EPOCH_DAY, currentEpochDay())
         }
         startActivity(intent)
     }
@@ -497,6 +513,11 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Cúp Quốc gia & Cúp Châu lục (3 cấp đội)", R.color.bg_surface) {
+                openCups()
+            }
+        )
+        layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_last_match), R.color.bg_surface) {
                 openLastMatchReport()
             }
@@ -565,6 +586,11 @@ class GameMainActivity : AppCompatActivity() {
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_leagues_table), R.color.bg_surface) {
                 openLeagueTable()
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Cúp Quốc gia & Cúp Châu lục (3 cấp đội)", R.color.bg_surface) {
+                openCups()
             }
         )
         layout.addView(
@@ -821,7 +847,25 @@ class GameMainActivity : AppCompatActivity() {
         NewsStore.advanceOneDay(inboxState)
         ensureUserLeagueSeason()
         val epoch = currentEpochDay()
-        userSeasonState?.let { leagueEngine.simulatePastFixtures(it, clubId, epoch) }
+        userSeasonState?.let { st ->
+            leagueEngine.simulatePastFixtures(st, clubId, epoch)
+            val yr = currentSeasonStartYear()
+            val u21State = leagueEngine.loadOrCreateDivision(st.divisionId, yr, CareerWorldDb.TIER_U21)
+            leagueEngine.simulatePastFixtures(u21State, -1, epoch)
+            val u18State = leagueEngine.loadOrCreateDivision(st.divisionId, yr, CareerWorldDb.TIER_U18)
+            leagueEngine.simulatePastFixtures(u18State, -1, epoch)
+
+            val natCode = WorldCatalog.divisionById(st.divisionId)?.nationCode ?: "ENG"
+            val confed = CupEngine.confedForNationRegion(WorldCatalog.nationByCode(natCode).regionVi)
+            val topContId = CupEngine.loadContinentalRules(this)
+                .firstOrNull { it.confed.equals(confed, ignoreCase = true) && it.tier == 1 }?.id ?: "uefa_ucl"
+            for (tier in listOf(CareerWorldDb.TIER_FIRST, CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)) {
+                val domCup = cupEngine.loadOrCreateDomesticCup(natCode, yr, tier)
+                cupEngine.simulatePastCupMatches(domCup, epoch)
+                val contCup = cupEngine.loadOrCreateContinentalCup(topContId, yr, tier)
+                cupEngine.simulatePastCupMatches(contCup, epoch)
+            }
+        }
 
         val added = career?.let {
             NewsGenerator.generateDailyNews(this, it, clubId, inboxState)

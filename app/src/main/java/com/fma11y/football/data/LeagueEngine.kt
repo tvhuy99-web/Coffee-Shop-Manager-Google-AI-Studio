@@ -17,29 +17,46 @@ import kotlin.random.Random
 class LeagueEngine(private val context: Context, careerId: String) {
     private val safeId = careerId.ifBlank { "default" }
     private val prefs = context.getSharedPreferences("fm_a11y_league_$safeId", Context.MODE_PRIVATE)
-    private val strengthCache = HashMap<Int, Double>()
+    private val strengthCache = HashMap<String, Double>()
 
-    private fun prefKey(divisionId: String, seasonYear: Int): String = "div_${divisionId}_$seasonYear"
+    private fun prefKey(divisionId: String, seasonYear: Int, squadTier: String = CareerWorldDb.TIER_FIRST): String {
+        return if (squadTier == CareerWorldDb.TIER_FIRST) "div_${divisionId}_$seasonYear"
+        else "div_${divisionId}_${squadTier}_$seasonYear"
+    }
 
-    fun loadOrCreateDivision(divisionId: String, seasonYear: Int): LeagueSeasonState {
-        val raw = prefs.getString(prefKey(divisionId, seasonYear), null)
+    fun loadOrCreateDivision(
+        divisionId: String,
+        seasonYear: Int,
+        squadTier: String = CareerWorldDb.TIER_FIRST
+    ): LeagueSeasonState {
+        val cleanTier = when (squadTier) {
+            CareerWorldDb.TIER_U21 -> CareerWorldDb.TIER_U21
+            CareerWorldDb.TIER_U18 -> CareerWorldDb.TIER_U18
+            else -> CareerWorldDb.TIER_FIRST
+        }
+        val raw = prefs.getString(prefKey(divisionId, seasonYear, cleanTier), null)
         if (!raw.isNullOrBlank()) {
             val parsed = runCatching { LeagueSeasonState.fromJson(JSONObject(raw)) }.getOrNull()
             if (parsed != null && parsed.fixtures.isNotEmpty()) return parsed
         }
-        val created = generateDivisionSeason(divisionId, seasonYear)
+        val created = generateDivisionSeason(divisionId, seasonYear, cleanTier)
         saveDivision(created)
         return created
     }
 
     fun saveDivision(state: LeagueSeasonState) {
-        prefs.edit().putString(prefKey(state.divisionId, state.seasonYear), state.toJson().toString()).apply()
+        prefs.edit().putString(prefKey(state.divisionId, state.seasonYear, state.squadTier), state.toJson().toString()).apply()
     }
 
-    private fun generateDivisionSeason(divisionId: String, seasonYear: Int): LeagueSeasonState {
+    private fun generateDivisionSeason(divisionId: String, seasonYear: Int, squadTier: String): LeagueSeasonState {
         WorldCatalog.ensureLoaded(context)
         val div = WorldCatalog.divisionById(divisionId)
-        val divName = div?.nameVi ?: "Giải Vô địch Quốc gia"
+        val baseDivName = div?.nameVi ?: "Giải Vô địch Quốc gia"
+        val divName = when (squadTier) {
+            CareerWorldDb.TIER_U21 -> "$baseDivName (U21)"
+            CareerWorldDb.TIER_U18 -> "$baseDivName (U18)"
+            else -> baseDivName
+        }
         val clubs = WorldCatalog.clubsForDivision(divisionId)
         val clubPairs = clubs.mapNotNull { c ->
             val id = c.id.removePrefix("c_").toIntOrNull()
@@ -55,7 +72,7 @@ class LeagueEngine(private val context: Context, careerId: String) {
         )
         val legs = rules.legs.coerceIn(1, 4)
 
-        val rng = Random(divisionId.hashCode().toLong() * 1009L + seasonYear.toLong() * 31L)
+        val rng = Random(divisionId.hashCode().toLong() * 1009L + squadTier.hashCode().toLong() * 53L + seasonYear.toLong() * 31L)
         val shuffled = clubPairs.shuffled(rng).toMutableList()
         val hasBye = shuffled.size % 2 != 0
         if (hasBye) shuffled.add(-1 to "BYE")
@@ -63,7 +80,8 @@ class LeagueEngine(private val context: Context, careerId: String) {
         val n = shuffled.size
         val halfRounds = (n - 1).coerceAtLeast(1)
         val totalRounds = halfRounds * legs
-        val roundDates = CalendarDataRepository.getRoundEpochDays(context, divName, seasonYear, totalRounds)
+        val dayOffset = when (squadTier) { CareerWorldDb.TIER_U21 -> -1; CareerWorldDb.TIER_U18 -> 1; else -> 0 }
+        val roundDates = CalendarDataRepository.getRoundEpochDays(context, baseDivName, seasonYear, totalRounds).map { it + dayOffset }
 
         val fixtures = mutableListOf<LeagueFixture>()
         val rotating = shuffled.toMutableList()
@@ -107,7 +125,8 @@ class LeagueEngine(private val context: Context, careerId: String) {
                             homeClubId = home.first,
                             awayClubId = away.first,
                             homeName = home.second,
-                            awayName = away.second
+                            awayName = away.second,
+                            matchSeed = rng.nextLong() and 0x7FFF_FFFF_FFFF_FFFFL
                         )
                     )
                 }
@@ -130,7 +149,8 @@ class LeagueEngine(private val context: Context, careerId: String) {
             seasonYear = seasonYear,
             totalRounds = totalRounds,
             clubIds = realClubIds,
-            fixtures = fixtures
+            fixtures = fixtures,
+            squadTier = squadTier
         )
     }
 
@@ -190,8 +210,8 @@ class LeagueEngine(private val context: Context, careerId: String) {
 
     private fun simulateFixture(state: LeagueSeasonState, fx: LeagueFixture) {
         val rng = Random(fx.id.hashCode().toLong() * 7919L + fx.epochDay.toLong())
-        val hStr = clubStrength(fx.homeClubId)
-        val aStr = clubStrength(fx.awayClubId)
+        val hStr = clubStrength(fx.homeClubId, state.squadTier)
+        val aStr = clubStrength(fx.awayClubId, state.squadTier)
         val diff = (hStr - aStr) / 35.0
         val lambdaH = (1.42 + diff * 0.55).coerceIn(0.45, 3.1)
         val lambdaA = (1.08 - diff * 0.45).coerceIn(0.35, 2.7)
@@ -223,7 +243,7 @@ class LeagueEngine(private val context: Context, careerId: String) {
         scorersOut: MutableList<String>,
         rng: Random
     ) {
-        val squad = PlayerDatabase.getSquadForClub(context, clubId)
+        val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, state.squadTier)
         if (squad.isEmpty()) return
         val lineup = squad.take(11)
         lineup.forEach { p ->
@@ -288,7 +308,7 @@ class LeagueEngine(private val context: Context, careerId: String) {
 
     private fun clubStrength(clubId: Int): Double {
         strengthCache[clubId]?.let { return it }
-        val squad = PlayerDatabase.getSquadForClub(context, clubId)
+        val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, state.squadTier)
         val avg = if (squad.isNotEmpty()) {
             squad.take(14).map { it.ca }.average()
         } else {

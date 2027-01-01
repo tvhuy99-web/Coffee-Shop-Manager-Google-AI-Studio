@@ -15,6 +15,7 @@ import androidx.core.view.ViewCompat
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CalendarDataRepository
+import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.WorldCatalog
 import com.fma11y.football.model.LeagueRulesSummary
@@ -36,6 +37,7 @@ class LeagueTableActivity : AppCompatActivity() {
     private var careerId: String = ""
     private var userClubId: Int = -1
     private var activeDivisionId: String = ""
+    private var activeSquadTier: String = CareerWorldDb.TIER_FIRST
     private var seasonYear: Int = 2026
     private var currentEpochDay: Int = 0
 
@@ -44,6 +46,9 @@ class LeagueTableActivity : AppCompatActivity() {
 
     private lateinit var headingView: TextView
     private lateinit var divisionPickerButton: Button
+    private lateinit var tierFirstBtn: Button
+    private lateinit var tierU21Btn: Button
+    private lateinit var tierU18Btn: Button
     private lateinit var contentContainer: LinearLayout
     private val tabButtons = mutableListOf<Button>()
 
@@ -65,6 +70,7 @@ class LeagueTableActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WorldCatalog.ensureLoaded(this)
         careerId = intent.getStringExtra(EXTRA_CAREER_ID) ?: ""
+        if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
         userClubId = intent.getIntExtra(EXTRA_USER_CLUB_ID, -1)
         seasonYear = intent.getIntExtra(EXTRA_SEASON_YEAR, 2026)
         currentEpochDay = intent.getIntExtra(EXTRA_CURRENT_EPOCH_DAY, 0)
@@ -94,6 +100,35 @@ class LeagueTableActivity : AppCompatActivity() {
         }
         root.addView(divisionPickerButton)
 
+        val tierRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(
+                    TalkBackHelpers.dp(this@LeagueTableActivity, 8),
+                    0,
+                    TalkBackHelpers.dp(this@LeagueTableActivity, 8),
+                    TalkBackHelpers.dp(this@LeagueTableActivity, 4)
+                )
+            }
+        }
+        tierFirstBtn = TalkBackHelpers.makeActionButton(this, "Đội chính", R.color.bg_surface) {
+            switchLeagueTier(CareerWorldDb.TIER_FIRST, "Đội chính")
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 4, 4, 4) } }
+        tierU21Btn = TalkBackHelpers.makeActionButton(this, "Đội U21", R.color.bg_surface) {
+            switchLeagueTier(CareerWorldDb.TIER_U21, "Đội U21")
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 4, 4, 4) } }
+        tierU18Btn = TalkBackHelpers.makeActionButton(this, "Đội U18", R.color.bg_surface) {
+            switchLeagueTier(CareerWorldDb.TIER_U18, "Đội U18")
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 4, 4, 4) } }
+        tierRow.addView(tierFirstBtn)
+        tierRow.addView(tierU21Btn)
+        tierRow.addView(tierU18Btn)
+        root.addView(tierRow)
+        refreshTierButtons()
+
         root.addView(buildTopTabBar())
 
         val scroll = ScrollView(this).apply {
@@ -116,11 +151,28 @@ class LeagueTableActivity : AppCompatActivity() {
         selectTab(0, announce = false)
     }
 
+    private fun switchLeagueTier(tier: String, labelVi: String) {
+        if (activeSquadTier == tier) return
+        activeSquadTier = tier
+        loadDivisionData(activeDivisionId)
+        refreshTierButtons()
+        renderActiveTab()
+        TalkBackHelpers.announce(headingView, "Đã chuyển sang bảng xếp hạng $labelVi: ${seasonState.divisionName}")
+    }
+
+    private fun refreshTierButtons() {
+        val active = ContextCompat.getColor(this, R.color.bg_button_primary)
+        val idle = ContextCompat.getColor(this, R.color.bg_surface)
+        tierFirstBtn.setBackgroundColor(if (activeSquadTier == CareerWorldDb.TIER_FIRST) active else idle)
+        tierU21Btn.setBackgroundColor(if (activeSquadTier == CareerWorldDb.TIER_U21) active else idle)
+        tierU18Btn.setBackgroundColor(if (activeSquadTier == CareerWorldDb.TIER_U18) active else idle)
+    }
+
     private fun loadDivisionData(divisionId: String) {
         activeDivisionId = divisionId
-        seasonState = leagueEngine.loadOrCreateDivision(divisionId, seasonYear)
+        seasonState = leagueEngine.loadOrCreateDivision(divisionId, seasonYear, activeSquadTier)
         val userDiv = WorldCatalog.clubById("c_$userClubId")?.divisionId
-        if (currentEpochDay > 0 && divisionId != userDiv) {
+        if (currentEpochDay > 0 && (divisionId != userDiv || activeSquadTier != CareerWorldDb.TIER_FIRST)) {
             leagueEngine.simulatePastFixtures(seasonState, -1, currentEpochDay)
         }
         val divInfo = WorldCatalog.divisionById(divisionId)
@@ -283,7 +335,12 @@ class LeagueTableActivity : AppCompatActivity() {
             .setMessage(msg)
             .setPositiveButton("Xem đội hình CLB") { _, _ ->
                 val intent = Intent(this, SquadListActivity::class.java).apply {
-                    putExtra(SquadListActivity.EXTRA_MODE, SquadListActivity.MODE_FIRST_TEAM)
+                    val squadMode = when (activeSquadTier) {
+                        CareerWorldDb.TIER_U21 -> SquadListActivity.MODE_U21
+                        CareerWorldDb.TIER_U18 -> SquadListActivity.MODE_U18
+                        else -> SquadListActivity.MODE_FIRST_TEAM
+                    }
+                    putExtra(SquadListActivity.EXTRA_MODE, squadMode)
                     putExtra(SquadListActivity.EXTRA_CAREER_ID, careerId)
                     putExtra(SquadListActivity.EXTRA_CLUB_ID, row.clubId)
                     putExtra(SquadListActivity.EXTRA_CLUB_NAME, row.clubName)

@@ -1,5 +1,6 @@
 package com.fma11y.football.model
 
+import com.fma11y.football.data.CareerWorldDb
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,7 +29,8 @@ data class LeagueFixture(
     var awayXg: Double = 0.0,
     val scorersHome: MutableList<String> = mutableListOf(),
     val scorersAway: MutableList<String> = mutableListOf(),
-    var matchId: String = ""
+    var matchId: String = "",
+    var matchSeed: Long = 0L
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -48,6 +50,7 @@ data class LeagueFixture(
         put("scorersHome", JSONArray(scorersHome))
         put("scorersAway", JSONArray(scorersAway))
         put("matchId", matchId)
+        put("matchSeed", matchSeed)
     }
 
     companion object {
@@ -77,7 +80,8 @@ data class LeagueFixture(
                 awayXg = o.optDouble("awayXg", 0.0),
                 scorersHome = sh,
                 scorersAway = sa,
-                matchId = o.optString("matchId", "")
+                matchId = o.optString("matchId", ""),
+                matchSeed = o.optLong("matchSeed", 0L)
             )
         }
     }
@@ -195,13 +199,15 @@ data class LeagueSeasonState(
     val totalRounds: Int,
     val clubIds: List<Int>,
     val fixtures: MutableList<LeagueFixture> = mutableListOf(),
-    val playerStats: MutableMap<Int, LeaguePlayerStat> = mutableMapOf()
+    val playerStats: MutableMap<Int, LeaguePlayerStat> = mutableMapOf(),
+    val squadTier: String = CareerWorldDb.TIER_FIRST
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("divisionId", divisionId)
         put("divisionName", divisionName)
         put("seasonYear", seasonYear)
         put("totalRounds", totalRounds)
+        put("squadTier", squadTier)
         put("clubIds", JSONArray(clubIds))
         val fArr = JSONArray()
         fixtures.forEach { fArr.put(it.toJson()) }
@@ -237,7 +243,8 @@ data class LeagueSeasonState(
                 totalRounds = o.optInt("totalRounds", 38),
                 clubIds = cIds,
                 fixtures = fx,
-                playerStats = ps
+                playerStats = ps,
+                squadTier = o.optString("squadTier", CareerWorldDb.TIER_FIRST)
             )
         }
     }

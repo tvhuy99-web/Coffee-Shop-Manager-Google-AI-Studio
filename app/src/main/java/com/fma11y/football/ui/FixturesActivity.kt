@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CalendarDataRepository
+import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.PlayerDatabase
@@ -36,6 +37,7 @@ class FixturesActivity : AppCompatActivity() {
     private var careerId: String = ""
     private var clubId: Int = -1
     private var divisionId: String = ""
+    private var activeSquadTier: String = CareerWorldDb.TIER_FIRST
     private var seasonYear: Int = 2026
     private var currentEpochDay: Int = 0
 
@@ -45,6 +47,9 @@ class FixturesActivity : AppCompatActivity() {
     private lateinit var headingView: TextView
     private lateinit var snapshotCard: TextView
     private lateinit var filterButton: Button
+    private lateinit var tierFirstBtn: Button
+    private lateinit var tierU21Btn: Button
+    private lateinit var tierU18Btn: Button
     private lateinit var listContainer: LinearLayout
 
     private var activeFilter = 0
@@ -60,6 +65,7 @@ class FixturesActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WorldCatalog.ensureLoaded(this)
         careerId = intent.getStringExtra(EXTRA_CAREER_ID) ?: ""
+        if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
         clubId = intent.getIntExtra(EXTRA_CLUB_ID, -1)
         seasonYear = intent.getIntExtra(EXTRA_SEASON_YEAR, 2026)
         currentEpochDay = intent.getIntExtra(EXTRA_CURRENT_EPOCH_DAY, 0)
@@ -83,6 +89,35 @@ class FixturesActivity : AppCompatActivity() {
 
         headingView = TalkBackHelpers.makeHeading(this, "Lịch thi đấu — ${WorldCatalog.clubNameByIntId(clubId)}")
         root.addView(headingView)
+
+        val tierRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(
+                    TalkBackHelpers.dp(this@FixturesActivity, 8),
+                    0,
+                    TalkBackHelpers.dp(this@FixturesActivity, 8),
+                    TalkBackHelpers.dp(this@FixturesActivity, 4)
+                )
+            }
+        }
+        tierFirstBtn = TalkBackHelpers.makeActionButton(this, "Đội chính", R.color.bg_surface) {
+            switchFixturesTier(CareerWorldDb.TIER_FIRST, "Đội chính")
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 4, 4, 4) } }
+        tierU21Btn = TalkBackHelpers.makeActionButton(this, "Đội U21", R.color.bg_surface) {
+            switchFixturesTier(CareerWorldDb.TIER_U21, "Đội U21")
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 4, 4, 4) } }
+        tierU18Btn = TalkBackHelpers.makeActionButton(this, "Đội U18", R.color.bg_surface) {
+            switchFixturesTier(CareerWorldDb.TIER_U18, "Đội U18")
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 4, 4, 4) } }
+        tierRow.addView(tierFirstBtn)
+        tierRow.addView(tierU21Btn)
+        tierRow.addView(tierU18Btn)
+        root.addView(tierRow)
+        refreshTierButtons()
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -131,8 +166,28 @@ class FixturesActivity : AppCompatActivity() {
         renderList()
     }
 
+    private fun switchFixturesTier(tier: String, labelVi: String) {
+        if (activeSquadTier == tier) return
+        activeSquadTier = tier
+        reloadData()
+        refreshTierButtons()
+        renderList()
+        TalkBackHelpers.announce(headingView, "Đã chuyển sang lịch thi đấu $labelVi")
+    }
+
+    private fun refreshTierButtons() {
+        val active = ContextCompat.getColor(this, R.color.bg_button_primary)
+        val idle = ContextCompat.getColor(this, R.color.bg_surface)
+        tierFirstBtn.setBackgroundColor(if (activeSquadTier == CareerWorldDb.TIER_FIRST) active else idle)
+        tierU21Btn.setBackgroundColor(if (activeSquadTier == CareerWorldDb.TIER_U21) active else idle)
+        tierU18Btn.setBackgroundColor(if (activeSquadTier == CareerWorldDb.TIER_U18) active else idle)
+    }
+
     private fun reloadData() {
-        seasonState = leagueEngine.loadOrCreateDivision(divisionId, seasonYear)
+        seasonState = leagueEngine.loadOrCreateDivision(divisionId, seasonYear, activeSquadTier)
+        if (currentEpochDay > 0 && activeSquadTier != CareerWorldDb.TIER_FIRST) {
+            leagueEngine.simulatePastFixtures(seasonState, -1, currentEpochDay)
+        }
         val divInfo = WorldCatalog.divisionById(divisionId)
         rulesSummary = CalendarDataRepository.getLeagueRules(
             this,
@@ -254,7 +309,7 @@ class FixturesActivity : AppCompatActivity() {
         val oppId = if (fx.homeClubId == clubId) fx.awayClubId else fx.homeClubId
         val oppName = if (fx.homeClubId == clubId) fx.awayName else fx.homeName
         val oppRow = standings.firstOrNull { it.clubId == oppId }
-        val oppStar = PlayerDatabase.getSquadForClub(this, oppId).maxByOrNull { it.ca }
+        val oppStar = PlayerDatabase.getSquadForClubByTier(this, oppId, activeSquadTier).maxByOrNull { it.ca }
 
         val myForm = myRow?.form?.joinToString("-")?.ifBlank { "Chưa đấu" } ?: "Chưa đấu"
         val oppForm = oppRow?.form?.joinToString("-")?.ifBlank { "Chưa đấu" } ?: "Chưa đấu"

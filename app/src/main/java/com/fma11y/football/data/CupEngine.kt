@@ -1,0 +1,411 @@
+package com.fma11y.football.data
+
+import android.content.Context
+import com.fma11y.football.model.ContinentalCompRule
+import com.fma11y.football.model.CupCompetitionState
+import com.fma11y.football.model.CupMatch
+import org.json.JSONObject
+import java.util.Locale
+import java.util.zip.GZIPInputStream
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.random.Random
+
+class CupEngine(private val context: Context, careerId: String) {
+    private val safeId = careerId.ifBlank { "default" }
+    private val prefs = context.getSharedPreferences("fm_a11y_cups_$safeId", Context.MODE_PRIVATE)
+    private val strengthCache = HashMap<String, Double>()
+
+    companion object {
+        @Volatile
+        private var cachedContinentalRules: List<ContinentalCompRule>? = null
+
+        fun loadContinentalRules(context: Context): List<ContinentalCompRule> {
+            cachedContinentalRules?.let { return it }
+            val list = mutableListOf<ContinentalCompRule>()
+            runCatching {
+                val txt = context.assets.open("data/2026/continental_rules_2026.json.bin").use { ins ->
+                    GZIPInputStream(ins).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
+                val root = JSONObject(txt)
+                val arr = root.optJSONArray("clubCompetitions")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        list.add(
+                            ContinentalCompRule(
+                                id = o.optString("id", ""),
+                                confed = o.optString("confed", "UEFA"),
+                                nameVi = o.optString("nameVi", "Cúp Châu lục"),
+                                tier = o.optInt("tier", 1),
+                                format = o.optString("format", "groups_knockout"),
+                                teams = o.optInt("teams", 32),
+                                prizeChampionGbp = o.optLong("prizeChampionGbp", 10_000_000L)
+                            )
+                        )
+                    }
+                }
+            }
+            cachedContinentalRules = list
+            return list
+        }
+
+        fun tierSuffixVi(squadTier: String): String = when (squadTier) {
+            CareerWorldDb.TIER_U21 -> " U21"
+            CareerWorldDb.TIER_U18 -> " U18"
+            else -> ""
+        }
+
+        fun confedForNationRegion(regionVi: String): String = when {
+            regionVi.contains("Châu Âu", ignoreCase = true) -> "UEFA"
+            regionVi.contains("Châu Á", ignoreCase = true) || regionVi.contains("Đông Nam Á", ignoreCase = true) -> "AFC"
+            regionVi.contains("Nam Mỹ", ignoreCase = true) -> "CONMEBOL"
+            regionVi.contains("Bắc", ignoreCase = true) || regionVi.contains("Trung Mỹ", ignoreCase = true) -> "CONCACAF"
+            regionVi.contains("Châu Phi", ignoreCase = true) -> "CAF"
+            regionVi.contains("Châu Đại Dương", ignoreCase = true) -> "OFC"
+            else -> "UEFA"
+        }
+    }
+
+    private fun prefKey(compId: String, squadTier: String, seasonYear: Int): String {
+        return "cup_${compId}_${squadTier}_$seasonYear"
+    }
+
+    fun loadOrCreateDomesticCup(nationCode: String, seasonYear: Int, squadTier: String = CareerWorldDb.TIER_FIRST): CupCompetitionState {
+        val cleanCode = nationCode.uppercase(Locale.US).ifBlank { "ENG" }
+        val compId = "dom_cup_$cleanCode"
+        val raw = prefs.getString(prefKey(compId, squadTier, seasonYear), null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = runCatching { CupCompetitionState.fromJson(JSONObject(raw)) }.getOrNull()
+            if (parsed != null && parsed.matches.isNotEmpty()) return parsed
+        }
+        val created = generateDomesticCup(cleanCode, seasonYear, squadTier)
+        saveCup(created)
+        return created
+    }
+
+    fun loadOrCreateContinentalCup(ruleId: String, seasonYear: Int, squadTier: String = CareerWorldDb.TIER_FIRST): CupCompetitionState {
+        val raw = prefs.getString(prefKey(ruleId, squadTier, seasonYear), null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = runCatching { CupCompetitionState.fromJson(JSONObject(raw)) }.getOrNull()
+            if (parsed != null && parsed.matches.isNotEmpty()) return parsed
+        }
+        val created = generateContinentalCup(ruleId, seasonYear, squadTier)
+        saveCup(created)
+        return created
+    }
+
+    fun saveCup(state: CupCompetitionState) {
+        prefs.edit().putString(prefKey(state.compId, state.squadTier, state.seasonYear), state.toJson().toString()).apply()
+    }
+
+    private fun generateDomesticCup(nationCode: String, seasonYear: Int, squadTier: String): CupCompetitionState {
+        WorldCatalog.ensureLoaded(context)
+        val nation = WorldCatalog.nationByCode(nationCode)
+        val divs = WorldCatalog.divisionsForNation(nationCode)
+        val clubs = divs.flatMap { WorldCatalog.clubsForDivision(it.id) }
+            .mapNotNull { c ->
+                val id = c.id.removePrefix("c_").toIntOrNull()
+                if (id != null && id > 0) id to c.name else null
+            }
+            .distinctBy { it.first }
+
+        val targetSize = nearestPowerOfTwo(clubs.size.coerceAtMost(64))
+        val rng = Random(nationCode.hashCode().toLong() * 313L + squadTier.hashCode().toLong() * 17L + seasonYear.toLong())
+        val selected = clubs.take(targetSize).shuffled(rng)
+
+        val dayOffset = when (squadTier) {
+            CareerWorldDb.TIER_U21 -> -1
+            CareerWorldDb.TIER_U18 -> 1
+            else -> 0
+        }
+        val startEpoch = NewsStore.toEpochDay(seasonYear, 10, 21) + dayOffset
+        val matches = buildInitialKnockoutRound(
+            compPrefix = "dom_${nationCode}_$squadTier",
+            seasonYear = seasonYear,
+            participants = selected,
+            roundIndex = 0,
+            epochDay = startEpoch,
+            rng = rng
+        )
+        val suffix = tierSuffixVi(squadTier)
+        val cupName = "Cúp Quốc gia ${nation.nameVi}$suffix"
+        val formatVi = "Loại trực tiếp ${selected.size} đội • Cùng bộ quy tắc Cúp Quốc gia (${nation.nameVi}) • Hòa 90 phút đá luân lưu"
+        return CupCompetitionState(
+            compId = "dom_cup_$nationCode",
+            nameVi = cupName,
+            isContinental = false,
+            squadTier = squadTier,
+            seasonYear = seasonYear,
+            formatSummaryVi = formatVi,
+            prizeChampionGbp = if (squadTier == CareerWorldDb.TIER_FIRST) 2_000_000L else 150_000L,
+            participantIds = selected.map { it.first },
+            matches = matches
+        )
+    }
+
+    private fun generateContinentalCup(ruleId: String, seasonYear: Int, squadTier: String): CupCompetitionState {
+        WorldCatalog.ensureLoaded(context)
+        val allRules = loadContinentalRules(context)
+        val rule = allRules.firstOrNull { it.id == ruleId }
+            ?: allRules.firstOrNull()
+            ?: ContinentalCompRule("uefa_ucl", "UEFA", "UEFA Champions League", 1, "swiss_league", 32, 85_000_000L)
+
+        val confedNations = WorldCatalog.nations.filter {
+            confedForNationRegion(it.regionVi).equals(rule.confed, ignoreCase = true)
+        }
+        val topTierDivs = confedNations.flatMap { n ->
+            WorldCatalog.divisionsForNation(n.code).filter { it.tier == 1 }
+        }
+        val allClubs = topTierDivs.flatMap { d ->
+            WorldCatalog.clubsForDivision(d.id).take(if (rule.tier == 1) 4 else 3)
+        }.mapNotNull { c ->
+            val id = c.id.removePrefix("c_").toIntOrNull()
+            if (id != null && id > 0) Triple(id, c.name, c.transferBudgetGbpMillions) else null
+        }.distinctBy { it.first }
+            .sortedByDescending { it.third }
+
+        val offsetStart = when (rule.tier) {
+            1 -> 0
+            2 -> 16
+            else -> 28
+        }
+        val slice = if (allClubs.size > offsetStart + 8) allClubs.drop(offsetStart) else allClubs
+        val targetSize = nearestPowerOfTwo(slice.size.coerceAtMost(32))
+        val rng = Random(rule.id.hashCode().toLong() * 521L + squadTier.hashCode().toLong() * 29L + seasonYear.toLong())
+        val selected = slice.take(targetSize).map { it.first to it.second }.shuffled(rng)
+
+        val dayOffset = when (squadTier) {
+            CareerWorldDb.TIER_U21 -> -1
+            CareerWorldDb.TIER_U18 -> 1
+            else -> 0
+        }
+        val startEpoch = NewsStore.toEpochDay(seasonYear, 9, 16) + dayOffset
+        val matches = buildInitialKnockoutRound(
+            compPrefix = "${rule.id}_$squadTier",
+            seasonYear = seasonYear,
+            participants = selected,
+            roundIndex = 0,
+            epochDay = startEpoch,
+            rng = rng
+        )
+        val suffix = tierSuffixVi(squadTier)
+        val formatName = if (rule.format == "swiss_league") "Thể thức Cúp Châu lục hiện đại (2026/27)" else "Thể thức Cúp Châu lục liên đoàn ${rule.confed}"
+        val prize = if (squadTier == CareerWorldDb.TIER_FIRST) rule.prizeChampionGbp else (rule.prizeChampionGbp / 25L).coerceAtLeast(100_000L)
+        return CupCompetitionState(
+            compId = rule.id,
+            nameVi = "${rule.nameVi}$suffix",
+            isContinental = true,
+            squadTier = squadTier,
+            seasonYear = seasonYear,
+            formatSummaryVi = "$formatName • ${selected.size} đội đại diện ${rule.confed} • Hòa đá luân lưu",
+            prizeChampionGbp = prize,
+            participantIds = selected.map { it.first },
+            matches = matches
+        )
+    }
+
+    private fun buildInitialKnockoutRound(
+        compPrefix: String,
+        seasonYear: Int,
+        participants: List<Pair<Int, String>>,
+        roundIndex: Int,
+        epochDay: Int,
+        rng: Random
+    ): MutableList<CupMatch> {
+        val out = mutableListOf<CupMatch>()
+        if (participants.size < 2) return out
+        val roundName = knockoutRoundNameVi(participants.size)
+        val dateLabel = CalendarDataRepository.epochDayToDateLabelVi(epochDay)
+        var i = 0
+        var seq = 1
+        while (i + 1 < participants.size) {
+            val h = participants[i]
+            val a = participants[i + 1]
+            val id = "${compPrefix}_${seasonYear}_r${roundIndex}_${seq++}"
+            out.add(
+                CupMatch(
+                    id = id,
+                    roundIndex = roundIndex,
+                    roundNameVi = roundName,
+                    epochDay = epochDay,
+                    dateLabelVi = dateLabel,
+                    homeClubId = h.first,
+                    awayClubId = a.first,
+                    homeName = h.second,
+                    awayName = a.second,
+                    matchSeed = rng.nextLong() and 0x7FFF_FFFF_FFFF_FFFFL
+                )
+            )
+            i += 2
+        }
+        return out
+    }
+
+    fun simulatePastCupMatches(state: CupCompetitionState, upToEpochDay: Int): Int {
+        var totalSim = 0
+        var keepGoing = true
+        while (keepGoing) {
+            keepGoing = false
+            val maxRound = state.matches.maxOfOrNull { it.roundIndex } ?: break
+            val currentRoundMatches = state.matches.filter { it.roundIndex == maxRound }
+            var roundSim = 0
+            for (m in currentRoundMatches) {
+                if (!m.played && m.epochDay <= upToEpochDay) {
+                    simulateCupMatch(state, m)
+                    roundSim++
+                    totalSim++
+                }
+            }
+            if (currentRoundMatches.isNotEmpty() && currentRoundMatches.all { it.played }) {
+                if (advanceToNextRoundIfReady(state, maxRound)) {
+                    keepGoing = true
+                }
+            } else if (roundSim == 0) {
+                break
+            }
+        }
+        if (totalSim > 0) saveCup(state)
+        return totalSim
+    }
+
+    fun simulateNextRound(state: CupCompetitionState): Int {
+        val maxRound = state.matches.maxOfOrNull { it.roundIndex } ?: return 0
+        val currentRoundMatches = state.matches.filter { it.roundIndex == maxRound }
+        var sim = 0
+        for (m in currentRoundMatches) {
+            if (!m.played) {
+                simulateCupMatch(state, m)
+                sim++
+            }
+        }
+        if (currentRoundMatches.all { it.played }) {
+            advanceToNextRoundIfReady(state, maxRound)
+        }
+        saveCup(state)
+        return sim
+    }
+
+    private fun advanceToNextRoundIfReady(state: CupCompetitionState, completedRound: Int): Boolean {
+        val roundMatches = state.matches.filter { it.roundIndex == completedRound }
+        if (roundMatches.isEmpty() || !roundMatches.all { it.played }) return false
+        if (roundMatches.size == 1) {
+            val finalMatch = roundMatches.first()
+            state.championClubId = finalMatch.winnerClubId
+            state.championName = if (finalMatch.winnerClubId == finalMatch.homeClubId) finalMatch.homeName else finalMatch.awayName
+            return false
+        }
+        val nextRound = completedRound + 1
+        if (state.matches.any { it.roundIndex == nextRound }) return false
+        val winners = roundMatches.map { m ->
+            val wId = m.winnerClubId
+            val wName = if (wId == m.homeClubId) m.homeName else m.awayName
+            wId to wName
+        }
+        val lastEpoch = roundMatches.maxOf { it.epochDay }
+        val nextEpoch = lastEpoch + 28
+        val rng = Random(state.compId.hashCode().toLong() * 997L + nextRound * 37L + state.seasonYear.toLong())
+        val nextMatches = buildInitialKnockoutRound(
+            compPrefix = "${state.compId}_${state.squadTier}",
+            seasonYear = state.seasonYear,
+            participants = winners,
+            roundIndex = nextRound,
+            epochDay = nextEpoch,
+            rng = rng
+        )
+        state.matches.addAll(nextMatches)
+        return true
+    }
+
+    private fun simulateCupMatch(state: CupCompetitionState, m: CupMatch) {
+        val seed = if (m.matchSeed != 0L) m.matchSeed else (m.id.hashCode().toLong() * 7919L + m.epochDay.toLong())
+        m.matchSeed = seed
+        val rng = Random(seed)
+        val hStr = clubStrength(m.homeClubId, state.squadTier)
+        val aStr = clubStrength(m.awayClubId, state.squadTier)
+        val diff = (hStr - aStr) / 34.0
+        val lambdaH = (1.38 + diff * 0.55).coerceIn(0.4, 3.2)
+        val lambdaA = (1.10 - diff * 0.45).coerceIn(0.35, 2.8)
+
+        val hg = samplePoisson(lambdaH, rng).coerceIn(0, 7)
+        val ag = samplePoisson(lambdaA, rng).coerceIn(0, 7)
+        m.homeGoals = hg
+        m.awayGoals = ag
+        m.played = true
+
+        pickScorers(m.homeClubId, state.squadTier, hg, m.scorersHome, rng)
+        pickScorers(m.awayClubId, state.squadTier, ag, m.scorersAway, rng)
+
+        when {
+            hg > ag -> m.winnerClubId = m.homeClubId
+            ag > hg -> m.winnerClubId = m.awayClubId
+            else -> {
+                m.decidedOnPenalties = true
+                var ph = 3 + rng.nextInt(3)
+                var pa = 3 + rng.nextInt(3)
+                if (ph == pa) {
+                    if (rng.nextBoolean()) ph++ else pa++
+                }
+                m.penHome = ph
+                m.penAway = pa
+                m.winnerClubId = if (ph > pa) m.homeClubId else m.awayClubId
+            }
+        }
+    }
+
+    private fun pickScorers(clubId: Int, squadTier: String, goals: Int, out: MutableList<String>, rng: Random) {
+        out.clear()
+        if (goals <= 0) return
+        val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, squadTier)
+        val pool = squad.filter { !it.positionLabelVi.startsWith("TM") }.ifEmpty { squad }
+        if (pool.isEmpty()) return
+        for (i in 0 until goals) {
+            val p = pool[rng.nextInt(pool.size.coerceAtMost(11))]
+            val min = rng.nextInt(3, 91)
+            out.add("${p.displayName} ($min')")
+        }
+    }
+
+    private fun clubStrength(clubId: Int, squadTier: String): Double {
+        val key = "${clubId}_$squadTier"
+        strengthCache[key]?.let { return it }
+        val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, squadTier)
+        val fallback = when (squadTier) {
+            CareerWorldDb.TIER_U18 -> 65.0
+            CareerWorldDb.TIER_U21 -> 82.0
+            else -> 105.0
+        }
+        val avg = if (squad.isNotEmpty()) squad.take(14).map { it.ca }.average() else fallback
+        strengthCache[key] = avg
+        return avg
+    }
+
+    private fun samplePoisson(lambda: Double, rng: Random): Int {
+        val l = exp(-lambda)
+        var k = 0
+        var p = 1.0
+        do {
+            k++
+            p *= rng.nextDouble()
+        } while (p > l && k < 10)
+        return max(0, k - 1)
+    }
+
+    private fun nearestPowerOfTwo(count: Int): Int {
+        if (count >= 64) return 64
+        if (count >= 32) return 32
+        if (count >= 16) return 16
+        if (count >= 8) return 8
+        if (count >= 4) return 4
+        return 2
+    }
+
+    private fun knockoutRoundNameVi(teamsInRound: Int): String = when {
+        teamsInRound <= 2 -> "Chung kết"
+        teamsInRound <= 4 -> "Bán kết"
+        teamsInRound <= 8 -> "Tứ kết"
+        teamsInRound <= 16 -> "Vòng 1/8"
+        teamsInRound <= 32 -> "Vòng 1/16"
+        else -> "Vòng 1/32"
+    }
+}
