@@ -706,7 +706,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         AppLogger.metric(
             "LIVE_MATCH",
             "full_time",
-            "${bundle.homeClubName} $homeGoals-$awayGoals ${bundle.awayClubName} | native=$usingNativeEngine | steps=$nativeStepCount avgStepMs=${if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0} maxStepMs=$nativeStepMaxMs | shots=${homeStats.shots}-${awayStats.shots} | onTarget=${homeStats.shotsOnTarget}-${awayStats.shotsOnTarget} | poss=${homeStats.possessionPct}-${awayStats.possessionPct} | events=${timelineEvents.size} | feed=${commentaryFeed.size}"
+            "${bundle.homeClubName} $homeGoals-$awayGoals ${bundle.awayClubName} | native=$usingNativeEngine | steps=$nativeStepCount avgStepMs=${if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0} maxStepMs=$nativeStepMaxMs | shots=${homeStats.shots}-${awayStats.shots} | onTarget=${homeStats.shotsOnTarget}-${awayStats.shotsOnTarget} | poss=${homeStats.possessionPctOverride?.toInt() ?: (homeStats.possessionTicks * 100 / (homeStats.possessionTicks + awayStats.possessionTicks).coerceAtLeast(1))}% | events=${timelineEvents.size} | feed=${commentaryFeed.size}"
         )
         isPaused = true
         cancelSimulationStep()
