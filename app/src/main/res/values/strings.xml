@@ -214,4 +214,14 @@
     <string name="log_empty">Nhật ký hiện đang trống.</string>
     <string name="log_preview_heading">Xem nhanh gần nhất</string>
     <string name="log_preview_title">Nội dung nhật ký gần nhất</string>
+    <string name="audio_action_add_new">Âm thanh mới</string>
+    <string name="audio_action_delete_variant">Xóa biến thể này</string>
+    <string name="audio_add_dialog_title">Thêm âm thanh mới</string>
+    <string name="audio_add_select_group">Chọn biến thể</string>
+    <string name="audio_add_pick_file">Nhập tệp âm thanh</string>
+    <string name="audio_add_no_file_yet">Chưa chọn tệp</string>
+    <string name="audio_add_need_file">Vui lòng nhập tệp âm thanh trước khi lưu.</string>
+    <string name="audio_add_saved">Đã lưu âm thanh mới thành công.</string>
+    <string name="audio_variant_deleted">Đã xóa biến thể âm thanh.</string>
+    <string name="audio_list_heading_count">Danh sách âm thanh (%1$d mục)</string>
 </resources>

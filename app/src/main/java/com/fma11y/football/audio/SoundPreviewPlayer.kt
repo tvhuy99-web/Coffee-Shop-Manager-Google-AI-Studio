@@ -30,6 +30,26 @@ class SoundPreviewPlayer(
         return playGroup(entry.id, volumePercent, null)
     }
 
+    fun togglePreviewVariant(
+        uniqueKey: String,
+        entry: SoundEntry,
+        customFile: File?,
+        volumePercent: Int
+    ): Boolean {
+        if (playingId == uniqueKey) {
+            stop()
+            return true
+        }
+        stop()
+        val volume = (volumePercent.coerceIn(0, 100)) / 100f
+        if (customFile != null && customFile.exists()) {
+            return playWithMediaPlayerPath(uniqueKey, customFile.absolutePath, volume, null)
+        }
+        val ok = playFromAssets(entry, volume, null)
+        if (ok) playingId = uniqueKey
+        return ok
+    }
+
     fun playGroup(
         soundId: String,
         volumePercent: Int,

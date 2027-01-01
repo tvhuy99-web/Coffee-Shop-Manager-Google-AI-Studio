@@ -12,7 +12,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = 1
-        versionName = "0.12.2-full-diagnostics"
+        versionName = "0.12.3-audio-variants"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

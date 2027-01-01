@@ -2,6 +2,7 @@ package com.fma11y.football.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.fma11y.football.model.*
 import java.io.File
 import java.util.zip.ZipEntry
@@ -66,6 +67,91 @@ class SettingsStore(private val context: Context) {
             AppLogger.e("AUDIO", "replaceCustomSound failed for $soundId", t)
             false
         }
+    }
+
+    fun resolveDisplayName(uri: Uri): String {
+        val fromCursor = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+        val raw = fromCursor?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "sound.wav"
+        return raw.trim()
+    }
+
+    fun addCustomSoundVariant(soundId: String, sourceUri: Uri): File? {
+        return try {
+            val groupDir = customSoundGroupDir(soundId).apply { mkdirs() }
+            val displayName = resolveDisplayName(sourceUri)
+            val ext = displayName.substringAfterLast('.', "").lowercase().takeIf { it in allowedAudioExts }
+                ?: resolveExtension(sourceUri)
+            val baseRaw = displayName.substringBeforeLast('.').lowercase().replace(Regex("[^a-z0-9._-]"), "_").ifBlank { soundId }
+            var candidate = File(groupDir, "$baseRaw.$ext")
+            var suffix = 2
+            while (candidate.exists()) {
+                candidate = File(groupDir, "${baseRaw}_$suffix.$ext")
+                suffix++
+            }
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                candidate.outputStream().use { output -> input.copyTo(output) }
+            } ?: return null
+            if (candidate.length() <= 0L) {
+                candidate.delete()
+                return null
+            }
+            AppLogger.event("AUDIO", "add_variant", "group" to soundId, "file" to candidate.name, "bytes" to candidate.length())
+            candidate
+        } catch (t: Exception) {
+            AppLogger.e("AUDIO", "addCustomSoundVariant failed for $soundId", t)
+            null
+        }
+    }
+
+    fun replaceCustomSoundVariant(soundId: String, targetFile: File?, sourceUri: Uri): Boolean {
+        if (targetFile == null) {
+            return addCustomSoundVariant(soundId, sourceUri) != null
+        }
+        return try {
+            val groupDir = customSoundGroupDir(soundId).apply { mkdirs() }
+            val displayName = resolveDisplayName(sourceUri)
+            val ext = displayName.substringAfterLast('.', "").lowercase().takeIf { it in allowedAudioExts }
+                ?: resolveExtension(sourceUri)
+            val baseRaw = displayName.substringBeforeLast('.').lowercase().replace(Regex("[^a-z0-9._-]"), "_").ifBlank { soundId }
+            val temp = File(groupDir, ".tmp_${System.currentTimeMillis()}.$ext")
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                temp.outputStream().use { output -> input.copyTo(output) }
+            } ?: return false
+            if (temp.length() <= 0L) {
+                temp.delete()
+                return false
+            }
+            if (targetFile.exists()) targetFile.delete()
+            var finalFile = File(groupDir, "$baseRaw.$ext")
+            var suffix = 2
+            while (finalFile.exists()) {
+                finalFile = File(groupDir, "${baseRaw}_$suffix.$ext")
+                suffix++
+            }
+            if (!temp.renameTo(finalFile)) {
+                temp.copyTo(finalFile, overwrite = true)
+                temp.delete()
+            }
+            AppLogger.event("AUDIO", "replace_variant", "group" to soundId, "old" to targetFile.name, "new" to finalFile.name)
+            true
+        } catch (t: Exception) {
+            AppLogger.e("AUDIO", "replaceCustomSoundVariant failed for $soundId", t)
+            false
+        }
+    }
+
+    fun deleteCustomSoundVariant(soundId: String, targetFile: File): Boolean {
+        val ok = runCatching { targetFile.delete() }.getOrDefault(false)
+        val groupDir = customSoundGroupDir(soundId)
+        if (groupDir.isDirectory && groupDir.listFiles().isNullOrEmpty()) {
+            groupDir.delete()
+        }
+        AppLogger.event("AUDIO", "delete_variant", "group" to soundId, "file" to targetFile.name, "ok" to ok)
+        return ok
     }
 
     fun removeCustomSound(soundId: String) {

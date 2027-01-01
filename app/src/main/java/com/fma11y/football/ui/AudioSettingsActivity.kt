@@ -1,11 +1,13 @@
 package com.fma11y.football.ui
 
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -21,14 +23,33 @@ import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.model.AudioSettings
 import com.fma11y.football.model.SoundCatalog
 import com.fma11y.football.model.SoundEntry
+import java.io.File
 
 class AudioSettingsActivity : AppCompatActivity() {
+    data class SoundVariantRow(
+        val entry: SoundEntry,
+        val customFile: File?,
+        val variantIndex: Int,
+        val variantTotal: Int
+    ) {
+        val uniqueKey: String
+            get() = "${entry.id}:${customFile?.name ?: "default"}"
+    }
+
     private lateinit var store: SettingsStore
     private lateinit var player: SoundPreviewPlayer
     private lateinit var audio: AudioSettings
+    private lateinit var listHeading: TextView
     private lateinit var recycler: RecyclerView
-    private lateinit var adapter: SoundAdapter
-    private var pendingReplaceSoundId: String? = null
+    private lateinit var adapter: SoundVariantAdapter
+
+    private val variantRows = mutableListOf<SoundVariantRow>()
+
+    private var pendingReplaceRow: SoundVariantRow? = null
+    private var addDialogSelectedGroupIdx: Int = 0
+    private var addDialogPickedUri: Uri? = null
+    private var addDialogFileRow: Button? = null
+    private var addDialogRef: AlertDialog? = null
 
     private val exportPackLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -46,7 +67,7 @@ class AudioSettingsActivity : AppCompatActivity() {
             val count = store.importSoundPack(uri)
             if (count > 0) {
                 audio = store.loadAudio()
-                adapter.notifyItemRangeChanged(0, SoundCatalog.entries.size)
+                rebuildVariantList()
                 TalkBackHelpers.announce(recycler, getString(R.string.audio_imported_count, count))
             } else {
                 TalkBackHelpers.announce(recycler, getString(R.string.audio_error))
@@ -54,16 +75,28 @@ class AudioSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private val pickSingleSoundLauncher = registerForActivityResult(
+    private val pickReplaceSoundLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        val id = pendingReplaceSoundId
-        pendingReplaceSoundId = null
-        if (uri != null && id != null) {
-            val ok = store.replaceCustomSound(id, uri)
-            val idx = SoundCatalog.entries.indexOfFirst { it.id == id }
-            if (ok && idx >= 0) adapter.notifyItemChanged(idx)
+        val row = pendingReplaceRow
+        pendingReplaceRow = null
+        if (uri != null && row != null) {
+            val ok = store.replaceCustomSoundVariant(row.entry.id, row.customFile, uri)
+            if (ok) rebuildVariantList()
             TalkBackHelpers.announce(recycler, getString(if (ok) R.string.audio_imported else R.string.audio_error))
+        }
+    }
+
+    private val pickNewVariantFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            addDialogPickedUri = uri
+            val fileName = store.resolveDisplayName(uri)
+            addDialogFileRow?.let { btn ->
+                TalkBackHelpers.updateValueRow(btn, getString(R.string.audio_add_pick_file), fileName)
+                TalkBackHelpers.announce(btn, "Đã chọn tệp $fileName")
+            }
         }
     }
 
@@ -149,9 +182,10 @@ class AudioSettingsActivity : AppCompatActivity() {
         }
         root.addView(volumeSlider.container)
 
-        root.addView(TalkBackHelpers.makeHeading(this, getString(R.string.audio_list_heading), 18f))
+        listHeading = TalkBackHelpers.makeHeading(this, getString(R.string.audio_list_heading), 18f)
+        root.addView(listHeading)
 
-        adapter = SoundAdapter(SoundCatalog.entries)
+        adapter = SoundVariantAdapter(variantRows)
         recycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@AudioSettingsActivity)
             itemAnimator = null
@@ -177,6 +211,23 @@ class AudioSettingsActivity : AppCompatActivity() {
         )
 
         setContentView(root)
+        rebuildVariantList()
+    }
+
+    private fun rebuildVariantList() {
+        variantRows.clear()
+        SoundCatalog.entries.forEach { entry ->
+            val files = store.customSoundFiles(entry.id)
+            if (files.isEmpty()) {
+                variantRows.add(SoundVariantRow(entry, null, 1, 1))
+            } else {
+                files.forEachIndexed { idx, file ->
+                    variantRows.add(SoundVariantRow(entry, file, idx + 1, files.size))
+                }
+            }
+        }
+        listHeading.text = getString(R.string.audio_list_heading_count, variantRows.size)
+        adapter.notifyDataSetChanged()
     }
 
     private fun confirmResetAllSounds() {
@@ -187,74 +238,173 @@ class AudioSettingsActivity : AppCompatActivity() {
                 player.stop()
                 store.resetAllCustomSounds()
                 audio = store.loadAudio()
-                adapter.notifyItemRangeChanged(0, SoundCatalog.entries.size)
+                rebuildVariantList()
                 TalkBackHelpers.announce(recycler, getString(R.string.audio_reset_all))
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()
     }
 
-    private fun showSoundOptions(entry: SoundEntry, position: Int) {
-        val isMuted = entry.id in audio.mutedSoundIds
+    private fun showVariantOptions(row: SoundVariantRow) {
+        val isMuted = row.entry.id in audio.mutedSoundIds
         val toggleLabel = getString(if (isMuted) R.string.audio_action_enable else R.string.audio_action_disable)
-        val options = arrayOf(
-            getString(R.string.audio_action_replace),
-            toggleLabel,
-            getString(R.string.audio_action_restore)
-        )
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions.add(getString(R.string.audio_action_add_new) to { openAddNewVariantDialog(row.entry) })
+        actions.add(getString(R.string.audio_action_replace) to { startReplaceVariant(row) })
+        actions.add(toggleLabel to { toggleMuteGroup(row.entry) })
+        if (row.customFile != null) {
+            actions.add(getString(R.string.audio_action_delete_variant) to { deleteSingleVariant(row) })
+        }
+        actions.add(getString(R.string.audio_action_restore) to { restoreGroupToDefault(row.entry) })
+
+        val labels = actions.map { it.first }.toTypedArray()
+        val title = if (row.customFile != null) {
+            "${row.entry.titleVi} (${row.customFile.name})"
+        } else {
+            row.entry.titleVi
+        }
         AlertDialog.Builder(this)
-            .setTitle(entry.titleVi)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> startReplaceSound(entry)
-                    1 -> toggleMuteSound(entry, position)
-                    2 -> restoreSingleSound(entry, position)
-                }
+            .setTitle(title)
+            .setItems(labels) { _, which ->
+                actions.getOrNull(which)?.second?.invoke()
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()
     }
 
-    private fun startReplaceSound(entry: SoundEntry) {
-        pendingReplaceSoundId = entry.id
-        pickSingleSoundLauncher.launch(arrayOf("audio/*"))
+    private fun openAddNewVariantDialog(initialEntry: SoundEntry) {
+        addDialogSelectedGroupIdx = SoundCatalog.entries.indexOfFirst { it.id == initialEntry.id }.coerceAtLeast(0)
+        addDialogPickedUri = null
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = TalkBackHelpers.dp(this@AudioSettingsActivity, 12)
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val groupRow = TalkBackHelpers.makeValueRow(
+            this,
+            getString(R.string.audio_add_select_group),
+            SoundCatalog.entries[addDialogSelectedGroupIdx].titleVi
+        ) {
+            val groupLabels = SoundCatalog.entries.map { it.titleVi }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.audio_add_select_group))
+                .setSingleChoiceItems(groupLabels, addDialogSelectedGroupIdx) { d, which ->
+                    addDialogSelectedGroupIdx = which
+                    val chosen = SoundCatalog.entries[which].titleVi
+                    (box.getChildAt(0) as? Button)?.let { btn ->
+                        TalkBackHelpers.updateValueRow(btn, getString(R.string.audio_add_select_group), chosen)
+                        TalkBackHelpers.announce(btn, "Đã chọn biến thể $chosen")
+                    }
+                    d.dismiss()
+                }
+                .setNegativeButton(getString(R.string.cancel), null)
+                .show()
+        }
+        box.addView(groupRow)
+
+        val fileRow = TalkBackHelpers.makeValueRow(
+            this,
+            getString(R.string.audio_add_pick_file),
+            getString(R.string.audio_add_no_file_yet)
+        ) {
+            pickNewVariantFileLauncher.launch(arrayOf("audio/*"))
+        }
+        addDialogFileRow = fileRow
+        box.addView(fileRow)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.audio_add_dialog_title))
+            .setView(box)
+            .setNegativeButton(getString(R.string.cancel)) { d, _ ->
+                addDialogPickedUri = null
+                addDialogFileRow = null
+                addDialogRef = null
+                d.dismiss()
+            }
+            .setPositiveButton(getString(R.string.save), null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val uri = addDialogPickedUri
+                if (uri == null) {
+                    TalkBackHelpers.announce(fileRow, getString(R.string.audio_add_need_file))
+                    return@setOnClickListener
+                }
+                val targetEntry = SoundCatalog.entries[addDialogSelectedGroupIdx]
+                val savedFile = store.addCustomSoundVariant(targetEntry.id, uri)
+                addDialogPickedUri = null
+                addDialogFileRow = null
+                addDialogRef = null
+                dialog.dismiss()
+                if (savedFile != null) {
+                    rebuildVariantList()
+                    TalkBackHelpers.announce(recycler, "${getString(R.string.audio_add_saved)} (${targetEntry.titleVi})")
+                } else {
+                    TalkBackHelpers.announce(recycler, getString(R.string.audio_error))
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            addDialogFileRow = null
+            addDialogRef = null
+        }
+        addDialogRef = dialog
+        dialog.show()
     }
 
-    private fun toggleMuteSound(entry: SoundEntry, position: Int) {
+    private fun startReplaceVariant(row: SoundVariantRow) {
+        pendingReplaceRow = row
+        pickReplaceSoundLauncher.launch(arrayOf("audio/*"))
+    }
+
+    private fun deleteSingleVariant(row: SoundVariantRow) {
+        val file = row.customFile ?: return
+        player.stop()
+        val ok = store.deleteCustomSoundVariant(row.entry.id, file)
+        rebuildVariantList()
+        TalkBackHelpers.announce(recycler, getString(if (ok) R.string.audio_variant_deleted else R.string.audio_error))
+    }
+
+    private fun toggleMuteGroup(entry: SoundEntry) {
         val updated = audio.mutedSoundIds.toMutableSet()
         if (entry.id in updated) updated.remove(entry.id) else updated.add(entry.id)
         audio = audio.copy(mutedSoundIds = updated)
         store.saveAudio(audio)
-        adapter.notifyItemChanged(position)
+        rebuildVariantList()
     }
 
-    private fun restoreSingleSound(entry: SoundEntry, position: Int) {
+    private fun restoreGroupToDefault(entry: SoundEntry) {
         player.stop()
         store.removeCustomSound(entry.id)
         val updated = audio.mutedSoundIds - entry.id
         audio = audio.copy(mutedSoundIds = updated)
         store.saveAudio(audio)
-        adapter.notifyItemChanged(position)
+        rebuildVariantList()
     }
 
-    private fun statusLabel(entry: SoundEntry): String {
-        val customCount = store.customSoundCount(entry.id)
+    private fun rowStatusLabel(row: SoundVariantRow): String {
         return when {
-            entry.id in audio.mutedSoundIds -> getString(R.string.audio_status_muted)
-            customCount > 1 -> getString(R.string.audio_status_custom_multi, customCount)
-            customCount == 1 -> getString(R.string.audio_status_custom)
+            row.entry.id in audio.mutedSoundIds -> getString(R.string.audio_status_muted)
+            row.customFile != null -> getString(R.string.audio_status_custom)
             else -> getString(R.string.audio_status_default)
         }
     }
 
-    inner class SoundViewHolder(val button: Button) : RecyclerView.ViewHolder(button) {
+    inner class VariantViewHolder(val button: Button) : RecyclerView.ViewHolder(button) {
+        var addActionId: Int = View.NO_ID
         var replaceActionId: Int = View.NO_ID
         var toggleActionId: Int = View.NO_ID
+        var deleteActionId: Int = View.NO_ID
         var restoreActionId: Int = View.NO_ID
     }
 
-    inner class SoundAdapter(private val items: List<SoundEntry>) : RecyclerView.Adapter<SoundViewHolder>() {
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SoundViewHolder {
+    inner class SoundVariantAdapter(
+        private val items: List<SoundVariantRow>
+    ) : RecyclerView.Adapter<VariantViewHolder>() {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VariantViewHolder {
             val btn = Button(parent.context).apply {
                 isAllCaps = false
                 textSize = 16f
@@ -280,60 +430,94 @@ class AudioSettingsActivity : AppCompatActivity() {
                     )
                 }
             }
-            return SoundViewHolder(btn)
+            return VariantViewHolder(btn)
         }
 
         override fun getItemCount(): Int = items.size
 
-        override fun onBindViewHolder(holder: SoundViewHolder, position: Int) {
-            val entry = items[position]
-            val status = statusLabel(entry)
-            holder.button.text = "${entry.titleVi} — $status"
-            holder.button.contentDescription = "${entry.titleVi}, $status"
+        override fun onBindViewHolder(holder: VariantViewHolder, position: Int) {
+            val row = items[position]
+            val status = rowStatusLabel(row)
+            val labelText = if (row.customFile != null) {
+                "${row.entry.titleVi} — Biến thể ${row.variantIndex}/${row.variantTotal} (${row.customFile.name}) — $status"
+            } else {
+                "${row.entry.titleVi} — Mặc định (${row.entry.fileName}) — $status"
+            }
+            holder.button.text = labelText
+            holder.button.contentDescription = labelText
+
             holder.button.setOnClickListener {
-                val played = player.togglePreview(entry, audio.effectsVolumePercent)
+                val played = player.togglePreviewVariant(
+                    row.uniqueKey,
+                    row.entry,
+                    row.customFile,
+                    audio.effectsVolumePercent
+                )
                 if (!played) {
                     TalkBackHelpers.announce(holder.button, getString(R.string.audio_no_file))
                 }
             }
             holder.button.setOnLongClickListener {
-                showSoundOptions(entry, holder.bindingAdapterPosition)
+                showVariantOptions(row)
                 true
             }
 
+            if (holder.addActionId != View.NO_ID) {
+                ViewCompat.removeAccessibilityAction(holder.button, holder.addActionId)
+            }
             if (holder.replaceActionId != View.NO_ID) {
                 ViewCompat.removeAccessibilityAction(holder.button, holder.replaceActionId)
             }
             if (holder.toggleActionId != View.NO_ID) {
                 ViewCompat.removeAccessibilityAction(holder.button, holder.toggleActionId)
             }
+            if (holder.deleteActionId != View.NO_ID) {
+                ViewCompat.removeAccessibilityAction(holder.button, holder.deleteActionId)
+                holder.deleteActionId = View.NO_ID
+            }
             if (holder.restoreActionId != View.NO_ID) {
                 ViewCompat.removeAccessibilityAction(holder.button, holder.restoreActionId)
+            }
+
+            holder.addActionId = ViewCompat.addAccessibilityAction(
+                holder.button,
+                getString(R.string.audio_action_add_new)
+            ) { _, _ ->
+                openAddNewVariantDialog(row.entry)
+                true
             }
 
             holder.replaceActionId = ViewCompat.addAccessibilityAction(
                 holder.button,
                 getString(R.string.audio_action_replace)
             ) { _, _ ->
-                startReplaceSound(entry)
+                startReplaceVariant(row)
                 true
             }
 
             val toggleText = getString(
-                if (entry.id in audio.mutedSoundIds) R.string.audio_action_enable else R.string.audio_action_disable
+                if (row.entry.id in audio.mutedSoundIds) R.string.audio_action_enable else R.string.audio_action_disable
             )
             holder.toggleActionId = ViewCompat.addAccessibilityAction(holder.button, toggleText) { _, _ ->
-                val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) toggleMuteSound(entry, pos)
+                toggleMuteGroup(row.entry)
                 true
+            }
+
+            if (row.customFile != null) {
+                holder.deleteActionId = ViewCompat.addAccessibilityAction(
+                    holder.button,
+                    getString(R.string.audio_action_delete_variant)
+                ) { _, _ ->
+                    deleteSingleVariant(row)
+                    true
+                }
             }
 
             holder.restoreActionId = ViewCompat.addAccessibilityAction(
                 holder.button,
                 getString(R.string.audio_action_restore)
             ) { _, _ ->
-                val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) restoreSingleSound(entry, pos)
+                restoreGroupToDefault(row.entry)
                 true
             }
 
@@ -342,8 +526,7 @@ class AudioSettingsActivity : AppCompatActivity() {
                 AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
                 getString(R.string.settings_audio)
             ) { _, _ ->
-                val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) showSoundOptions(entry, pos)
+                showVariantOptions(row)
                 true
             }
         }
@@ -355,6 +538,7 @@ class AudioSettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        addDialogRef?.dismiss()
         player.release()
         super.onDestroy()
     }
