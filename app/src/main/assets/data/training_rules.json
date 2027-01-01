@@ -1,0 +1,118 @@
+{
+  "version": "2026.1",
+  "individualFocuses": [
+    {
+      "code": "BALANCED",
+      "nameVi": "Cân bằng toàn diện (Mặc định)",
+      "isGoalkeeper": false,
+      "targetAttrs": [9, 28, 33, 37],
+      "descriptionVi": "Phát triển đồng đều kỹ thuật, quyết định và thể lực theo vị trí."
+    },
+    {
+      "code": "QUICKNESS",
+      "nameVi": "Tốc độ & Bứt tốc",
+      "isGoalkeeper": false,
+      "targetAttrs": [0, 27],
+      "descriptionVi": "Tập trung cải thiện Tăng tốc và Tốc độ chạy nước rút."
+    },
+    {
+      "code": "AGILITY_BALANCE",
+      "nameVi": "Nhanh nhẹn & Thăng bằng",
+      "isGoalkeeper": false,
+      "targetAttrs": [2, 4],
+      "descriptionVi": "Giúp xoay trở linh hoạt trong không gian hẹp và giữ trụ tốt."
+    },
+    {
+      "code": "STRENGTH_AERIAL",
+      "nameVi": "Sức mạnh & Không chiến",
+      "isGoalkeeper": false,
+      "targetAttrs": [34, 19, 16],
+      "descriptionVi": "Cải thiện tranh chấp tay đôi, Bật nhảy và Đánh đầu."
+    },
+    {
+      "code": "ENDURANCE",
+      "nameVi": "Sức bền & Cần cù",
+      "isGoalkeeper": false,
+      "targetAttrs": [33, 41],
+      "descriptionVi": "Nâng cao Thể lực và độ Cần cù để chạy bền suốt 90 phút."
+    },
+    {
+      "code": "SHOOTING",
+      "nameVi": "Dứt điểm & Sút xa",
+      "isGoalkeeper": false,
+      "targetAttrs": [12, 22, 37],
+      "descriptionVi": "Rèn kỹ năng Dứt điểm, Sút xa và Kỹ thuật chạm bóng."
+    },
+    {
+      "code": "PASSING_VISION",
+      "nameVi": "Chuyền bóng & Sáng tạo",
+      "isGoalkeeper": false,
+      "targetAttrs": [28, 40, 37],
+      "descriptionVi": "Nâng tầm Chuyền bóng, Sáng tạo và điều tiết lối chơi."
+    },
+    {
+      "code": "BALL_CONTROL",
+      "nameVi": "Kiểm soát & Rê bóng",
+      "isGoalkeeper": false,
+      "targetAttrs": [11, 37, 13],
+      "descriptionVi": "Tập trung Rê bóng, Kỹ thuật cá nhân và Ngẫu hứng."
+    },
+    {
+      "code": "DEFENSIVE_POS",
+      "nameVi": "Phòng ngự & Kèm người",
+      "isGoalkeeper": false,
+      "targetAttrs": [23, 35, 30],
+      "descriptionVi": "Rèn Kèm người, Tắc bóng và Chọn vị trí phòng ngự."
+    },
+    {
+      "code": "ATTACKING_MOVE",
+      "nameVi": "Di chuyển tấn công",
+      "isGoalkeeper": false,
+      "targetAttrs": [24, 3, 9],
+      "descriptionVi": "Cải thiện Chạy chỗ không bóng, Phán đoán và Quyết định."
+    },
+    {
+      "code": "SET_PIECES",
+      "nameVi": "Đá phạt & Bóng chết",
+      "isGoalkeeper": false,
+      "targetAttrs": [14, 7, 29, 8],
+      "descriptionVi": "Chuyên sâu Đá phạt, Phạt góc, Phạt đền và Tạt bóng."
+    },
+    {
+      "code": "GK_SHOT_STOPPING",
+      "nameVi": "Thủ môn: Phản xạ & Bắt bóng",
+      "isGoalkeeper": true,
+      "targetAttrs": [15, 31, 26],
+      "descriptionVi": "Tập trung Phản xạ, Bắt bóng dính và Đối mặt 1 vs 1."
+    },
+    {
+      "code": "GK_COMMAND_DIST",
+      "nameVi": "Thủ môn: Chọn vị trí & Chơi chân",
+      "isGoalkeeper": true,
+      "targetAttrs": [30, 28, 9, 19],
+      "descriptionVi": "Cải thiện Chọn vị trí, Chuyền bóng phát động và Bật nhảy."
+    }
+  ],
+  "weeklyTemplateBonuses": {
+    "PRE_SEASON_SHARPNESS": {
+      "speedMult": 1.05,
+      "bonusAttrs": [33, 0, 27, 41]
+    },
+    "CONGESTED_RECOVERY": {
+      "speedMult": 0.65,
+      "bonusAttrs": [9, 30, 36]
+    },
+    "TACTICAL_PREP": {
+      "speedMult": 0.95,
+      "bonusAttrs": [3, 9, 30, 36, 24]
+    },
+    "PHYSICAL_INTENSE": {
+      "speedMult": 1.20,
+      "bonusAttrs": [0, 27, 33, 34, 2, 4]
+    },
+    "BALANCED_DEVELOPMENT": {
+      "speedMult": 1.05,
+      "bonusAttrs": [11, 28, 37, 9, 33]
+    }
+  }
+}

@@ -23,7 +23,9 @@ import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
+import com.fma11y.football.data.TrainingDevelopmentEngine
 import com.fma11y.football.data.TransferAiEngine
+import com.fma11y.football.model.TrainingIntensity
 import com.fma11y.football.data.WorldCatalog
 import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerFormatters
@@ -47,6 +49,7 @@ class PlayerProfileActivity : AppCompatActivity() {
     private lateinit var playerState: PlayerStateStore
     private lateinit var transferEngine: TransferAiEngine
     private lateinit var medicalEngine: MedicalEngine
+    private lateinit var devEngine: TrainingDevelopmentEngine
     private lateinit var headingView: TextView
     private lateinit var moreOptionsButton: Button
     private lateinit var contentContainer: LinearLayout
@@ -77,6 +80,7 @@ class PlayerProfileActivity : AppCompatActivity() {
         playerState = PlayerStateStore(this, careerId)
         transferEngine = TransferAiEngine(this, careerId)
         medicalEngine = MedicalEngine(this, careerId)
+        devEngine = TrainingDevelopmentEngine(this, careerId)
         detail = PlayerDatabase.getPlayerDetail(this, playerId)
 
         val root = LinearLayout(this).apply {
@@ -266,7 +270,15 @@ class PlayerProfileActivity : AppCompatActivity() {
             val topAttrs = pool.distinctBy { it.first }
                 .sortedByDescending { PlayerFormatters.attrValue(d.attributes, it.first) }
                 .take(8)
-                .joinToString("\n") { (idx, label) -> "$label: ${PlayerFormatters.attrValue(d.attributes, idx)}/20" }
+                .joinToString("\n") { (idx, label) ->
+                    val delta = devEngine.getLastDeltaMap(s.id)[idx] ?: 0
+                    val dTag = when {
+                        delta > 0 -> " (▲ +$delta)"
+                        delta < 0 -> " (▼ $delta)"
+                        else -> ""
+                    }
+                    "$label: ${PlayerFormatters.attrValue(d.attributes, idx)}/20$dTag"
+                }
             contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Chỉ số nổi bật (Chế độ gọn)", topAttrs))
             contentContainer.addView(
                 TalkBackHelpers.makeActionButton(this, "Xem đầy đủ 42 chỉ số", R.color.bg_surface) {
@@ -299,8 +311,15 @@ class PlayerProfileActivity : AppCompatActivity() {
     }
 
     private fun buildAttrGroupCard(title: String, items: List<Pair<Int, String>>, blob: ByteArray): View {
+        val deltaMap = devEngine.getLastDeltaMap(playerId)
         val body = items.joinToString("\n") { (idx, label) ->
-            "$label: ${PlayerFormatters.attrValue(blob, idx)}/20"
+            val delta = deltaMap[idx] ?: 0
+            val dTag = when {
+                delta > 0 -> " (▲ +$delta)"
+                delta < 0 -> " (▼ $delta)"
+                else -> ""
+            }
+            "$label: ${PlayerFormatters.attrValue(blob, idx)}/20$dTag"
         }
         return TalkBackHelpers.makeInfoCard(this, title, body)
     }
@@ -367,6 +386,17 @@ class PlayerProfileActivity : AppCompatActivity() {
             }
         }
 
+        if (isOwnPlayer()) {
+            val devSt = devEngine.getOrInitState(d.summary.id)
+            val focusSpec = devEngine.getFocusSpec(devSt.individualFocus)
+            val devSummary = "Giáo án cá nhân: ${focusSpec.nameVi}\nCường độ tập: ${devSt.intensity.labelVi}\nPhút thi đấu tháng này: ${devSt.monthlyMinutes} phút (${devSt.monthlyMatches} trận)"
+            contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Tập luyện & Phát triển cá nhân", devSummary))
+            contentContainer.addView(
+                TalkBackHelpers.makeActionButton(this, "Đổi giáo án tập cá nhân / Cường độ", R.color.bg_surface) {
+                    showQuickTrainingDialog(d)
+                }
+            )
+        }
         val persSummary = PlayerFormatters.describePersonalitySummary(d.personality)
         val persDetails = PlayerFormatters.personalityIndices.joinToString("\n") { (idx, label) ->
             "$label: ${PlayerFormatters.attrValue(d.personality, idx)}/20"
@@ -1087,5 +1117,44 @@ class PlayerProfileActivity : AppCompatActivity() {
 
     private fun announceAction(message: String) {
         TalkBackHelpers.announce(contentContainer, message)
+    }
+
+    private fun showQuickTrainingDialog(d: PlayerDetail) {
+        val isGk = d.summary.positionLabelVi.startsWith("TM")
+        val focuses = TrainingDevelopmentEngine.loadIndividualFocuses(this)
+            .filter { it.code == "BALANCED" || it.isGoalkeeper == isGk }
+        val options = arrayOf("Chọn giáo án cá nhân", "Đổi cường độ tập (Nhẹ / Tiêu chuẩn / Gấp đôi)")
+        AlertDialog.Builder(this)
+            .setTitle("Tập luyện: ${d.summary.displayName}")
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    val labels = focuses.map { it.nameVi }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("Giáo án cá nhân")
+                        .setItems(labels) { _, fIdx ->
+                            val chosen = focuses[fIdx]
+                            devEngine.setIndividualFocus(d.summary.id, chosen.code)
+                            renderCurrentTab()
+                            announceAction("Đã đặt giáo án ${chosen.nameVi} cho ${d.summary.displayName}.")
+                        }
+                        .setNegativeButton(getString(R.string.cancel), null)
+                        .show()
+                } else {
+                    val items = TrainingIntensity.entries
+                    val labels = items.map { it.labelVi }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("Cường độ tập luyện")
+                        .setItems(labels) { _, iIdx ->
+                            val chosen = items[iIdx]
+                            devEngine.setTrainingIntensity(d.summary.id, chosen)
+                            renderCurrentTab()
+                            announceAction("Đã đặt cường độ ${chosen.labelVi} cho ${d.summary.displayName}.")
+                        }
+                        .setNegativeButton(getString(R.string.cancel), null)
+                        .show()
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
     }
 }

@@ -212,7 +212,16 @@ object PlayerDatabase {
 
     fun getPlayerDetail(context: Context, personId: Int): PlayerDetail? {
         if (personId >= 1_000_000) {
-            return CareerWorldDb.getGeneratedPlayerDetail(personId)
+            val baseGen = CareerWorldDb.getGeneratedPlayerDetail(personId) ?: return null
+            val devOv = CareerWorldDb.getDevelopmentState(personId)
+            return if (devOv != null && (devOv.attrBlobOverride != null || devOv.persBlobOverride != null)) {
+                baseGen.copy(
+                    attributes = devOv.attrBlobOverride ?: baseGen.attributes,
+                    personality = devOv.persBlobOverride ?: baseGen.personality
+                )
+            } else {
+                baseGen
+            }
         }
         val database = ensureReady(context)
         database.rawQuery(
@@ -240,7 +249,10 @@ object PlayerDatabase {
                 value = pov?.value ?: c.getInt(11),
                 positionLabelVi = PositionFormatter.formatPosition(pos)
             )
-            return PlayerDetail(summary, pos, attr, pers)
+            val devOv = CareerWorldDb.getDevelopmentState(pid)
+            val effAttr = devOv?.attrBlobOverride ?: attr
+            val effPers = devOv?.persBlobOverride ?: pers
+            return PlayerDetail(summary, pos, effAttr, effPers)
         }
     }
 

@@ -22,6 +22,7 @@ import com.fma11y.football.data.CupEngine
 import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
+import com.fma11y.football.data.TrainingDevelopmentEngine
 import com.fma11y.football.data.NewsGenerator
 import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.PlayerDatabase
@@ -366,7 +367,7 @@ class GameMainActivity : AppCompatActivity() {
         )
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_training), R.color.bg_surface) {
-                openAiAssistant(2)
+                openTrainingCenter()
             }
         )
         layout.addView(
@@ -566,6 +567,20 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         return layout
+    }
+
+    private fun openTrainingCenter(initialTab: Int = 0) {
+        val intent = Intent(this, TrainingCenterActivity::class.java).apply {
+            putExtra(TrainingCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(TrainingCenterActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(TrainingCenterActivity.EXTRA_DIVISION_ID, userSeasonState?.divisionId ?: resolveUserDivisionId())
+            putExtra(TrainingCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(TrainingCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(TrainingCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(TrainingCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+            putExtra(TrainingCenterActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
     }
 
     private fun openMedicalCenter(initialTab: Int = 0) {
@@ -939,9 +954,19 @@ class GameMainActivity : AppCompatActivity() {
             currentDay = inboxState.currentDay,
             currentEpochDay = epoch
         )
+        val activeTrainingCode = aiBrain.getAppliedTrainingCode()
         MedicalEngine(this, career?.id ?: "").runDailyMedicalTick(
             userClubId = clubId,
-            trainingTemplateCode = aiBrain.getAppliedTrainingCode(),
+            trainingTemplateCode = activeTrainingCode,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
+        )
+        TrainingDevelopmentEngine(this, career?.id ?: "").runDailyDevelopmentTick(
+            userClubId = clubId,
+            trainingTemplateCode = activeTrainingCode,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,

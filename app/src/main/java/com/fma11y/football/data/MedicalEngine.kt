@@ -13,6 +13,7 @@ import com.fma11y.football.model.PlayerFormatters
 import com.fma11y.football.model.PlayerMedicalState
 import com.fma11y.football.model.ResponseLevel
 import com.fma11y.football.model.TimeSlice
+import com.fma11y.football.model.TrainingIntensity
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -281,6 +282,7 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
         val isPreSeason = (currentMonth == 6) || (currentMonth == 7) || (currentMonth == 8 && currentDay < 12)
         val bonusPct = getClubMedicalBonusPct(userClubId)
         val existingMap = CareerWorldDb.getMedicalStatesMap()
+        val devMap = CareerWorldDb.getDevelopmentStatesMap()
         val playerStateStore = PlayerStateStore(context, careerId)
 
         val condRecMod: Int
@@ -405,16 +407,18 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
                     continue
                 }
 
+                val devState = devMap[p.id]
+                val pIntensity = devState?.intensity ?: TrainingIntensity.NORMAL
                 val isResting = cur.restDaysLeft > 0 || playerStateStore.isOnLeave(p.id)
                 val condGain = if (isResting) {
                     (14 + natFit / 3).coerceIn(10, 22)
                 } else {
-                    (6 + natFit / 3 - agePenalty + condRecMod).coerceIn(2, 16)
+                    (6 + natFit / 3 - agePenalty + condRecMod + pIntensity.condRecDelta).coerceIn(1, 18)
                 }
                 val fatDrop = if (isResting) {
                     (10 + natFit / 4).coerceIn(8, 18)
                 } else {
-                    (4 + natFit / 5 + fatDecayMod).coerceIn(1, 14)
+                    (4 + natFit / 5 + fatDecayMod + pIntensity.fatDecayDelta).coerceIn(0, 16)
                 }
 
                 var nextCond = (cur.condition + condGain).coerceIn(30, 100)
@@ -441,7 +445,7 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
                     val fatRisk = ((nextFat - 40).coerceAtLeast(0)) * 0.00018
                     val proneRisk = (injProne - 10).coerceAtLeast(0) * 0.00025
                     val relapseRisk = cur.recurrenceCount * 0.0012
-                    val prob = ((0.0016 + fatRisk + proneRisk + relapseRisk) * trainInjMult).coerceIn(0.0005, 0.025)
+                    val prob = ((0.0016 + fatRisk + proneRisk + relapseRisk) * trainInjMult * pIntensity.injuryRiskMult).coerceIn(0.0004, 0.032)
 
                     if (rng.nextDouble() < prob) {
                         val entry = pickWeightedInjury(forMatch = false, rng = rng)
@@ -486,6 +490,9 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
 
                 if (computeInjuryRisk(updated, injProne) == InjuryRiskLevel.CRITICAL) {
                     redZone++
+                    if (devState != null && devState.intensity == TrainingIntensity.DOUBLE) {
+                        CareerWorldDb.upsertDevelopmentState(context, careerId, devState.copy(intensity = TrainingIntensity.LIGHT))
+                    }
                 }
                 toSave.add(updated)
             }

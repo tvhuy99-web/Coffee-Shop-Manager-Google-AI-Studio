@@ -7,10 +7,12 @@ import com.fma11y.football.model.ClubInfo
 import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerSummary
 import com.fma11y.football.model.PositionFormatter
+import com.fma11y.football.model.PlayerDevelopmentState
 import com.fma11y.football.model.PlayerMedicalState
+import com.fma11y.football.model.TrainingIntensity
 import com.fma11y.football.model.StaffSummary
 
-class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 3) {
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -116,6 +118,25 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS player_development_state (
+                person_id INTEGER PRIMARY KEY,
+                attr_blob_override BLOB,
+                pers_blob_override BLOB,
+                attr_progress_json TEXT NOT NULL DEFAULT '{}',
+                last_delta_json TEXT NOT NULL DEFAULT '{}',
+                individual_focus TEXT NOT NULL DEFAULT 'BALANCED',
+                intensity TEXT NOT NULL DEFAULT 'NORMAL',
+                mentor_id INTEGER NOT NULL DEFAULT -1,
+                monthly_minutes INTEGER NOT NULL DEFAULT 0,
+                monthly_matches INTEGER NOT NULL DEFAULT 0,
+                monthly_rating_sum REAL NOT NULL DEFAULT 0.0,
+                last_dev_epoch INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+
 
     }
 
@@ -154,6 +175,26 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
                     rest_days_left INTEGER NOT NULL DEFAULT 0,
                     recurrence_count INTEGER NOT NULL DEFAULT 0,
                     last_updated_epoch INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent()
+            )
+        }
+        if (oldVersion < 4) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS player_development_state (
+                    person_id INTEGER PRIMARY KEY,
+                    attr_blob_override BLOB,
+                    pers_blob_override BLOB,
+                    attr_progress_json TEXT NOT NULL DEFAULT '{}',
+                    last_delta_json TEXT NOT NULL DEFAULT '{}',
+                    individual_focus TEXT NOT NULL DEFAULT 'BALANCED',
+                    intensity TEXT NOT NULL DEFAULT 'NORMAL',
+                    mentor_id INTEGER NOT NULL DEFAULT -1,
+                    monthly_minutes INTEGER NOT NULL DEFAULT 0,
+                    monthly_matches INTEGER NOT NULL DEFAULT 0,
+                    monthly_rating_sum REAL NOT NULL DEFAULT 0.0,
+                    last_dev_epoch INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent()
             )
@@ -659,5 +700,174 @@ object CareerWorldDb {
         } finally {
             db.endTransaction()
         }
+    }
+
+    fun getDevelopmentState(personId: Int): PlayerDevelopmentState? {
+        val db = getReadableDbIfActive() ?: return null
+        db.rawQuery(
+            """
+            SELECT person_id, attr_blob_override, pers_blob_override, attr_progress_json,
+                   last_delta_json, individual_focus, intensity, mentor_id,
+                   monthly_minutes, monthly_matches, monthly_rating_sum, last_dev_epoch
+            FROM player_development_state WHERE person_id = ? LIMIT 1
+            """.trimIndent(),
+            arrayOf(personId.toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return PlayerDevelopmentState(
+                personId = c.getInt(0),
+                attrBlobOverride = c.getBlob(1),
+                persBlobOverride = c.getBlob(2),
+                attrProgressJson = c.getString(3) ?: "{}",
+                lastDeltaJson = c.getString(4) ?: "{}",
+                individualFocus = c.getString(5) ?: "BALANCED",
+                intensity = TrainingIntensity.fromCode(c.getString(6) ?: "NORMAL"),
+                mentorId = c.getInt(7),
+                monthlyMinutes = c.getInt(8),
+                monthlyMatches = c.getInt(9),
+                monthlyRatingSum = c.getDouble(10),
+                lastDevEpochDay = c.getInt(11)
+            )
+        }
+    }
+
+    fun getDevelopmentStatesMap(): Map<Int, PlayerDevelopmentState> {
+        val db = getReadableDbIfActive() ?: return emptyMap()
+        val out = HashMap<Int, PlayerDevelopmentState>()
+        db.rawQuery(
+            """
+            SELECT person_id, attr_blob_override, pers_blob_override, attr_progress_json,
+                   last_delta_json, individual_focus, intensity, mentor_id,
+                   monthly_minutes, monthly_matches, monthly_rating_sum, last_dev_epoch
+            FROM player_development_state
+            """.trimIndent(),
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getInt(0)
+                out[id] = PlayerDevelopmentState(
+                    personId = id,
+                    attrBlobOverride = c.getBlob(1),
+                    persBlobOverride = c.getBlob(2),
+                    attrProgressJson = c.getString(3) ?: "{}",
+                    lastDeltaJson = c.getString(4) ?: "{}",
+                    individualFocus = c.getString(5) ?: "BALANCED",
+                    intensity = TrainingIntensity.fromCode(c.getString(6) ?: "NORMAL"),
+                    mentorId = c.getInt(7),
+                    monthlyMinutes = c.getInt(8),
+                    monthlyMatches = c.getInt(9),
+                    monthlyRatingSum = c.getDouble(10),
+                    lastDevEpochDay = c.getInt(11)
+                )
+            }
+        }
+        return out
+    }
+
+    fun upsertDevelopmentState(context: Context, careerId: String, state: PlayerDevelopmentState) {
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO player_development_state (
+                person_id, attr_blob_override, pers_blob_override, attr_progress_json,
+                last_delta_json, individual_focus, intensity, mentor_id,
+                monthly_minutes, monthly_matches, monthly_rating_sum, last_dev_epoch
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                state.personId,
+                state.attrBlobOverride,
+                state.persBlobOverride,
+                state.attrProgressJson,
+                state.lastDeltaJson,
+                state.individualFocus,
+                state.intensity.code,
+                state.mentorId,
+                state.monthlyMinutes.coerceAtLeast(0),
+                state.monthlyMatches.coerceAtLeast(0),
+                state.monthlyRatingSum.coerceAtLeast(0.0),
+                state.lastDevEpochDay
+            )
+        )
+    }
+
+    fun upsertDevelopmentStatesBatch(context: Context, careerId: String, states: List<PlayerDevelopmentState>) {
+        if (states.isEmpty()) return
+        val db = getWritableDb(context, careerId)
+        db.beginTransaction()
+        try {
+            val sql = """
+                INSERT OR REPLACE INTO player_development_state (
+                    person_id, attr_blob_override, pers_blob_override, attr_progress_json,
+                    last_delta_json, individual_focus, intensity, mentor_id,
+                    monthly_minutes, monthly_matches, monthly_rating_sum, last_dev_epoch
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent()
+            for (s in states) {
+                db.execSQL(
+                    sql,
+                    arrayOf(
+                        s.personId,
+                        s.attrBlobOverride,
+                        s.persBlobOverride,
+                        s.attrProgressJson,
+                        s.lastDeltaJson,
+                        s.individualFocus,
+                        s.intensity.code,
+                        s.mentorId,
+                        s.monthlyMinutes.coerceAtLeast(0),
+                        s.monthlyMatches.coerceAtLeast(0),
+                        s.monthlyRatingSum.coerceAtLeast(0.0),
+                        s.lastDevEpochDay
+                    )
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun updatePlayerCaAndValue(
+        context: Context,
+        careerId: String,
+        personId: Int,
+        clubId: Int,
+        newCa: Int,
+        pa: Int,
+        wage: Int,
+        newValue: Int,
+        contractEnd: String
+    ) {
+        val db = getWritableDb(context, careerId)
+        val clampedCa = newCa.coerceIn(1, pa.coerceIn(1, 200))
+        if (personId >= 1_000_000) {
+            db.execSQL(
+                "UPDATE gen_people SET ca = ?, value = ? WHERE id = ?",
+                arrayOf(clampedCa, newValue.coerceAtLeast(0), personId)
+            )
+            return
+        }
+        val existing = getPersonOverride(personId)
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO people_overrides (
+                person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                personId,
+                existing?.clubId ?: clubId,
+                clampedCa,
+                existing?.pa ?: pa,
+                existing?.wage ?: wage,
+                newValue.coerceAtLeast(0),
+                existing?.contractEnd?.ifBlank { contractEnd } ?: contractEnd,
+                if (existing?.retired == true) 1 else 0,
+                existing?.job ?: "player",
+                if (existing?.isPlayer != false) 1 else 0,
+                if (existing?.isStaff == true) 1 else 0
+            )
+        )
     }
 }

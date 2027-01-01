@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.22.0-fitness-medical"
+        versionCode = 18
+        versionName = "0.23.0-training-development"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
