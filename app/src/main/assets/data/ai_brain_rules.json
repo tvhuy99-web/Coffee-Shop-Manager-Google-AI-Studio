@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "formations": [
+    {
+      "code": "4-3-3",
+      "labelVi": "4-3-3 Kiểm soát & Tấn công biên",
+      "gkTarget": 2,
+      "defTarget": 6,
+      "midTarget": 6,
+      "fwdTarget": 5,
+      "startDef": 4,
+      "startMid": 3,
+      "startFwd": 3,
+      "minAttack": 62,
+      "minPossession": 55,
+      "minPressing": 55
+    },
+    {
+      "code": "4-2-3-1",
+      "labelVi": "4-2-3-1 Cân bằng hiện đại",
+      "gkTarget": 2,
+      "defTarget": 6,
+      "midTarget": 7,
+      "fwdTarget": 4,
+      "startDef": 4,
+      "startMid": 5,
+      "startFwd": 1,
+      "minAttack": 52,
+      "minPossession": 50,
+      "minPressing": 50
+    },
+    {
+      "code": "4-4-2",
+      "labelVi": "4-4-2 Cổ điển & Trực diện",
+      "gkTarget": 2,
+      "defTarget": 6,
+      "midTarget": 6,
+      "fwdTarget": 4,
+      "startDef": 4,
+      "startMid": 4,
+      "startFwd": 2,
+      "minAttack": 48,
+      "minPossession": 30,
+      "minPressing": 45
+    },
+    {
+      "code": "3-5-2",
+      "labelVi": "3-5-2 Wing-back áp đảo tuyến giữa",
+      "gkTarget": 2,
+      "defTarget": 6,
+      "midTarget": 7,
+      "fwdTarget": 4,
+      "startDef": 3,
+      "startMid": 5,
+      "startFwd": 2,
+      "minAttack": 56,
+      "minPossession": 52,
+      "minPressing": 58
+    },
+    {
+      "code": "5-3-2",
+      "labelVi": "5-3-2 Phòng ngự phản công chặt chẽ",
+      "gkTarget": 2,
+      "defTarget": 7,
+      "midTarget": 6,
+      "fwdTarget": 4,
+      "startDef": 5,
+      "startMid": 3,
+      "startFwd": 2,
+      "minAttack": 0,
+      "minPossession": 0,
+      "minPressing": 0
+    },
+    {
+      "code": "4-1-4-1",
+      "labelVi": "4-1-4-1 Kỷ luật khối trung bình",
+      "gkTarget": 2,
+      "defTarget": 6,
+      "midTarget": 7,
+      "fwdTarget": 3,
+      "startDef": 4,
+      "startMid": 5,
+      "startFwd": 1,
+      "minAttack": 35,
+      "minPossession": 40,
+      "minPressing": 40
+    }
+  ],
+  "selectionWeights": {
+    "HIGH_STAKES": {
+      "wCa": 0.62,
+      "wFitness": 0.22,
+      "wSharpness": 0.12,
+      "wYouthPa": 0.04,
+      "fatiguePenaltyThreshold": 68,
+      "fatiguePenaltyPoints": 22
+    },
+    "STANDARD": {
+      "wCa": 0.50,
+      "wFitness": 0.28,
+      "wSharpness": 0.14,
+      "wYouthPa": 0.08,
+      "fatiguePenaltyThreshold": 74,
+      "fatiguePenaltyPoints": 26
+    },
+    "LIGHT": {
+      "wCa": 0.30,
+      "wFitness": 0.26,
+      "wSharpness": 0.18,
+      "wYouthPa": 0.26,
+      "fatiguePenaltyThreshold": 80,
+      "fatiguePenaltyPoints": 30
+    },
+    "FRIENDLY": {
+      "wCa": 0.20,
+      "wFitness": 0.25,
+      "wSharpness": 0.25,
+      "wYouthPa": 0.30,
+      "fatiguePenaltyThreshold": 82,
+      "fatiguePenaltyPoints": 28
+    }
+  },
+  "trainingTemplates": [
+    {
+      "code": "PRE_SEASON_SHARPNESS",
+      "titleVi": "Tiền mùa giải: Thể lực & Cảm giác bóng",
+      "intensityVi": "Cao (85%)",
+      "focusVi": "Nâng Match Sharpness, độ bền thể lực và làm quen sơ đồ chính."
+    },
+    {
+      "code": "CONGESTED_RECOVERY",
+      "titleVi": "Lịch dày: Phục hồi & Chiến thuật nhẹ",
+      "intensityVi": "Nhẹ (45%)",
+      "focusVi": "Hồi phục thể lực, giảm nguy cơ chấn thương, giữ sự tỉnh táo giữa hai trận."
+    },
+    {
+      "code": "TACTICAL_PREP",
+      "titleVi": "Chuẩn bị trận cầu đinh: Chiến thuật & Tình huống cố định",
+      "intensityVi": "Trung bình (65%)",
+      "focusVi": "Khắc chế đối thủ lớn, rèn cự ly đội hình và phạt góc/đá phạt."
+    },
+    {
+      "code": "BALANCED_DEVELOPMENT",
+      "titleVi": "Cân bằng: Phát triển kỹ thuật & Cầu thủ trẻ",
+      "intensityVi": "Trung bình - Cao (75%)",
+      "focusVi": "Tăng trưởng chỉ số kỹ chiến thuật đồng đều cho cả Đội chính, U21 và U18."
+    },
+    {
+      "code": "PHYSICAL_INTENSE",
+      "titleVi": "Đẩy cường độ: Pressing & Thể chất",
+      "intensityVi": "Rất cao (90%)",
+      "focusVi": "Tăng tốc độ pressing, sức bền và tranh chấp tay đôi."
+    }
+  ],
+  "friendlyRules": {
+    "minFriendlies": 4,
+    "maxFriendlies": 6,
+    "minRestDaysBeforeKickoff": 4,
+    "curve": [
+      { "difficultyVi": "Nhẹ (Đội hạng dưới)", "purposeVi": "Khởi động thể lực, thử nghiệm cầu thủ trẻ U21/U18 và tạo hưng phấn." },
+      { "difficultyVi": "Nhẹ - Vừa (Đội khu vực)", "purposeVi": "Nâng cảm giác bóng cho toàn bộ đội hình chính và dự bị." },
+      { "difficultyVi": "Ngang cơ (Cùng hạng / Đối thủ vừa tầm)", "purposeVi": "Kiểm tra vận hành sơ đồ chính và khả năng pressing." },
+      { "difficultyVi": "Thử lửa (Đối thủ mạnh)", "purposeVi": "Đánh giá điểm yếu hàng thủ và phương án xoay sơ đồ phụ." },
+      { "difficultyVi": "Tổng duyệt (Vừa sức)", "purposeVi": "Chốt đội hình xuất phát tối ưu và tạo đà tâm lý trước vòng 1." }
+    ]
+  },
+  "youthPromotionThresholds": {
+    "u18ToU21MinPa": 118,
+    "u18ToU21MinAge": 17,
+    "u21ToFirstMaxCaGap": 14,
+    "u21ToFirstMinPaBonus": 15,
+    "rehabFitnessThreshold": 72
+  }
+}

@@ -94,6 +94,18 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
     }
 
     fun analyzeSquadGaps(clubId: Int, currentYear: Int): SquadGapReport {
+        return analyzeSquadGapsForBlueprint(clubId, currentYear, 2, 6, 6, 4, 55)
+    }
+
+    fun analyzeSquadGapsForBlueprint(
+        clubId: Int,
+        currentYear: Int,
+        gkTarget: Int,
+        defTarget: Int,
+        midTarget: Int,
+        fwdTarget: Int,
+        youthTrust: Int
+    ): SquadGapReport {
         val archetype = classifyClubArchetype(clubId)
         val firstTeam = PlayerDatabase.getSquadForClubByTier(context, clubId, CareerWorldDb.TIER_FIRST)
             .filterNot { playerState.isReleased(it.id) }
@@ -101,7 +113,7 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
             PlayerDatabase.getSquadForClubByTier(context, clubId, CareerWorldDb.TIER_U18)
 
         val avgFirstCa = if (firstTeam.isNotEmpty()) firstTeam.take(16).map { it.ca }.average() else 95.0
-        val targets = intArrayOf(2, 6, 6, 4)
+        val targets = intArrayOf(gkTarget, defTarget, midTarget, fwdTarget)
         val gaps = mutableListOf<PositionGap>()
 
         for (b in 0..3) {
@@ -117,7 +129,7 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
             if (inBucket.size < targets[b]) urgency += (targets[b] - inBucket.size) * 24
             if (avgBucketCa < avgFirstCa - 6.0) urgency += ((avgFirstCa - avgBucketCa) * 2.2).roundToInt()
             if (agingCount >= 2) urgency += 18
-            if (youthReady) urgency = (urgency - 16).coerceAtLeast(0)
+            if (youthReady) urgency = (urgency - (12 + youthTrust / 6)).coerceAtLeast(0)
 
             gaps.add(
                 PositionGap(

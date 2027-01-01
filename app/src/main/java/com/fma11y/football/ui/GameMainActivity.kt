@@ -26,6 +26,7 @@ import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
+import com.fma11y.football.ai.AiBrainEngine
 import com.fma11y.football.data.TransferAiEngine
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.WorldCatalog
@@ -358,8 +359,13 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Cố vấn & Trợ lý AI (AiCore)", R.color.bg_button_primary) {
+                openAiAssistant(0)
+            }
+        )
+        layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_training), R.color.bg_surface) {
-                showPendingFeatureDialog(getString(R.string.game_training))
+                openAiAssistant(2)
             }
         )
         return layout
@@ -554,6 +560,21 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         return layout
+    }
+
+    private fun openAiAssistant(initialTab: Int) {
+        val intent = Intent(this, AiAssistantActivity::class.java).apply {
+            putExtra(AiAssistantActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(AiAssistantActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(AiAssistantActivity.EXTRA_DIVISION_ID, userSeasonState?.divisionId ?: resolveUserDivisionId())
+            putExtra(AiAssistantActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(AiAssistantActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(AiAssistantActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(AiAssistantActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+            putExtra(AiAssistantActivity.EXTRA_BOARD_CONFIDENCE, inboxState.boardConfidence)
+            putExtra(AiAssistantActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
     }
 
     private fun openTransferCenter() {
@@ -889,6 +910,14 @@ class GameMainActivity : AppCompatActivity() {
             currentDay = inboxState.currentDay,
             currentEpochDay = epoch,
             inboxState = inboxState
+        )
+        AiBrainEngine(this, career?.id ?: "").runDailyAiClubGovernanceTick(
+            userClubId = clubId,
+            userDivisionId = userDivId,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch
         )
 
         val added = career?.let {
