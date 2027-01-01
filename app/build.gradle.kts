@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.12.5-live-audio-names"
+        versionCode = 4
+        versionName = "0.12.6-stadium-audio-mix"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

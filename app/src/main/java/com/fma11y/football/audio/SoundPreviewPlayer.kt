@@ -16,6 +16,13 @@ class SoundPreviewPlayer(
     private val context: Context,
     private val store: SettingsStore
 ) {
+    data class SfxLayer(
+        val soundId: String,
+        val delayMs: Long = 0L,
+        val gainScale: Float = 1.0f,
+        val isLead: Boolean = false
+    )
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var mediaPlayer: MediaPlayer? = null
     private var playingId: String? = null
@@ -23,18 +30,17 @@ class SoundPreviewPlayer(
     private val lastVariantByGroup = mutableMapOf<String, String>()
 
     private var ambientPlayer: MediaPlayer? = null
-    private var ambientVolumePercent: Int = 75
-    private var ambientDucked: Boolean = false
+    private var ambientVolumePercent: Int = 60
     private var ambientSourceLabel: String = ""
 
     private val activeSfxPlayers = mutableListOf<MediaPlayer>()
     private val sfxTimeouts = mutableMapOf<MediaPlayer, Runnable>()
+    private val pendingLayerRunnables = mutableListOf<Runnable>()
 
     companion object {
-        private const val MAX_CONCURRENT_SFX = 3
+        private const val MAX_CONCURRENT_SFX = 8
         private const val AMBIENT_GROUP_ID = "murmur"
-        private const val AMBIENT_NORMAL_GAIN = 0.42f
-        private const val AMBIENT_DUCKED_GAIN = 0.24f
+        private const val AMBIENT_STEADY_GAIN = 0.62f
     }
 
     fun togglePreview(entry: SoundEntry, volumePercent: Int): Boolean {
@@ -126,7 +132,7 @@ class SoundPreviewPlayer(
                 start()
             }
             ambientPlayer = mp
-            AppLogger.event("AUDIO", "ambient_start", "src" to ambientSourceLabel, "vol" to ambientVolumePercent)
+            AppLogger.event("AUDIO", "ambient_start", "src" to ambientSourceLabel, "sfxCap" to ambientVolumePercent)
             true
         } catch (t: Exception) {
             AppLogger.e("AUDIO", "startAmbientBed failed src=$ambientSourceLabel", t)
@@ -135,20 +141,18 @@ class SoundPreviewPlayer(
         }
     }
 
-    fun setAmbientDucked(ducked: Boolean) {
-        if (ambientDucked == ducked) return
-        ambientDucked = ducked
-        ambientPlayer?.let { applyAmbientGain(it) }
-    }
-
     fun updateAmbientVolume(volumePercent: Int) {
-        ambientVolumePercent = volumePercent.coerceIn(0, 100)
+        val clamped = volumePercent.coerceIn(0, 100)
+        if (ambientVolumePercent == clamped) return
+        ambientVolumePercent = clamped
         ambientPlayer?.let { applyAmbientGain(it) }
     }
 
     fun isAmbientRunning(): Boolean {
         return runCatching { ambientPlayer?.isPlaying == true }.getOrDefault(false)
     }
+
+    fun activeSfxCount(): Int = activeSfxPlayers.size
 
     fun stopAmbientBed() {
         val mp = ambientPlayer ?: return
@@ -164,13 +168,53 @@ class SoundPreviewPlayer(
 
     private fun applyAmbientGain(mp: MediaPlayer) {
         val base = (ambientVolumePercent.coerceIn(0, 100)) / 100f
-        val gain = (base * if (ambientDucked) AMBIENT_DUCKED_GAIN else AMBIENT_NORMAL_GAIN).coerceIn(0f, 1f)
+        val gain = (base * AMBIENT_STEADY_GAIN).coerceIn(0f, 1f)
         runCatching { mp.setVolume(gain, gain) }
+    }
+
+    fun playLayeredSfx(
+        layers: List<SfxLayer>,
+        baseVolumePercent: Int,
+        onLeadComplete: (() -> Unit)? = null
+    ): Int {
+        if (layers.isEmpty()) {
+            onLeadComplete?.invoke()
+            return 0
+        }
+        var leadFired = false
+        val finishLeadOnce = {
+            if (!leadFired) {
+                leadFired = true
+                onLeadComplete?.invoke()
+            }
+        }
+        val leadLayer = layers.firstOrNull { it.isLead } ?: layers.first()
+        var startedCount = 0
+        for (layer in layers) {
+            val callback = if (layer === leadLayer && onLeadComplete != null) finishLeadOnce else null
+            if (layer.delayMs <= 0L) {
+                if (playEventSfx(layer.soundId, baseVolumePercent, layer.gainScale, callback)) {
+                    startedCount++
+                }
+            } else {
+                var ref: Runnable? = null
+                val r = Runnable {
+                    ref?.let { pendingLayerRunnables.remove(it) }
+                    playEventSfx(layer.soundId, baseVolumePercent, layer.gainScale, callback)
+                }
+                ref = r
+                pendingLayerRunnables.add(r)
+                mainHandler.postDelayed(r, layer.delayMs)
+                startedCount++
+            }
+        }
+        return startedCount
     }
 
     fun playEventSfx(
         soundId: String,
         volumePercent: Int,
+        gainScale: Float = 1.0f,
         onComplete: (() -> Unit)? = null
     ): Boolean {
         if (soundId == AMBIENT_GROUP_ID && isAmbientRunning()) {
@@ -185,7 +229,11 @@ class SoundPreviewPlayer(
         while (activeSfxPlayers.size >= MAX_CONCURRENT_SFX) {
             releaseSfxPlayer(activeSfxPlayers.first())
         }
-        val volume = (volumePercent.coerceIn(0, 100)) / 100f
+        val volume = ((volumePercent.coerceIn(0, 100)) / 100f * gainScale).coerceIn(0f, 1f)
+        if (volume <= 0.001f) {
+            onComplete?.invoke()
+            return false
+        }
         val customFiles = store.customSoundFiles(entry.id)
         return try {
             var completed = false
@@ -229,7 +277,7 @@ class SoundPreviewPlayer(
             holder = mp
             activeSfxPlayers.add(mp)
             if (onComplete != null) {
-                val delayMs = mp.duration.coerceIn(350, 4500).toLong() + 300L
+                val delayMs = mp.duration.coerceIn(300, 2600).toLong() + 250L
                 val r = Runnable { finishOnce() }
                 sfxTimeouts[mp] = r
                 mainHandler.postDelayed(r, delayMs)
@@ -258,6 +306,9 @@ class SoundPreviewPlayer(
     }
 
     fun stopEventSfx() {
+        val pendingSnapshot = pendingLayerRunnables.toList()
+        pendingSnapshot.forEach { mainHandler.removeCallbacks(it) }
+        pendingLayerRunnables.clear()
         val snapshot = activeSfxPlayers.toList()
         snapshot.forEach { releaseSfxPlayer(it) }
         activeSfxPlayers.clear()

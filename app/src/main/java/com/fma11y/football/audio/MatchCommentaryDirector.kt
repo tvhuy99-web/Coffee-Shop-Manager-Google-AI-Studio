@@ -8,10 +8,13 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.SettingsStore
+import com.fma11y.football.model.AudioSettings
 import com.fma11y.football.model.RenderedCommentary
+import com.fma11y.football.model.TtsSettings
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 
 class MatchCommentaryDirector(
     private val context: Context,
@@ -38,10 +41,19 @@ class MatchCommentaryDirector(
     private var matchActive = false
     private var currentUtteranceId: String? = null
     private var pendingAdvance: Runnable? = null
+    private var atmosphereRunnable: Runnable? = null
 
     private var sfxPlayedCount = 0
+    private var atmosphereBurstCount = 0
+    private var peakConcurrentSfx = 0
     private var ttsSpokenCount = 0
     private var ttsErrorCount = 0
+
+    companion object {
+        private const val TTS_HEADROOM_PERCENT = 20
+        private const val ATMOSPHERE_MIN_DELAY_MS = 7500L
+        private const val ATMOSPHERE_MAX_DELAY_MS = 14500L
+    }
 
     init {
         initTts()
@@ -102,25 +114,188 @@ class MatchCommentaryDirector(
         engine.setPitch(cfg.pitchFloat.coerceIn(0.5f, 2.0f))
     }
 
-    fun setMatchActive(active: Boolean) {
-        matchActive = active
-        syncAmbientBed()
+    private fun effectiveSfxVolumePercent(audioCfg: AudioSettings, ttsCfg: TtsSettings): Int {
+        val ttsVol = ttsCfg.volumePercent.coerceIn(0, 100)
+        val maxSfx = (ttsVol - TTS_HEADROOM_PERCENT).coerceAtLeast(0)
+        return minOf(audioCfg.effectsVolumePercent.coerceIn(0, 100), maxSfx)
     }
 
-    private fun syncAmbientBed() {
+    fun setMatchActive(active: Boolean) {
+        matchActive = active
+        syncStadiumAtmosphere()
+    }
+
+    private fun syncStadiumAtmosphere() {
         val audioCfg = store.loadAudio()
-        val shouldRun = !isReleased &&
+        val ttsCfg = store.loadTts()
+        val effSfx = effectiveSfxVolumePercent(audioCfg, ttsCfg)
+        val canAudioRun = !isReleased &&
             matchActive &&
             !isPaused &&
             !(isBackgrounded && audioCfg.muteInBackground) &&
             audioCfg.enabled &&
-            "murmur" !in audioCfg.mutedSoundIds &&
-            audioCfg.effectsVolumePercent > 0
-        if (shouldRun) {
-            soundPlayer.startAmbientBed(audioCfg.effectsVolumePercent)
+            effSfx > 0
+
+        if (canAudioRun && "murmur" !in audioCfg.mutedSoundIds) {
+            soundPlayer.startAmbientBed(effSfx)
         } else {
             soundPlayer.stopAmbientBed()
         }
+
+        if (canAudioRun) {
+            if (atmosphereRunnable == null) {
+                scheduleNextAtmosphereBurst(initialDelayMs = Random.nextLong(3500L, 6500L))
+            }
+        } else {
+            cancelAtmosphereScheduler()
+        }
+    }
+
+    private fun scheduleNextAtmosphereBurst(initialDelayMs: Long? = null) {
+        cancelAtmosphereScheduler()
+        if (isReleased || !matchActive || isPaused) return
+        val delay = initialDelayMs ?: Random.nextLong(ATMOSPHERE_MIN_DELAY_MS, ATMOSPHERE_MAX_DELAY_MS)
+        val r = Runnable {
+            atmosphereRunnable = null
+            fireOrganicAtmosphereLayer()
+            scheduleNextAtmosphereBurst()
+        }
+        atmosphereRunnable = r
+        mainHandler.postDelayed(r, delay)
+    }
+
+    private fun cancelAtmosphereScheduler() {
+        atmosphereRunnable?.let { mainHandler.removeCallbacks(it) }
+        atmosphereRunnable = null
+    }
+
+    private fun fireOrganicAtmosphereLayer() {
+        if (isReleased || !matchActive || isPaused) return
+        val audioCfg = store.loadAudio()
+        val ttsCfg = store.loadTts()
+        if (!audioCfg.enabled || (isBackgrounded && audioCfg.muteInBackground)) return
+        val effSfx = effectiveSfxVolumePercent(audioCfg, ttsCfg)
+        if (effSfx <= 0) return
+
+        val candidates = mutableListOf<Pair<String, Float>>()
+        if ("chant" !in audioCfg.mutedSoundIds) {
+            candidates.add("chant" to 0.78f)
+            candidates.add("chant" to 0.78f)
+        }
+        if ("drums" !in audioCfg.mutedSoundIds) {
+            candidates.add("drums" to 0.74f)
+        }
+        if ("urge" !in audioCfg.mutedSoundIds) {
+            candidates.add("urge" to 0.64f)
+        }
+        if (candidates.isEmpty()) return
+
+        val (group, scale) = candidates[Random.nextInt(candidates.size)]
+        if (soundPlayer.playEventSfx(group, effSfx, scale, null)) {
+            atmosphereBurstCount++
+            updatePeakSfx()
+        }
+        if (group == "chant" && "drums" !in audioCfg.mutedSoundIds && Random.nextInt(100) < 40) {
+            soundPlayer.playLayeredSfx(
+                listOf(SoundPreviewPlayer.SfxLayer("drums", delayMs = 350L, gainScale = 0.68f)),
+                effSfx,
+                null
+            )
+            atmosphereBurstCount++
+        }
+    }
+
+    private fun buildEventSoundLayers(
+        item: RenderedCommentary,
+        muted: Set<String>
+    ): List<SoundPreviewPlayer.SfxLayer> {
+        val raw = when (item.soundGroup) {
+            "roar" -> listOf(
+                SoundPreviewPlayer.SfxLayer("kick", delayMs = 0L, gainScale = 0.88f),
+                SoundPreviewPlayer.SfxLayer("roar", delayMs = 90L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("cheer", delayMs = 320L, gainScale = 0.86f),
+                SoundPreviewPlayer.SfxLayer("drums", delayMs = 700L, gainScale = 0.76f),
+                SoundPreviewPlayer.SfxLayer("chant", delayMs = 1150L, gainScale = 0.74f)
+            )
+            "post" -> listOf(
+                SoundPreviewPlayer.SfxLayer("kick", delayMs = 0L, gainScale = 0.90f),
+                SoundPreviewPlayer.SfxLayer("post", delayMs = 70L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("ooh", delayMs = 230L, gainScale = 0.92f),
+                SoundPreviewPlayer.SfxLayer("urge", delayMs = 600L, gainScale = 0.68f)
+            )
+            "ooh" -> listOf(
+                SoundPreviewPlayer.SfxLayer("kick", delayMs = 0L, gainScale = 0.85f),
+                SoundPreviewPlayer.SfxLayer("ooh", delayMs = 110L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("applause", delayMs = 420L, gainScale = 0.76f)
+            )
+            "miss" -> listOf(
+                SoundPreviewPlayer.SfxLayer("kick", delayMs = 0L, gainScale = 0.85f),
+                SoundPreviewPlayer.SfxLayer("miss", delayMs = 110L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("jeers", delayMs = 440L, gainScale = 0.68f)
+            )
+            "whistle" -> if (item.isMajorEvent) {
+                listOf(
+                    SoundPreviewPlayer.SfxLayer("whistle", delayMs = 0L, gainScale = 1.0f, isLead = true),
+                    SoundPreviewPlayer.SfxLayer("outcry", delayMs = 170L, gainScale = 0.84f),
+                    SoundPreviewPlayer.SfxLayer("catcalls", delayMs = 480L, gainScale = 0.68f)
+                )
+            } else {
+                listOf(
+                    SoundPreviewPlayer.SfxLayer("whistle", delayMs = 0L, gainScale = 1.0f, isLead = true),
+                    SoundPreviewPlayer.SfxLayer("urge", delayMs = 210L, gainScale = 0.62f)
+                )
+            }
+            "longwhistle" -> listOf(
+                SoundPreviewPlayer.SfxLayer("longwhistle", delayMs = 0L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("applause", delayMs = 220L, gainScale = 0.88f),
+                SoundPreviewPlayer.SfxLayer("cheer", delayMs = 500L, gainScale = 0.82f),
+                SoundPreviewPlayer.SfxLayer("chant", delayMs = 950L, gainScale = 0.72f)
+            )
+            "outcry" -> listOf(
+                SoundPreviewPlayer.SfxLayer("whistle", delayMs = 0L, gainScale = 0.85f),
+                SoundPreviewPlayer.SfxLayer("outcry", delayMs = 120L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("jeers", delayMs = 360L, gainScale = 0.76f)
+            )
+            "jeers" -> listOf(
+                SoundPreviewPlayer.SfxLayer("jeers", delayMs = 0L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("catcalls", delayMs = 260L, gainScale = 0.78f)
+            )
+            "header" -> listOf(
+                SoundPreviewPlayer.SfxLayer("header", delayMs = 0L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("urge", delayMs = 140L, gainScale = 0.72f)
+            )
+            "kick", "longkick" -> if (item.priority >= 1) {
+                listOf(
+                    SoundPreviewPlayer.SfxLayer(item.soundGroup, delayMs = 0L, gainScale = 1.0f, isLead = true),
+                    SoundPreviewPlayer.SfxLayer("urge", delayMs = 160L, gainScale = 0.64f)
+                )
+            } else {
+                listOf(SoundPreviewPlayer.SfxLayer(item.soundGroup, delayMs = 0L, gainScale = 0.92f, isLead = true))
+            }
+            "applause" -> listOf(
+                SoundPreviewPlayer.SfxLayer("applause", delayMs = 0L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("cheer", delayMs = 240L, gainScale = 0.74f)
+            )
+            "cheer" -> listOf(
+                SoundPreviewPlayer.SfxLayer("cheer", delayMs = 0L, gainScale = 1.0f, isLead = true),
+                SoundPreviewPlayer.SfxLayer("drums", delayMs = 260L, gainScale = 0.72f)
+            )
+            "urge" -> if (Random.nextInt(100) < 40) {
+                listOf(
+                    SoundPreviewPlayer.SfxLayer("urge", delayMs = 0L, gainScale = 1.0f, isLead = true),
+                    SoundPreviewPlayer.SfxLayer("drums", delayMs = 210L, gainScale = 0.66f)
+                )
+            } else {
+                listOf(SoundPreviewPlayer.SfxLayer("urge", delayMs = 0L, gainScale = 1.0f, isLead = true))
+            }
+            else -> listOf(SoundPreviewPlayer.SfxLayer(item.soundGroup, delayMs = 0L, gainScale = 1.0f, isLead = true))
+        }
+        return raw.filter { it.soundId.isNotBlank() && it.soundId !in muted }
+    }
+
+    private fun updatePeakSfx() {
+        val current = soundPlayer.activeSfxCount()
+        if (current > peakConcurrentSfx) peakConcurrentSfx = current
     }
 
     fun enqueue(items: List<RenderedCommentary>) {
@@ -138,7 +313,7 @@ class MatchCommentaryDirector(
     fun pause() {
         isPaused = true
         cancelPendingAdvance()
-        soundPlayer.setAmbientDucked(false)
+        cancelAtmosphereScheduler()
         soundPlayer.stopEventSfx()
         soundPlayer.stopAmbientBed()
         tts?.stop()
@@ -149,7 +324,7 @@ class MatchCommentaryDirector(
     fun resume() {
         if (isReleased) return
         isPaused = false
-        syncAmbientBed()
+        syncStadiumAtmosphere()
         if (!isProcessing && queue.isNotEmpty()) {
             pumpNext()
         }
@@ -158,7 +333,6 @@ class MatchCommentaryDirector(
     fun skipCurrent() {
         if (isReleased) return
         cancelPendingAdvance()
-        soundPlayer.setAmbientDucked(false)
         soundPlayer.stopEventSfx()
         tts?.stop()
         currentUtteranceId = null
@@ -169,7 +343,6 @@ class MatchCommentaryDirector(
     fun clearQueue() {
         cancelPendingAdvance()
         queue.clear()
-        soundPlayer.setAmbientDucked(false)
         soundPlayer.stopEventSfx()
         tts?.stop()
         currentUtteranceId = null
@@ -181,6 +354,7 @@ class MatchCommentaryDirector(
         val muteInBg = store.loadAudio().muteInBackground
         AppLogger.i("AUDIO", "App backgrounded muteInBg=$muteInBg")
         if (muteInBg) {
+            cancelAtmosphereScheduler()
             soundPlayer.stopEventSfx()
             soundPlayer.stopAmbientBed()
         }
@@ -188,13 +362,13 @@ class MatchCommentaryDirector(
 
     fun onAppForegrounded() {
         isBackgrounded = false
-        syncAmbientBed()
+        syncStadiumAtmosphere()
     }
 
     fun pendingCount(): Int = queue.size
 
     fun telemetrySummary(): String {
-        return "ttsSpoken=$ttsSpokenCount ttsErr=$ttsErrorCount sfx=$sfxPlayedCount ambient=${soundPlayer.isAmbientRunning()} queue=${queue.size}"
+        return "ttsSpoken=$ttsSpokenCount ttsErr=$ttsErrorCount sfx=$sfxPlayedCount atmo=$atmosphereBurstCount peakSfx=$peakConcurrentSfx ambient=${soundPlayer.isAmbientRunning()} queue=${queue.size}"
     }
 
     private fun pumpNext() {
@@ -205,7 +379,6 @@ class MatchCommentaryDirector(
         val item = queue.pollFirst()
         if (item == null) {
             isProcessing = false
-            soundPlayer.setAmbientDucked(false)
             listener?.onQueueIdle()
             return
         }
@@ -215,32 +388,42 @@ class MatchCommentaryDirector(
         val matchCfg = store.loadMatch()
         if (item.isMinorInjury && matchCfg.pauseMinorInjury) {
             isPaused = true
-            syncAmbientBed()
+            syncStadiumAtmosphere()
             listener?.onMinorInjuryPause(item)
         }
 
         val audioCfg = store.loadAudio()
+        val ttsCfg = store.loadTts()
+        val effSfx = effectiveSfxVolumePercent(audioCfg, ttsCfg)
         if (matchActive && !isPaused) {
-            syncAmbientBed()
+            syncStadiumAtmosphere()
         }
-        val canPlaySound = audioCfg.enabled &&
+
+        val layers = if (
+            audioCfg.enabled &&
+            effSfx > 0 &&
             !(isBackgrounded && audioCfg.muteInBackground) &&
             item.soundGroup.isNotBlank() &&
             item.soundGroup !in audioCfg.mutedSoundIds
+        ) {
+            buildEventSoundLayers(item, audioCfg.mutedSoundIds)
+        } else {
+            emptyList()
+        }
 
-        val shouldWait = canPlaySound && matchCfg.waitOnSound && item.waitOnSound
+        val shouldWait = layers.isNotEmpty() && matchCfg.waitOnSound && item.waitOnSound
 
         if (shouldWait) {
-            sfxPlayedCount++
-            soundPlayer.playEventSfx(item.soundGroup, audioCfg.effectsVolumePercent) {
+            sfxPlayedCount += soundPlayer.playLayeredSfx(layers, effSfx) {
                 if (!isReleased) {
                     mainHandler.post { speakItem(item) }
                 }
             }
+            updatePeakSfx()
         } else {
-            if (canPlaySound) {
-                sfxPlayedCount++
-                soundPlayer.playEventSfx(item.soundGroup, audioCfg.effectsVolumePercent, null)
+            if (layers.isNotEmpty()) {
+                sfxPlayedCount += soundPlayer.playLayeredSfx(layers, effSfx, null)
+                updatePeakSfx()
             }
             speakItem(item)
         }
@@ -255,7 +438,6 @@ class MatchCommentaryDirector(
             return
         }
         applyTtsSettings()
-        soundPlayer.setAmbientDucked(true)
         val uid = "fm_comm_${utteranceCounter.getAndIncrement()}"
         currentUtteranceId = uid
         val params = Bundle().apply {
@@ -274,7 +456,6 @@ class MatchCommentaryDirector(
     private fun scheduleNextAfterSpeech(overrideDelayMs: Long? = null) {
         if (isReleased) return
         cancelPendingAdvance()
-        soundPlayer.setAmbientDucked(false)
         val rate = store.loadTts().rateFloat.coerceIn(0.5f, 3.0f)
         val delayMs = overrideDelayMs ?: (140f / rate).toLong().coerceIn(60L, 260L)
         val r = Runnable {
@@ -295,6 +476,7 @@ class MatchCommentaryDirector(
     fun release() {
         isReleased = true
         matchActive = false
+        cancelAtmosphereScheduler()
         clearQueue()
         soundPlayer.release()
         tts?.shutdown()
