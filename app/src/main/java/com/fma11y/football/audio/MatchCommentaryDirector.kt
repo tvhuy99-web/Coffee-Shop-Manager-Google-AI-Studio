@@ -35,8 +35,13 @@ class MatchCommentaryDirector(
     private var isPaused = false
     private var isBackgrounded = false
     private var isReleased = false
+    private var matchActive = false
     private var currentUtteranceId: String? = null
     private var pendingAdvance: Runnable? = null
+
+    private var sfxPlayedCount = 0
+    private var ttsSpokenCount = 0
+    private var ttsErrorCount = 0
 
     init {
         initTts()
@@ -59,11 +64,13 @@ class MatchCommentaryDirector(
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
+                        ttsErrorCount++
                         if (utteranceId == currentUtteranceId) {
                             mainHandler.post { scheduleNextAfterSpeech() }
                         }
                     }
                     override fun onError(utteranceId: String?, errorCode: Int) {
+                        ttsErrorCount++
                         AppLogger.w("TTS", "utterance_error id=$utteranceId code=$errorCode")
                         if (utteranceId == currentUtteranceId) {
                             mainHandler.post { scheduleNextAfterSpeech() }
@@ -95,6 +102,27 @@ class MatchCommentaryDirector(
         engine.setPitch(cfg.pitchFloat.coerceIn(0.5f, 2.0f))
     }
 
+    fun setMatchActive(active: Boolean) {
+        matchActive = active
+        syncAmbientBed()
+    }
+
+    private fun syncAmbientBed() {
+        val audioCfg = store.loadAudio()
+        val shouldRun = !isReleased &&
+            matchActive &&
+            !isPaused &&
+            !(isBackgrounded && audioCfg.muteInBackground) &&
+            audioCfg.enabled &&
+            "murmur" !in audioCfg.mutedSoundIds &&
+            audioCfg.effectsVolumePercent > 0
+        if (shouldRun) {
+            soundPlayer.startAmbientBed(audioCfg.effectsVolumePercent)
+        } else {
+            soundPlayer.stopAmbientBed()
+        }
+    }
+
     fun enqueue(items: List<RenderedCommentary>) {
         if (isReleased || items.isEmpty()) return
         items.forEach { queue.addLast(it) }
@@ -110,7 +138,9 @@ class MatchCommentaryDirector(
     fun pause() {
         isPaused = true
         cancelPendingAdvance()
-        soundPlayer.stop()
+        soundPlayer.setAmbientDucked(false)
+        soundPlayer.stopEventSfx()
+        soundPlayer.stopAmbientBed()
         tts?.stop()
         isProcessing = false
         currentUtteranceId = null
@@ -119,6 +149,7 @@ class MatchCommentaryDirector(
     fun resume() {
         if (isReleased) return
         isPaused = false
+        syncAmbientBed()
         if (!isProcessing && queue.isNotEmpty()) {
             pumpNext()
         }
@@ -127,7 +158,8 @@ class MatchCommentaryDirector(
     fun skipCurrent() {
         if (isReleased) return
         cancelPendingAdvance()
-        soundPlayer.stop()
+        soundPlayer.setAmbientDucked(false)
+        soundPlayer.stopEventSfx()
         tts?.stop()
         currentUtteranceId = null
         isProcessing = false
@@ -137,7 +169,8 @@ class MatchCommentaryDirector(
     fun clearQueue() {
         cancelPendingAdvance()
         queue.clear()
-        soundPlayer.stop()
+        soundPlayer.setAmbientDucked(false)
+        soundPlayer.stopEventSfx()
         tts?.stop()
         currentUtteranceId = null
         isProcessing = false
@@ -145,17 +178,24 @@ class MatchCommentaryDirector(
 
     fun onAppBackgrounded() {
         isBackgrounded = true
-        AppLogger.i("AUDIO", "App backgrounded muteInBg=${store.loadAudio().muteInBackground}")
-        if (store.loadAudio().muteInBackground) {
-            soundPlayer.stop()
+        val muteInBg = store.loadAudio().muteInBackground
+        AppLogger.i("AUDIO", "App backgrounded muteInBg=$muteInBg")
+        if (muteInBg) {
+            soundPlayer.stopEventSfx()
+            soundPlayer.stopAmbientBed()
         }
     }
 
     fun onAppForegrounded() {
         isBackgrounded = false
+        syncAmbientBed()
     }
 
     fun pendingCount(): Int = queue.size
+
+    fun telemetrySummary(): String {
+        return "ttsSpoken=$ttsSpokenCount ttsErr=$ttsErrorCount sfx=$sfxPlayedCount ambient=${soundPlayer.isAmbientRunning()} queue=${queue.size}"
+    }
 
     private fun pumpNext() {
         if (isReleased || isPaused) {
@@ -165,6 +205,7 @@ class MatchCommentaryDirector(
         val item = queue.pollFirst()
         if (item == null) {
             isProcessing = false
+            soundPlayer.setAmbientDucked(false)
             listener?.onQueueIdle()
             return
         }
@@ -174,10 +215,14 @@ class MatchCommentaryDirector(
         val matchCfg = store.loadMatch()
         if (item.isMinorInjury && matchCfg.pauseMinorInjury) {
             isPaused = true
+            syncAmbientBed()
             listener?.onMinorInjuryPause(item)
         }
 
         val audioCfg = store.loadAudio()
+        if (matchActive && !isPaused) {
+            syncAmbientBed()
+        }
         val canPlaySound = audioCfg.enabled &&
             !(isBackgrounded && audioCfg.muteInBackground) &&
             item.soundGroup.isNotBlank() &&
@@ -186,14 +231,16 @@ class MatchCommentaryDirector(
         val shouldWait = canPlaySound && matchCfg.waitOnSound && item.waitOnSound
 
         if (shouldWait) {
-            soundPlayer.playGroup(item.soundGroup, audioCfg.effectsVolumePercent) {
+            sfxPlayedCount++
+            soundPlayer.playEventSfx(item.soundGroup, audioCfg.effectsVolumePercent) {
                 if (!isReleased) {
                     mainHandler.post { speakItem(item) }
                 }
             }
         } else {
             if (canPlaySound) {
-                soundPlayer.playGroup(item.soundGroup, audioCfg.effectsVolumePercent, null)
+                sfxPlayedCount++
+                soundPlayer.playEventSfx(item.soundGroup, audioCfg.effectsVolumePercent, null)
             }
             speakItem(item)
         }
@@ -208,13 +255,18 @@ class MatchCommentaryDirector(
             return
         }
         applyTtsSettings()
+        soundPlayer.setAmbientDucked(true)
         val uid = "fm_comm_${utteranceCounter.getAndIncrement()}"
         currentUtteranceId = uid
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, (ttsCfg.volumePercent.coerceIn(0, 100)) / 100f)
         }
         val res = engine.speak(item.text, TextToSpeech.QUEUE_FLUSH, params, uid)
-        if (res != TextToSpeech.SUCCESS) {
+        if (res == TextToSpeech.SUCCESS) {
+            ttsSpokenCount++
+        } else {
+            ttsErrorCount++
+            AppLogger.w("TTS", "speak_failed res=$res id=$uid")
             scheduleNextAfterSpeech(450L)
         }
     }
@@ -222,6 +274,7 @@ class MatchCommentaryDirector(
     private fun scheduleNextAfterSpeech(overrideDelayMs: Long? = null) {
         if (isReleased) return
         cancelPendingAdvance()
+        soundPlayer.setAmbientDucked(false)
         val rate = store.loadTts().rateFloat.coerceIn(0.5f, 3.0f)
         val delayMs = overrideDelayMs ?: (140f / rate).toLong().coerceIn(60L, 260L)
         val r = Runnable {
@@ -241,6 +294,7 @@ class MatchCommentaryDirector(
 
     fun release() {
         isReleased = true
+        matchActive = false
         clearQueue()
         soundPlayer.release()
         tts?.shutdown()

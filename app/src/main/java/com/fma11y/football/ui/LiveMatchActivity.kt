@@ -101,6 +101,10 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private var nativeStepTotalMs: Long = 0L
     private var nativeStepMaxMs: Long = 0L
     private var reportSaved: Boolean = false
+    private var playerNameByEngineId: Map<String, String> = emptyMap()
+    private val unresolvedPlayerIdsLogged = mutableSetOf<String>()
+    private var lastLoggedHeartbeatBucket: Int = 0
+    private var totalResolvedEvents: Int = 0
 
     private val homeStats = LiveTeamStats()
     private val awayStats = LiveTeamStats()
@@ -179,6 +183,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         }
         val prepMs = android.os.SystemClock.elapsedRealtime() - prepStartMs
         AppLogger.metric("LIVE_MATCH", "prepare_match", "${prepMs}ms matchId=${bundle.matchId} seed=${bundle.seed} home=${bundle.homeClubName} away=${bundle.awayClubName}")
+        playerNameByEngineId = (bundle.homePlayers + bundle.awayPlayers)
+            .associate { it.enginePlayerId to it.displayName }
         currentInstructions = bundle.homeInstructions
         fallbackRng = Random(bundle.seed)
 
@@ -510,7 +516,17 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             MatchPhase.PRE_MATCH -> {
                 phase = MatchPhase.FIRST_HALF
                 isPaused = false
+                director.setMatchActive(true)
                 director.resume()
+                AppLogger.event(
+                    "LIVE_MATCH",
+                    "kickoff",
+                    "home" to bundle.homeClubName,
+                    "away" to bundle.awayClubName,
+                    "native" to usingNativeEngine,
+                    "level" to settingsStore.loadMatch().commentaryLevel.name,
+                    "players" to playerNameByEngineId.size
+                )
                 appendManualCommentary("0'", "Trọng tài ${bundle.refereeName} thổi còi bắt đầu hiệp 1 trận đấu giữa ${bundle.homeClubName} và ${bundle.awayClubName}!", "whistle", true)
                 updateControlButtonLabel()
                 scheduleNextSimulationStep(250L)
@@ -521,7 +537,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 }
                 phase = MatchPhase.SECOND_HALF
                 isPaused = false
+                director.setMatchActive(true)
                 director.resume()
+                AppLogger.event("LIVE_MATCH", "second_half", "score" to "$homeGoals-$awayGoals")
                 appendManualCommentary("46'", "Hiệp 2 bắt đầu! Tỷ số hiện tại là ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}.", "whistle", true)
                 updateControlButtonLabel()
                 scheduleNextSimulationStep(250L)
@@ -534,12 +552,14 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 if (isPaused) {
                     isPaused = false
                     director.resume()
+                    AppLogger.event("LIVE_MATCH", "resume", "min" to currentMinuteLabel, "score" to "$homeGoals-$awayGoals")
                     TalkBackHelpers.announce(primaryControlBtn, "Đã tiếp tục trận đấu")
                     scheduleNextSimulationStep(200L)
                 } else {
                     isPaused = true
                     cancelSimulationStep()
                     director.pause()
+                    AppLogger.event("LIVE_MATCH", "pause", "min" to currentMinuteLabel, "score" to "$homeGoals-$awayGoals")
                     TalkBackHelpers.announce(primaryControlBtn, "Đã tạm dừng trận đấu")
                 }
                 updateControlButtonLabel()
@@ -617,12 +637,15 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
         for (i in 0 until newEventsArr.length()) {
             val evObj = newEventsArr.optJSONObject(i) ?: continue
-            val payload = MatchEventPayload.fromJson(evObj)
+            val payload = resolveEventNames(MatchEventPayload.fromJson(evObj))
+            totalResolvedEvents++
             applyEventToStatsAndPlayers(payload)
+            logNotableEvent(payload)
             if (commentaryRepo.shouldInclude(payload, level)) {
                 commentaryRepo.render(payload, matchCtx)?.let { renderedBatch.add(it) }
             }
         }
+        logHeartbeatIfDue(gameSec)
 
         if (renderedBatch.isNotEmpty()) {
             director.enqueue(renderedBatch)
@@ -694,6 +717,17 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         phase = MatchPhase.HALF_TIME
         isPaused = true
         cancelSimulationStep()
+        director.setMatchActive(false)
+        val avgStep = if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0L
+        AppLogger.event(
+            "LIVE_MATCH",
+            "half_time",
+            "score" to "$homeGoals-$awayGoals",
+            "shots" to "${homeStats.shots}-${awayStats.shots}",
+            "steps" to nativeStepCount,
+            "avgStepMs" to avgStep,
+            "audio" to director.telemetrySummary()
+        )
         updateControlButtonLabel()
         refreshScoreboard()
         val msg = "Hết hiệp 1! Tỷ số: ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}. Bạn có thể vào tab Thay người để điều chỉnh hoặc nhấn Bắt đầu hiệp 2."
@@ -703,10 +737,11 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
     private fun enterFullTime() {
         phase = MatchPhase.FULL_TIME
+        director.setMatchActive(false)
         AppLogger.metric(
             "LIVE_MATCH",
             "full_time",
-            "${bundle.homeClubName} $homeGoals-$awayGoals ${bundle.awayClubName} | native=$usingNativeEngine | steps=$nativeStepCount avgStepMs=${if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0} maxStepMs=$nativeStepMaxMs | shots=${homeStats.shots}-${awayStats.shots} | onTarget=${homeStats.shotsOnTarget}-${awayStats.shotsOnTarget} | poss=${homeStats.possessionPctOverride?.toInt() ?: (homeStats.possessionTicks * 100 / (homeStats.possessionTicks + awayStats.possessionTicks).coerceAtLeast(1))}% | events=${timelineEvents.size} | feed=${commentaryFeed.size}"
+            "${bundle.homeClubName} $homeGoals-$awayGoals ${bundle.awayClubName} | native=$usingNativeEngine | steps=$nativeStepCount avgStepMs=${if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0} maxStepMs=$nativeStepMaxMs | shots=${homeStats.shots}-${awayStats.shots} | onTarget=${homeStats.shotsOnTarget}-${awayStats.shotsOnTarget} | poss=${homeStats.possessionPctOverride?.toInt() ?: (homeStats.possessionTicks * 100 / (homeStats.possessionTicks + awayStats.possessionTicks).coerceAtLeast(1))}% | events=${timelineEvents.size} | rawEvents=$totalResolvedEvents | feed=${commentaryFeed.size} | ${director.telemetrySummary()}"
         )
         isPaused = true
         cancelSimulationStep()
@@ -775,6 +810,64 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             st.assists = pObj.optInt("assists", st.assists)
             st.yellowCards = pObj.optInt("yellowCards", st.yellowCards)
             st.sentOff = pObj.optBoolean("sentOff", st.sentOff)
+        }
+    }
+
+    private fun resolvePlayerId(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        playerNameByEngineId[trimmed]?.let { return it }
+        if ((trimmed.startsWith("h_p_") || trimmed.startsWith("a_p_")) && unresolvedPlayerIdsLogged.add(trimmed)) {
+            AppLogger.w("LIVE_MATCH", "Unresolved enginePlayerId=$trimmed mapSize=${playerNameByEngineId.size}")
+        }
+        return trimmed
+    }
+
+    private fun resolveEventNames(raw: MatchEventPayload): MatchEventPayload {
+        val resolvedActor = resolvePlayerId(raw.actor)
+        val resolvedTarget = resolvePlayerId(raw.target)
+        val resolvedGk = resolvePlayerId(raw.metadata.goalkeeper)
+        if (resolvedActor == raw.actor && resolvedTarget == raw.target && resolvedGk == raw.metadata.goalkeeper) {
+            return raw
+        }
+        return raw.copy(
+            actor = resolvedActor,
+            target = resolvedTarget,
+            metadata = raw.metadata.copy(goalkeeper = resolvedGk)
+        )
+    }
+
+    private fun logNotableEvent(ev: MatchEventPayload) {
+        val isPost = ev.kind == "SHOT_OFF_TARGET" &&
+            (ev.metadata.outcome.contains("POST", ignoreCase = true) || ev.metadata.outcome.contains("BAR", ignoreCase = true))
+        val notable = isPost || ev.kind in setOf(
+            "GOAL", "OWN_GOAL", "SAVE", "YELLOW_CARD", "RED_CARD",
+            "INJURY", "OFFSIDE", "PENALTY_SHOOTOUT_KICK", "SUBSTITUTION"
+        )
+        if (!notable) return
+        AppLogger.event(
+            "LIVE_MATCH",
+            "event",
+            "min" to ev.formatMinuteLabel(),
+            "kind" to ev.kind,
+            "side" to ev.side,
+            "actor" to ev.actor,
+            "target" to ev.target,
+            "score" to "$homeGoals-$awayGoals"
+        )
+    }
+
+    private fun logHeartbeatIfDue(gameSec: Int) {
+        val minute = gameSec / 60
+        val bucket = (minute / 15) * 15
+        if (bucket >= 15 && bucket > lastLoggedHeartbeatBucket) {
+            lastLoggedHeartbeatBucket = bucket
+            val avgStep = if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0L
+            AppLogger.metric(
+                "LIVE_MATCH",
+                "heartbeat_${bucket}m",
+                "score=$homeGoals-$awayGoals shots=${homeStats.shots}-${awayStats.shots} fouls=${homeStats.fouls}-${awayStats.fouls} steps=$nativeStepCount avgStepMs=$avgStep maxStepMs=$nativeStepMaxMs rawEvents=$totalResolvedEvents feed=${commentaryFeed.size} ${director.telemetrySummary()}"
+            )
         }
     }
 
@@ -1294,7 +1387,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             put("instructions", v4Instr)
         }
         val res = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
-        AppLogger.event("LIVE_MATCH", "cmd_sub", "ok" to res.isSuccess, "subsUsed" to subsUsed)
+        AppLogger.event("LIVE_MATCH", "cmd_tactics", "ok" to res.isSuccess, "mentality" to currentInstructions.mentality.name)
     }
 
     private fun openMoreOptionsDialog() {
@@ -1345,7 +1438,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
     private fun fastForwardToFullTime() {
         if (phase == MatchPhase.FULL_TIME) return
+        AppLogger.event("LIVE_MATCH", "fast_forward", "fromMin" to currentMinuteLabel, "score" to "$homeGoals-$awayGoals")
         cancelSimulationStep()
+        director.setMatchActive(false)
         director.clearQueue()
         isPaused = true
 
@@ -1360,7 +1455,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 awayGoals = obj.optInt("awayGoals", awayGoals)
                 val evs = obj.optJSONArray("newEvents") ?: JSONArray()
                 for (i in 0 until evs.length()) {
-                    evs.optJSONObject(i)?.let { applyEventToStatsAndPlayers(MatchEventPayload.fromJson(it)) }
+                    evs.optJSONObject(i)?.let { applyEventToStatsAndPlayers(resolveEventNames(MatchEventPayload.fromJson(it))) }
                 }
                 val stage = obj.optString("stage", "IN_HALF")
                 if (obj.optBoolean("isFullTime", false) || stage == "FULL_TIME") {
@@ -1461,6 +1556,14 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
     override fun onDestroy() {
         cancelSimulationStep()
+        if (::bundle.isInitialized && ::director.isInitialized && phase != MatchPhase.FULL_TIME && phase != MatchPhase.PRE_MATCH) {
+            val avgStep = if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0L
+            AppLogger.metric(
+                "LIVE_MATCH",
+                "exit_early",
+                "phase=$phase min=$currentMinuteLabel score=$homeGoals-$awayGoals shots=${homeStats.shots}-${awayStats.shots} steps=$nativeStepCount avgStepMs=$avgStep maxStepMs=$nativeStepMaxMs rawEvents=$totalResolvedEvents feed=${commentaryFeed.size} ${director.telemetrySummary()}"
+            )
+        }
         if (::director.isInitialized) director.release()
         if (usingNativeEngine && nativeHandle > 0L) {
             runCatching { NativeMatchBridge.nativeDestroySession(nativeHandle) }
