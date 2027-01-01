@@ -5,6 +5,10 @@ on:
     branches: [ main, "fm-a11y-*" ]
   workflow_dispatch:
 
+concurrency:
+  group: build-debug-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -16,6 +20,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Restore stable CI signing key
+        run: |
+          base64 --decode .ci/fm-a11y-ci-debug.keystore.b64 > .ci/fm-a11y-ci-debug.keystore
+          keytool -list \
+            -keystore .ci/fm-a11y-ci-debug.keystore \
+            -storepass android \
+            -alias androiddebugkey >/dev/null
 
       - name: Install Rust targets and cargo-ndk
         run: |
@@ -37,6 +49,14 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle assembleDebug
+
+      - name: Verify APK assets and signature
+        run: |
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q 'assets/data/2026/fm2026.db.bin'
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q 'assets/data/2026/stadiums.json.bin'
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

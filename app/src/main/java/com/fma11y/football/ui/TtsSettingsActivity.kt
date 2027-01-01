@@ -22,6 +22,7 @@ class TtsSettingsActivity : BaseScreenActivity() {
     private lateinit var engineBtn: Button
     private lateinit var languageBtn: Button
     private lateinit var voiceBtn: Button
+    private lateinit var rateBtn: Button
 
     override fun screenTitle(): String = getString(R.string.settings_tts)
     override fun showBackButton(): Boolean = false
@@ -59,15 +60,12 @@ class TtsSettingsActivity : BaseScreenActivity() {
         ) { draft = draft.copy(volumePercent = it) }
         container.addView(volumeSlider.container)
 
-        val rateInitial = ((draft.rateFloat - 0.5f) / 0.1f).toInt().coerceIn(0, 25)
-        val rateSlider = TalkBackHelpers.makeSliderRow(
-            context = this,
-            title = getString(R.string.tts_rate),
-            max = 25,
-            initialProgress = rateInitial,
-            formatValue = { "${((0.5f + it * 0.1f) * 100f).toInt()}%" }
-        ) { draft = draft.copy(rateFloat = 0.5f + it * 0.1f) }
-        container.addView(rateSlider.container)
+        rateBtn = TalkBackHelpers.makeValueRow(
+            this,
+            getString(R.string.tts_rate),
+            "${(draft.rateFloat * 100f).toInt()}%"
+        ) { pickSpeechRate() }
+        container.addView(rateBtn)
 
         val pitchInitial = ((draft.pitchFloat - 0.5f) / 0.1f).toInt().coerceIn(0, 15)
         val pitchSlider = TalkBackHelpers.makeSliderRow(
@@ -207,6 +205,24 @@ class TtsSettingsActivity : BaseScreenActivity() {
             .setSingleChoiceItems(labels.toTypedArray(), current) { dialog, which ->
                 draft = draft.copy(voiceName = names[which])
                 updateVoicesForLanguage()
+                dialog.dismiss()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun pickSpeechRate() {
+        val steps = (50..300 step 10).toList()
+        val labels = steps.map { "$it%" }.toTypedArray()
+        val currentPct = ((draft.rateFloat * 100f).toInt() / 10) * 10
+        val currentIdx = steps.indexOf(currentPct.coerceIn(50, 300)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.tts_rate))
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                val pct = steps[which]
+                draft = draft.copy(rateFloat = pct / 100f)
+                TalkBackHelpers.updateValueRow(rateBtn, getString(R.string.tts_rate), "$pct%")
+                TalkBackHelpers.announce(rateBtn, "Đã chọn tốc độ $pct%")
                 dialog.dismiss()
             }
             .setNegativeButton(getString(R.string.cancel), null)

@@ -30,7 +30,7 @@ object WorldExtraRepository {
             stadiumsMap?.let { return it }
             val map = HashMap<Int, StadiumInfo>()
             runCatching {
-                val raw = context.assets.open("data/2026/stadiums.json.gz").use { ins ->
+                val raw = context.assets.open("data/2026/stadiums.json.bin").use { ins ->
                     GZIPInputStream(ins).bufferedReader(Charsets.UTF_8).use { it.readText() }
                 }
                 val arr = JSONArray(raw)

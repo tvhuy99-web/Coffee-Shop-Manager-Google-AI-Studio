@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciKeystoreFile = rootProject.file(".ci/fm-a11y-ci-debug.keystore")
+val hasCiKeystore = ciKeystoreFile.isFile
+
 android {
     namespace = "com.fma11y.football"
     compileSdk = 35
@@ -11,16 +14,35 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.12.3-audio-variants"
+        versionCode = 2
+        versionName = "0.12.4-stable-sign"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
+    signingConfigs {
+        if (hasCiKeystore) {
+            create("ciDebug") {
+                storeFile = ciKeystoreFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasCiKeystore) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
+        }
         release {
             isMinifyEnabled = false
+            if (hasCiKeystore) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
         }
     }
 
@@ -31,6 +53,10 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    androidResources {
+        noCompress += listOf("bin", "db", "mp3", "wav", "ogg")
     }
 }
 
