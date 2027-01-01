@@ -1,0 +1,2098 @@
+[
+  {
+    "typeCode": "COMP_FIXTURES_DRAWN",
+    "category": "competitions",
+    "sender": "Ban tổ chức giải",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Lịch thi đấu mùa giải {season} đã được công bố",
+      "Công bố lịch thi đấu {league} {season}"
+    ],
+    "bodies": [
+      "Ban tổ chức {league} vừa công bố lịch thi đấu chính thức mùa giải {season}. {club} sẽ mở màn chiến dịch bằng cuộc chạm trán với {opponent} trên sân {stadium}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Trận mở màn gặp {opponent} hứa hẹn cực kỳ hấp dẫn!"
+    ]
+  },
+  {
+    "typeCode": "COMP_CUP_DRAW",
+    "category": "competitions",
+    "sender": "Ban tổ chức Cúp",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Kết quả bốc thăm Cúp quốc gia: {club} gặp {opponent}",
+      "Lá thăm đưa {club} đối đầu {opponent} tại Cúp quốc gia"
+    ],
+    "bodies": [
+      "Lễ bốc thăm vòng tới của Cúp quốc gia đã khép lại. {club} sẽ chạm trán {opponent}. Giới chuyên môn đánh giá đây là thử thách đáng chú ý cho thầy trò HLV {manager}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Gặp {opponent} ở Cúp là cơ hội tốt để chứng tỏ bản lĩnh!"
+    ]
+  },
+  {
+    "typeCode": "COMP_EURO_DRAW",
+    "category": "competitions",
+    "sender": "Liên đoàn châu Âu",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Bốc thăm Cúp châu Âu: {club} chạm trán {opponent}",
+      "Đối thủ của {club} tại đấu trường châu Âu đã lộ diện"
+    ],
+    "bodies": [
+      "Buổi lễ bốc thăm Cúp châu Âu mùa {season} đã xác định {club} sẽ đọ sức cùng {opponent}. Ban lãnh đạo kỳ vọng đội bóng sẽ thể hiện phong độ xứng tầm đấu trường châu lục."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Người hâm mộ: Đêm châu Âu tại {stadium} chắc chắn sẽ cháy vé!"
+    ]
+  },
+  {
+    "typeCode": "COMP_FRIENDLY_INVITE",
+    "category": "competitions",
+    "sender": "Thư ký CLB",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Lời mời đá giao hữu từ {opponent}",
+      "{opponent} gửi lời mời giao hữu với {club}"
+    ],
+    "bodies": [
+      "CLB {opponent} vừa gửi lời mời đá một trận giao hữu chuẩn bị thể lực với {club} tại sân {stadium}. Trợ lý HLV đánh giá trận đấu này sẽ giúp các cầu thủ bắt nhịp nhanh hơn."
+    ],
+    "options": [
+      {
+        "id": "accept",
+        "labelVi": "Chấp nhận lời mời giao hữu",
+        "resultNoticeVi": "Đã xác nhận lịch đá giao hữu với {opponent}. Toàn đội có thêm cơ hội rà soát đội hình.",
+        "effectCode": "morale:+2"
+      },
+      {
+        "id": "decline",
+        "labelVi": "Từ chối lời mời",
+        "resultNoticeVi": "Đã gửi thư từ chối lời mời giao hữu tới {opponent} để giữ lịch tập luyện hiện tại.",
+        "effectCode": "morale:0"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_EURO_REGISTRATION",
+    "category": "competitions",
+    "sender": "Liên đoàn châu Âu",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Hạn chót đăng ký danh sách Cúp châu Âu mùa {season}",
+      "Yêu cầu nộp danh sách cầu thủ dự Cúp châu Âu"
+    ],
+    "bodies": [
+      "Liên đoàn bóng đá châu Âu yêu cầu {club} chốt danh sách tối đa 25 cầu thủ tham dự Cúp châu Âu mùa {season}, đảm bảo đúng quy định cầu thủ đào tạo trong nước."
+    ],
+    "options": [
+      {
+        "id": "auto_best",
+        "labelVi": "Đăng ký đội hình mạnh nhất theo đề xuất trợ lý",
+        "resultNoticeVi": "Danh sách 25 cầu thủ mạnh nhất của {club} đã được gửi đúng hạn.",
+        "effectCode": "board:+2"
+      },
+      {
+        "id": "include_youth",
+        "labelVi": "Ưu tiên bổ sung thêm tài năng trẻ U21",
+        "resultNoticeVi": "Danh sách kết hợp trụ cột và tài năng trẻ đã được nộp. Các cầu thủ trẻ rất phấn khích.",
+        "effectCode": "morale:+3;fan:+2"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_SEASON_RULES_CHANGE",
+    "category": "competitions",
+    "sender": "Ban tổ chức giải",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Cập nhật điều lệ giải đấu mùa {season}",
+      "Thay đổi quy định thi đấu và chuyển nhượng mùa {season}"
+    ],
+    "bodies": [
+      "Từ mùa giải {season}, {league} áp dụng quy định tối đa 5 quyền thay người mỗi trận (tối đa 3 lượt dừng bóng), giữ nguyên cửa sổ chuyển nhượng mùa hè và mùa đông cùng hạn mức đăng ký đội hình 25 người."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_INTL_CALLUP",
+    "category": "competitions",
+    "sender": "Liên đoàn bóng đá",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{player} được triệu tập lên Đội tuyển quốc gia",
+      "ĐTQG gọi {player} tập trung dịp FIFA Days"
+    ],
+    "bodies": [
+      "{player} của {club} vừa nhận lệnh triệu tập lên Đội tuyển quốc gia cho loạt trận quốc tế sắp tới. Đây là sự ghi nhận xứng đáng cho phong độ của cầu thủ này."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_INTL_U21_CALLUP",
+    "category": "competitions",
+    "sender": "Liên đoàn bóng đá",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{player} góp mặt trong danh sách đội U21 quốc gia",
+      "Tài năng trẻ {player} được gọi lên U21"
+    ],
+    "bodies": [
+      "Cầu thủ trẻ {player} của {club} đã được HLV đội U21 triệu tập cho các trận giao hữu và vòng loại trẻ quốc tế sắp tới."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_INTL_REPORT",
+    "category": "competitions",
+    "sender": "Tuyển trạch quốc tế",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Báo cáo phong độ quốc tế: {player} tỏa sáng cùng ĐTQG",
+      "Cập nhật thi đấu ĐTQG của {player}"
+    ],
+    "bodies": [
+      "Trong loạt trận quốc tế vừa qua, {player} đã thi đấu đầy tự tin, để lại dấu ấn rõ nét trong màu áo đội tuyển và sẽ trở lại {club} với tinh thần rất cao."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Mong {player} giữ nguyên phong độ này khi trở về CLB!"
+    ]
+  },
+  {
+    "typeCode": "COMP_PLAYER_OF_MONTH",
+    "category": "competitions",
+    "sender": "Ban tổ chức giải",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "{player} giành danh hiệu Cầu thủ xuất sắc nhất tháng",
+      "Vinh danh {player} xuất sắc nhất tháng tại {league}"
+    ],
+    "bodies": [
+      "Với màn trình diễn ổn định và hiệu quả vượt trội trong tháng qua, {player} đã xuất sắc vượt qua các ứng viên khác để giành giải Cầu thủ xuất sắc nhất tháng của {league}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV: Hoàn toàn xứng đáng! {player} đang ở đỉnh cao phong độ."
+    ]
+  },
+  {
+    "typeCode": "COMP_MANAGER_OF_MONTH",
+    "category": "competitions",
+    "sender": "Ban tổ chức giải",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "HLV {manager} nhận giải HLV xuất sắc nhất tháng",
+      "Ban tổ chức vinh danh HLV {manager} của {club}"
+    ],
+    "bodies": [
+      "Chuỗi trận ấn tượng cùng dấu ấn chiến thuật rõ nét giúp HLV {manager} được bầu chọn là Huấn luyện viên xuất sắc nhất tháng tại {league}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Hội CĐV {club}: Chúng tôi đặt trọn niềm tin vào HLV {manager}!"
+    ]
+  },
+  {
+    "typeCode": "COMP_TEAM_OF_WEEK",
+    "category": "competitions",
+    "sender": "Báo chí thể thao",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{player} lọt vào Đội hình tiêu biểu tuần của {league}",
+      "Vinh danh {player} trong đội hình hay nhất vòng đấu"
+    ],
+    "bodies": [
+      "Sau màn trình diễn nổi bật ở vòng đấu vừa qua, {player} của {club} đã được điền tên vào Đội hình tiêu biểu tuần của {league}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_GOAL_OF_MONTH",
+    "category": "competitions",
+    "sender": "Ban tổ chức giải",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Siêu phẩm của {player} thắng giải Bàn thắng đẹp nhất tháng",
+      "{player} ẵm giải Bàn thắng đẹp nhất tháng"
+    ],
+    "bodies": [
+      "Pha lập công đẹp mắt của {player} trong màu áo {club} đã nhận được số phiếu áp đảo để giành danh hiệu Bàn thắng đẹp nhất tháng tại {league}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_UPCOMING_RUN",
+    "category": "competitions",
+    "sender": "Trợ lý HLV",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Nhìn lại chặng đường 3 trận sắp tới của {club}",
+      "Lịch thi đấu dày đặc đang chờ đón {club}"
+    ],
+    "bodies": [
+      "Trợ lý HLV lưu ý {club} chuẩn bị bước vào chuỗi trận quan trọng, mở đầu bằng cuộc đối đầu với {opponent}. Cần tính toán xoay tua hợp lý để giữ thể lực cho các trụ cột."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_FIXTURE_RESCHEDULED",
+    "category": "competitions",
+    "sender": "Ban tổ chức giải",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Điều chỉnh lịch thi đấu trận {club} gặp {opponent}",
+      "Thay đổi thời gian thi đấu vì lịch truyền hình và Cúp"
+    ],
+    "bodies": [
+      "Ban tổ chức {league} thông báo trận đấu giữa {club} và {opponent} đã được điều chỉnh lịch nhằm đảm bảo lịch phát sóng và tránh trùng lịch Cúp quốc gia."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_PROMOTION_RACE",
+    "category": "competitions",
+    "sender": "Báo chí thể thao",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Cuộc đua thứ hạng tại {league} bước vào giai đoạn quyết định",
+      "{club} trước bước ngoặt lớn của mùa giải {season}"
+    ],
+    "bodies": [
+      "Mùa giải {season} đang đi vào chặng nước rút. Giới chuyên môn nhận định cuộc đối đầu giữa {club} và {opponent} sẽ ảnh hưởng trực tiếp đến cục diện bảng xếp hạng."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "COMP_POST_MATCH_REPORT",
+    "category": "competitions",
+    "sender": "Báo cáo trận đấu",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Tổng kết trận đấu: {club} {score} {opponent}",
+      "Kết quả trực tiếp: {club} {score} {opponent}"
+    ],
+    "bodies": [
+      "Trận đấu giữa {club} và {opponent} tại sân {stadium} đã khép lại với tỷ số {score}. Ban huấn luyện đã lưu toàn bộ thống kê và điểm số cầu thủ vào mục Lịch sử trận đấu."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Phản ứng CĐV sau trận {score}: Không khí trên khán đài {stadium} hôm nay thật đáng nhớ!"
+    ]
+  },
+  {
+    "typeCode": "COMP_SEASON_AWARDS",
+    "category": "competitions",
+    "sender": "Ban tổ chức giải",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Công bố đề cử giải thưởng cuối mùa giải {season}",
+      "Các hạng mục vinh danh cuối mùa của {league}"
+    ],
+    "bodies": [
+      "Ban tổ chức {league} đã công bố danh sách đề cử cho các danh hiệu Cầu thủ xuất sắc nhất năm, Cầu thủ trẻ xuất sắc nhất và HLV của mùa giải {season}. {player} là một trong những gương mặt nổi bật."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_BID_RECEIVED",
+    "category": "transfers",
+    "sender": "Giám đốc thể thao",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "{otherClub} gửi đề nghị {amount} hỏi mua {player}",
+      "Đề nghị chuyển nhượng chính thức cho {player}"
+    ],
+    "bodies": [
+      "CLB {otherClub} vừa gửi lời đề nghị chính thức trị giá {amount} để chiêu mộ {player} từ {club}. Ban lãnh đạo để quyền quyết định chuyên môn lại cho HLV {manager}."
+    ],
+    "options": [
+      {
+        "id": "accept",
+        "labelVi": "Chấp nhận bán với giá {amount}",
+        "resultNoticeVi": "Đã chấp nhận đề nghị {amount} từ {otherClub} cho {player}. Hai bên sẽ tiến hành đàm phán điều khoản cá nhân.",
+        "effectCode": "board:+1;fan:-2"
+      },
+      {
+        "id": "counter",
+        "labelVi": "Đòi tăng giá thêm 25%",
+        "resultNoticeVi": "Đã gửi đề nghị phản hồi yêu cầu {otherClub} nâng giá thêm 25% cho {player}.",
+        "effectCode": "board:+1"
+      },
+      {
+        "id": "reject",
+        "labelVi": "Từ chối thẳng thừng — không bán",
+        "resultNoticeVi": "Đã từ chối lời đề nghị của {otherClub}. {player} tiếp tục ở lại {club}.",
+        "effectCode": "fan:+2;morale:+1"
+      }
+    ],
+    "fanReactions": [
+      "CĐV {club}: Đừng để {player} ra đi dễ dàng như vậy, mức giá {amount} vẫn còn thấp!"
+    ]
+  },
+  {
+    "typeCode": "TRANS_LOWBALL_REJECTED",
+    "category": "transfers",
+    "sender": "Giám đốc thể thao",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Từ chối đề nghị giá quá thấp cho {player}",
+      "{otherClub} hỏi mua {player} dưới giá trị thực"
+    ],
+    "bodies": [
+      "{otherClub} đã gửi một đề nghị thăm dò quá thấp cho {player}. Bộ phận chuyển nhượng đánh giá không tương xứng và đã tự động bác bỏ."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_LOAN_OFFER_IN",
+    "category": "transfers",
+    "sender": "Giám đốc thể thao",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "{otherClub} muốn mượn {player} đến hết mùa",
+      "Đề nghị mượn cầu thủ {player} từ {otherClub}"
+    ],
+    "bodies": [
+      "{otherClub} gửi đề nghị mượn {player} đến hết mùa giải {season}, cam kết trả 80% mức lương {wage} và đảm bảo suất đá chính thường xuyên."
+    ],
+    "options": [
+      {
+        "id": "accept_loan",
+        "labelVi": "Đồng ý cho mượn để tích lũy kinh nghiệm",
+        "resultNoticeVi": "Đã chấp thuận cho {otherClub} mượn {player}. Bộ phận tuyển trạch sẽ gửi báo cáo theo dõi định kỳ.",
+        "effectCode": "morale:+2"
+      },
+      {
+        "id": "reject_loan",
+        "labelVi": "Từ chối — giữ lại trong đội hình",
+        "resultNoticeVi": "Đã từ chối đề nghị mượn của {otherClub} để giữ chiều sâu lực lượng cho {club}.",
+        "effectCode": "morale:0"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_ENQUIRY_REPLY",
+    "category": "transfers",
+    "sender": "Giám đốc thể thao",
+    "importance": 1,
+    "responseLevel": 1,
+    "titles": [
+      "{otherClub} báo giá {amount} cho mục tiêu {player}",
+      "Phản hồi thăm dò giá {player} từ {otherClub}"
+    ],
+    "bodies": [
+      "Sau khi {club} gửi thư thăm dò, CLB {otherClub} phản hồi họ sẵn sàng ngồi vào bàn đàm phán cho {player} nếu nhận được mức phí khoảng {amount}."
+    ],
+    "options": [
+      {
+        "id": "approach_buy",
+        "labelVi": "Gửi đề nghị hỏi mua ở mức {amount}",
+        "resultNoticeVi": "Đã gửi đề nghị mua {player} trị giá {amount} tới {otherClub}. Chờ phản hồi chính thức.",
+        "effectCode": "board:0"
+      },
+      {
+        "id": "walk_away",
+        "labelVi": "Rút lui vì giá quá cao",
+        "resultNoticeVi": "Đã khép lại thương vụ thăm dò {player} để tìm mục tiêu hợp ngân sách hơn.",
+        "effectCode": "board:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_DEAL_COMPLETED",
+    "category": "transfers",
+    "sender": "Giám đốc thể thao",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Hoàn tất thương vụ: {player} gia nhập {club} với giá {amount}",
+      "Chính thức: {player} ký hợp đồng cùng {club}"
+    ],
+    "bodies": [
+      "Thương vụ chuyển nhượng trị giá {amount} đã hoàn tất sau khi {player} vượt qua buổi kiểm tra y tế. Cầu thủ này đã sẵn sàng tập luyện cùng đội một {club}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Bản hợp đồng quá chất lượng! Chào mừng {player} đến với {stadium}!"
+    ]
+  },
+  {
+    "typeCode": "TRANS_RELEASE_CLAUSE",
+    "category": "transfers",
+    "sender": "Giám đốc thể thao",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "{otherClub} kích hoạt điều khoản giải phóng {amount} của {player}",
+      "Cảnh báo: Điều khoản phá vỡ hợp đồng của {player} bị kích hoạt"
+    ],
+    "bodies": [
+      "CLB {otherClub} đã chính thức chồng đủ {amount} theo điều khoản giải phóng hợp đồng của {player}. {club} buộc phải để đối phương đàm phán điều khoản cá nhân với cầu thủ này."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_WORK_PERMIT",
+    "category": "transfers",
+    "sender": "Phòng Pháp chế CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Cập nhật giấy phép lao động cho {player}",
+      "Kết quả xét duyệt giấy phép lao động của {player}"
+    ],
+    "bodies": [
+      "Hồ sơ xin giấy phép lao động cho {player} đã được Hội đồng liên đoàn xem xét dựa trên số lần khoác áo ĐTQG và đẳng cấp giải đấu. Kết quả chi tiết sẽ được áp dụng ngay trong kỳ chuyển nhượng."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_DEADLINE_DAY",
+    "category": "transfers",
+    "sender": "Thị trường chuyển nhượng",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Ngày cuối kỳ chuyển nhượng (Deadline Day) đang đếm ngược!",
+      "Cửa sổ chuyển nhượng sắp đóng lại trong 24 giờ tới"
+    ],
+    "bodies": [
+      "Thị trường chuyển nhượng mùa {season} chỉ còn chưa đầy 24 giờ nữa là khép lại. Mọi thương vụ mua, bán hoặc cho mượn của {club} cần được hoàn tất trước nửa đêm hôm nay."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Người hâm mộ: Liệu {club} có kịp kích nổ thêm một quả bom tấn phút chót không?"
+    ]
+  },
+  {
+    "typeCode": "TRANS_FM_AGENT_AVAILABILITY",
+    "category": "transfers",
+    "sender": "Người đại diện cầu thủ",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Người đại diện của {player} phản hồi về khả năng chuyển nhượng",
+      "Thăm dò người đại diện: Yêu cầu lương và phí của {player}"
+    ],
+    "bodies": [
+      "Người đại diện của {player} cho biết thân chủ sẵn sàng lắng nghe đề nghị từ {club}. Mức lương kỳ vọng khoảng {wage}, kèm yêu cầu thời lượng ra sân ở nhóm trụ cột và phí chuyển nhượng ước tính {amount}."
+    ],
+    "options": [
+      {
+        "id": "open_talks",
+        "labelVi": "Ghi nhận và chuẩn bị gửi đề nghị chính thức",
+        "resultNoticeVi": "Đã đưa {player} vào diện ưu tiên đàm phán theo đúng khung giá người đại diện báo.",
+        "effectCode": "board:0"
+      },
+      {
+        "id": "negotiate_down",
+        "labelVi": "Yêu cầu người đại diện giảm mức lương kỳ vọng",
+        "resultNoticeVi": "Người đại diện đồng ý sẽ linh hoạt hơn khi hai bên bước vào bàn đàm phán hợp đồng.",
+        "effectCode": "board:+1"
+      },
+      {
+        "id": "drop_target",
+        "labelVi": "Hủy quan tâm vì đòi hỏi quá cao",
+        "resultNoticeVi": "Đã thông báo dừng theo đuổi {player}.",
+        "effectCode": "board:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_FM_INTERMEDIARY_OFFLOAD",
+    "category": "transfers",
+    "sender": "Môi giới chuyển nhượng",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Đề xuất thuê môi giới chào bán {player} (Intermediary)",
+      "Khảo sát thị trường bán {player}"
+    ],
+    "bodies": [
+      "Người đại diện và các nhà môi giới đề nghị hỗ trợ tìm đầu ra cho {player} trên thị trường. Bạn muốn thể hiện mức độ sẵn sàng bán như thế nào?"
+    ],
+    "options": [
+      {
+        "id": "desperate",
+        "labelVi": "Cần bán gấp để giải phóng quỹ lương",
+        "resultNoticeVi": "Môi giới đã gửi hồ sơ {player} tới nhiều CLB với mức giá ưu đãi để chốt nhanh.",
+        "effectCode": "board:+1;morale:-1"
+      },
+      {
+        "id": "keen",
+        "labelVi": "Sẵn sàng bán nếu được giá hợp lý ({amount})",
+        "resultNoticeVi": "Môi giới đang liên hệ các CLB có nhu cầu ở mức giá khoảng {amount}.",
+        "effectCode": "board:+1"
+      },
+      {
+        "id": "curious",
+        "labelVi": "Chỉ thăm dò thị trường, chưa vội bán",
+        "resultNoticeVi": "Đã ghi nhận mức định giá thị trường của {player} mà không gây xáo trộn phòng thay đồ.",
+        "effectCode": "morale:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_FM_TRANSFERROOM_PITCH",
+    "category": "transfers",
+    "sender": "Sàn chuyển nhượng TransferRoom",
+    "importance": 1,
+    "responseLevel": 1,
+    "titles": [
+      "Cơ hội chào hàng: {otherClub} đang tìm vị trí {position}",
+      "TransferRoom: {otherClub} cần bổ sung gấp vị trí {position}"
+    ],
+    "bodies": [
+      "Hệ thống TransferRoom ghi nhận {otherClub} đang tìm kiếm một cầu thủ chơi ở vị trí {position} theo dạng mua đứt hoặc mượn. {player} của {club} khớp rất sát hồ sơ họ đang tìm."
+    ],
+    "options": [
+      {
+        "id": "pitch_now",
+        "labelVi": "Chào mời {player} tới {otherClub}",
+        "resultNoticeVi": "Đã gửi hồ sơ chào mời {player} tới {otherClub}. Dự kiến có phản hồi trong vài ngày tới.",
+        "effectCode": "board:+1"
+      },
+      {
+        "id": "ignore_pitch",
+        "labelVi": "Bỏ qua — giữ {player} lại đội",
+        "resultNoticeVi": "Đã bỏ qua yêu cầu từ {otherClub}.",
+        "effectCode": "morale:0"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_RIVAL_HIJACK",
+    "category": "transfers",
+    "sender": "Báo chí thể thao",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "{otherClub} bất ngờ nhảy vào tranh giành mục tiêu {player}",
+      "Cảnh báo: {otherClub} muốn cướp {player} trước mũi {club}"
+    ],
+    "bodies": [
+      "Theo tờ {paper}, {otherClub} vừa cử đại diện tiếp cận {player} với lời mời hấp dẫn nhằm vượt mặt {club} trong cuộc đua giành chữ ký của cầu thủ này."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_RUMOUR_LEAK",
+    "category": "transfers",
+    "sender": "Báo chí thể thao",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Tin đồn chuyển nhượng: {club} nhắm đến {player} của {otherClub}",
+      "Tờ {paper} tiết lộ mục tiêu mới của HLV {manager}"
+    ],
+    "bodies": [
+      "Nguồn tin từ {paper} cho rằng tuyển trạch viên của {club} đã nhiều lần dự khán các trận đấu gần đây để theo dõi sát sao {player} ({otherClub})."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Nếu mang được {player} về thì hàng công sẽ cực kỳ đáng gờm!"
+    ]
+  },
+  {
+    "typeCode": "TRANS_OUR_BID_REJECTED",
+    "category": "transfers",
+    "sender": "Giám đốc thể thao",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "{otherClub} từ chối lời đề nghị {amount} cho {player}",
+      "Đàm phán mua {player} gặp bế tắc"
+    ],
+    "bodies": [
+      "Ban lãnh đạo {otherClub} đã bác bỏ đề nghị trị giá {amount} của {club} dành cho {player} và khẳng định họ muốn một con số cao hơn đáng kể."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_PERSONAL_TERMS_FAILED",
+    "category": "transfers",
+    "sender": "Giám đốc thể thao",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Đàm phán điều khoản cá nhân với {player} đổ vỡ",
+      "{player} từ chối đề nghị hợp đồng của {club}"
+    ],
+    "bodies": [
+      "Dù đã thống nhất phí chuyển nhượng với {otherClub}, quá trình thương lượng lương thưởng với {player} không đạt được tiếng nói chung."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_LOAN_RETURN",
+    "category": "transfers",
+    "sender": "Thư ký CLB",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{player} kết thúc thời hạn cho mượn trở về {club}",
+      "{player} trở lại tập trung cùng {club}"
+    ],
+    "bodies": [
+      "Hợp đồng cho mượn của {player} tại {otherClub} đã đáo hạn. Cầu thủ này đã trở về báo cáo tại {club} với nhiều kinh nghiệm trận mạc hơn."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "TRANS_MEDICAL_FAILED",
+    "category": "transfers",
+    "sender": "Bộ phận Y tế",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Thương vụ {player} bị hủy do không vượt qua kiểm tra y tế",
+      "Bác sĩ CLB cảnh báo chấn thương tiềm ẩn của {player}"
+    ],
+    "bodies": [
+      "Đội ngũ y tế của {club} phát hiện dấu hiệu chấn thương cũ chưa bình phục hoàn toàn ở {player}. Ban lãnh đạo quyết định hủy bỏ thương vụ để tránh rủi ro tài chính."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_CONTRACT_EXPIRING",
+    "category": "contracts_media",
+    "sender": "Thư ký CLB",
+    "importance": 1,
+    "responseLevel": 1,
+    "titles": [
+      "Cảnh báo hợp đồng: {player} chỉ còn 6 tháng (Luật Bosman)",
+      "{player} sắp bước vào giai đoạn tự do đàm phán"
+    ],
+    "bodies": [
+      "Hợp đồng hiện tại của {player} với {club} sẽ hết hạn vào cuối mùa giải {season}. Nếu không gia hạn sớm, các CLB nước ngoài có thể tiếp cận ký tự do theo luật Bosman."
+    ],
+    "options": [
+      {
+        "id": "start_renew",
+        "labelVi": "Mở đàm phán gia hạn hợp đồng ngay",
+        "resultNoticeVi": "Giám đốc thể thao đã gửi lời mời đàm phán gia hạn tới người đại diện của {player}.",
+        "effectCode": "morale:+2"
+      },
+      {
+        "id": "let_expire",
+        "labelVi": "Tạm chưa gia hạn — theo dõi thêm",
+        "resultNoticeVi": "Đã ghi nhận cảnh báo, sẽ cân nhắc lại vào cuối giai đoạn tới.",
+        "effectCode": "morale:-1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_PLAYER_DEMANDS_NEW_DEAL",
+    "category": "contracts_media",
+    "sender": "Người đại diện cầu thủ",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "{player} đề nghị ký hợp đồng mới tăng lương",
+      "Người đại diện của {player} yêu cầu cải thiện đãi ngộ"
+    ],
+    "bodies": [
+      "Sau chuỗi trận thi đấu ấn tượng trong màu áo {club}, {player} tin rằng mình xứng đáng nhận mức đãi ngộ mới xứng tầm hơn so với mức {wage} hiện tại."
+    ],
+    "options": [
+      {
+        "id": "promise_deal",
+        "labelVi": "Hứa sẽ thưởng hợp đồng mới xứng đáng",
+        "resultNoticeVi": "{player} rất hài lòng với lời hứa của HLV {manager} và cam kết cống hiến hết mình.",
+        "effectCode": "morale:+4;board:-1"
+      },
+      {
+        "id": "wait_end_season",
+        "labelVi": "Đề nghị chờ đến cuối mùa rồi đánh giá",
+        "resultNoticeVi": "{player} tạm chấp nhận nhưng nhấn mạnh sẽ đợi câu trả lời vào cuối mùa.",
+        "effectCode": "morale:-1;board:+1"
+      },
+      {
+        "id": "refuse_deal",
+        "labelVi": "Từ chối — hợp đồng hiện tại vẫn còn dài",
+        "resultNoticeVi": "{player} tỏ ra không hài lòng khi yêu cầu tăng lương bị từ chối.",
+        "effectCode": "morale:-4;board:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_CONTRACT_SIGNED",
+    "category": "contracts_media",
+    "sender": "Thư ký CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "{player} chính thức đặt bút ký hợp đồng mới với {club}",
+      "Tin vui: {player} cam kết tương lai lâu dài cùng {club}"
+    ],
+    "bodies": [
+      "{club} vui mừng thông báo {player} đã đồng ý gia hạn hợp đồng với mức lương mới {wage}, đập tan mọi tin đồn ra đi trong thời gian qua."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Tuyệt vời! Giữ chân thành công {player} là bước đi đúng đắn nhất."
+    ]
+  },
+  {
+    "typeCode": "CM_FM_PLAYING_TIME_UNHAPPY",
+    "category": "contracts_media",
+    "sender": "Phòng thay đồ",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "{player} bất mãn vì ít được ra sân thi đấu",
+      "Cảnh báo phòng thay đồ: {player} yêu cầu được đá chính nhiều hơn"
+    ],
+    "bodies": [
+      "{player} đã trực tiếp gặp HLV {manager} bày tỏ sự thất vọng vì thời lượng thi đấu gần đây chưa tương xứng với vai trò đã thỏa thuận trong hợp đồng."
+    ],
+    "options": [
+      {
+        "id": "promise_starts",
+        "labelVi": "Hứa trao thêm cơ hội đá chính trong 5 trận tới",
+        "resultNoticeVi": "{player} phấn chấn trở lại và cảm ơn sự lắng nghe của bạn. Nhớ giữ lời hứa!",
+        "effectCode": "morale:+4"
+      },
+      {
+        "id": "earn_spot",
+        "labelVi": "Khẳng định suất đá chính phải giành bằng phong độ tập luyện",
+        "resultNoticeVi": "{player} chấp nhận thử thách và hứa sẽ nỗ lực hơn trên sân tập.",
+        "effectCode": "morale:+1"
+      },
+      {
+        "id": "allow_leave",
+        "labelVi": "Cho phép tìm bến đỗ mới nếu không hài lòng",
+        "resultNoticeVi": "{player} đồng ý tìm kiếm cơ hội ra đi ở kỳ chuyển nhượng tới.",
+        "effectCode": "morale:-2"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_FM_TEAM_LEADERS_CONCERN",
+    "category": "contracts_media",
+    "sender": "Nhóm thủ lĩnh đội bóng",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Nhóm thủ lĩnh phòng thay đồ đề nghị họp khẩn với HLV {manager}",
+      "Các công thần của {club} lên tiếng về bầu không khí đội bóng"
+    ],
+    "bodies": [
+      "Đội trưởng cùng nhóm cầu thủ có tiếng nói lớn nhất tại {club} đại diện toàn đội bày tỏ lo ngại về chiều sâu đội hình và phong độ gần đây."
+    ],
+    "options": [
+      {
+        "id": "rally_team",
+        "labelVi": "Động viên toàn đội giữ vững niềm tin vào kế hoạch",
+        "resultNoticeVi": "Các thủ lĩnh đồng thuận đứng sau HLV {manager}, tinh thần phòng thay đồ khởi sắc rõ rệt.",
+        "effectCode": "morale:+5;fan:+1"
+      },
+      {
+        "id": "promise_signings",
+        "labelVi": "Hứa sẽ bổ sung thêm tân binh chất lượng ở kỳ chuyển nhượng tới",
+        "resultNoticeVi": "Phòng thay đồ rất kỳ vọng vào bản hợp đồng mới mà bạn đã hứa.",
+        "effectCode": "morale:+3;board:-1"
+      },
+      {
+        "id": "firm_stance",
+        "labelVi": "Nhấn mạnh kỷ luật và yêu cầu mọi người tập trung thi đấu",
+        "resultNoticeVi": "Một vài cầu thủ còn e ngại nhưng kỷ luật đội bóng được giữ vững.",
+        "effectCode": "morale:-1;board:+2"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_FM_PROMISE_REMINDER",
+    "category": "contracts_media",
+    "sender": "Trợ lý HLV",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Nhắc nhở lời hứa với {player}",
+      "Trợ lý HLV lưu ý tiến độ thực hiện lời hứa trong phòng thay đồ"
+    ],
+    "bodies": [
+      "Trợ lý HLV nhắc rằng bạn vẫn còn lời hứa chưa hoàn thành với {player}. Thực hiện đúng cam kết sẽ củng cố uy tín rất lớn của HLV {manager} trước toàn đội."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_FM_PRESS_PRE_MATCH",
+    "category": "contracts_media",
+    "sender": "Phòng họp báo",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Họp báo trước trận gặp {opponent}: Truyền thông chờ phát biểu của bạn",
+      "Phóng viên tờ {paper} đặt câu hỏi trước đại chiến với {opponent}"
+    ],
+    "bodies": [
+      "Trước thềm cuộc đối đầu giữa {club} và {opponent}, phóng viên tờ {paper} hỏi: \"Ông đánh giá thế nào về cơ hội giành chiến thắng của {club} và sức mạnh của {opponent}?\""
+    ],
+    "options": [
+      {
+        "id": "confident",
+        "labelVi": "Tự tin tuyên bố {club} đủ sức áp đảo và giành trọn 3 điểm",
+        "resultNoticeVi": "Phát biểu mạnh mẽ giúp cầu thủ và CĐV hưng phấn, nhưng cũng tạo thêm áp lực trước trận.",
+        "effectCode": "morale:+3;fan:+3"
+      },
+      {
+        "id": "respectful",
+        "labelVi": "Tôn trọng {opponent} nhưng khẳng định toàn đội đã chuẩn bị kỹ",
+        "resultNoticeVi": "Câu trả lời điềm tĩnh, chuyên nghiệp được cả Ban lãnh đạo lẫn báo chí đánh giá cao.",
+        "effectCode": "board:+2;morale:+2"
+      },
+      {
+        "id": "mind_games",
+        "labelVi": "Gây sức ép tâm lý: Áp lực đang đè nặng lên vai {opponent}",
+        "resultNoticeVi": "Đòn tâm lý chiến khiến truyền thông dậy sóng trước giờ bóng lăn!",
+        "effectCode": "fan:+2;morale:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_FM_TUNNEL_INTERVIEW",
+    "category": "contracts_media",
+    "sender": "Phỏng vấn sau trận",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Phỏng vấn nhanh trong đường hầm sau trận {club} {score} {opponent}",
+      "Truyền thông muốn nghe cảm nghĩ của HLV {manager} sau trận đấu"
+    ],
+    "bodies": [
+      "Ngay khi tiếng còi mãn cuộc vang lên với tỷ số {score}, phóng viên truyền hình tiếp cận HLV {manager} hỏi về màn trình diễn của toàn đội và dấu ấn của {player}."
+    ],
+    "options": [
+      {
+        "id": "praise_team",
+        "labelVi": "Khen ngợi tinh thần chiến đấu của toàn đội và {player}",
+        "resultNoticeVi": "Phòng thay đồ và cá nhân {player} rất phấn khởi trước lời khen công khai.",
+        "effectCode": "morale:+4;fan:+2"
+      },
+      {
+        "id": "stay_focused",
+        "labelVi": "Ghi nhận kết quả nhưng nhấn mạnh đội vẫn còn nhiều việc phải làm",
+        "resultNoticeVi": "Ban lãnh đạo đánh giá cao sự tỉnh táo và cầu tiến của bạn.",
+        "effectCode": "board:+2;morale:+1"
+      },
+      {
+        "id": "criticize",
+        "labelVi": "Thẳng thắn chỉ ra sai sót và yêu cầu toàn đội chơi tập trung hơn",
+        "resultNoticeVi": "Các cầu thủ hiểu rõ tiêu chuẩn khắt khe của bạn, một số người có chút căng thẳng.",
+        "effectCode": "board:+1;morale:-2"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_MEDIA_PRAISE_PLAYER",
+    "category": "contracts_media",
+    "sender": "Báo chí thể thao",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Báo chí hết lời ca ngợi phong độ chói sáng của {player}",
+      "Tờ {paper}: \"{player} đang là ngôi sao không thể thay thế của {club}\""
+    ],
+    "bodies": [
+      "Trong bài phân tích mới nhất, tờ {paper} dành nhiều lời có cánh cho {player} sau những màn trình diễn xuất sắc liên tiếp giúp {club} thi đấu thăng hoa."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: {player} thực sự là linh hồn trong lối chơi của đội lúc này!"
+    ]
+  },
+  {
+    "typeCode": "CM_MEDIA_CRITICISM",
+    "category": "contracts_media",
+    "sender": "Báo chí thể thao",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Tờ {paper} đặt dấu hỏi về phong độ gần đây của {club}",
+      "Áp lực truyền thông gia tăng lên hàng thủ {club}"
+    ],
+    "bodies": [
+      "Giới bình luận trên tờ {paper} nhận định {club} cần nhanh chóng cải thiện sự tập trung ở những thời điểm quyết định nếu muốn hoàn thành mục tiêu mùa giải {season}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV: Đội bóng cần sớm xốc lại tinh thần ở trận đấu tới!"
+    ]
+  },
+  {
+    "typeCode": "CM_MANAGER_MIND_GAMES",
+    "category": "contracts_media",
+    "sender": "Báo chí thể thao",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "HLV của {opponent} công khai khiêu khích {club} trên báo",
+      "Màn đấu khẩu trước trận: HLV {opponent} nhắm vào {club}"
+    ],
+    "bodies": [
+      "Trả lời tờ {paper}, HLV của {opponent} tuyên bố họ đã bắt bài hoàn toàn lối chơi của {club} và không ngại áp lực tại sân {stadium}."
+    ],
+    "options": [
+      {
+        "id": "fire_back",
+        "labelVi": "Đáp trả cứng rắn: Hãy chứng minh trên sân cỏ thay vì nói suông",
+        "resultNoticeVi": "CĐV {club} vỗ tay rần rần trước màn đáp trả đanh thép của HLV {manager}!",
+        "effectCode": "fan:+3;morale:+2"
+      },
+      {
+        "id": "ignore",
+        "labelVi": "Phớt lờ — không sa vào khẩu chiến vô ích",
+        "resultNoticeVi": "Sự điềm đạm của bạn được Ban lãnh đạo đánh giá rất cao.",
+        "effectCode": "board:+2;morale:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_LEARNED_NEW_POSITION",
+    "category": "contracts_media",
+    "sender": "Ban huấn luyện",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{player} đã hoàn thành tập luyện vị trí mới: {position}",
+      "Tin vui tập luyện: {player} chơi thuần thục thêm vị trí {position}"
+    ],
+    "bodies": [
+      "Nhờ sự chăm chỉ trên sân tập thời gian qua, {player} đã hoàn toàn thích nghi và có thể thi đấu tự tin ở vị trí {position}, mở rộng đáng kể phương án xoay tua cho {club}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_DISCIPLINE_FINE",
+    "category": "contracts_media",
+    "sender": "Ban huấn luyện",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Xử lý kỷ luật nội bộ đối với {player}",
+      "Đề xuất hình thức kỷ luật cho {player}"
+    ],
+    "bodies": [
+      "Sau hành vi thiếu kiềm chế dẫn đến án phạt không đáng có (hoặc bỏ tập không phép), trợ lý HLV hỏi bạn muốn áp dụng biện pháp kỷ luật nào với {player}."
+    ],
+    "options": [
+      {
+        "id": "warn",
+        "labelVi": "Nhắc nhở cảnh cáo chính thức",
+        "resultNoticeVi": "{player} nhận lỗi và hứa sẽ rút kinh nghiệm sâu sắc.",
+        "effectCode": "morale:+1;board:+1"
+      },
+      {
+        "id": "fine_1w",
+        "labelVi": "Phạt 1 tuần lương",
+        "resultNoticeVi": "Kỷ luật đội bóng được thắt chặt. {player} chấp hành án phạt dù có phần không vui.",
+        "effectCode": "board:+2;morale:-2"
+      },
+      {
+        "id": "no_action",
+        "labelVi": "Bỏ qua lần này",
+        "resultNoticeVi": "{player} cảm thấy nhẹ nhõm nhưng trợ lý lo ngại tiền lệ xấu về kỷ luật.",
+        "effectCode": "morale:+1;board:-2"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_TRANSFER_REQUEST_IN",
+    "category": "contracts_media",
+    "sender": "Phòng thay đồ",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "{player} nộp đơn xin lên danh sách chuyển nhượng",
+      "Bất ngờ: {player} đề nghị được rời khỏi {club}"
+    ],
+    "bodies": [
+      "{player} vừa gửi đơn chính thức đề nghị Ban lãnh đạo đưa mình lên danh sách chuyển nhượng vì muốn tìm kiếm thử thách mới."
+    ],
+    "options": [
+      {
+        "id": "accept_req",
+        "labelVi": "Chấp nhận đưa lên danh sách chuyển nhượng",
+        "resultNoticeVi": "Đã đưa {player} lên thị trường chuyển nhượng để thu về mức phí tốt nhất.",
+        "effectCode": "board:+1;morale:-1"
+      },
+      {
+        "id": "reject_req",
+        "labelVi": "Từ chối đơn — khẳng định {player} vẫn nằm trong kế hoạch",
+        "resultNoticeVi": "Đã bác bỏ đơn xin ra đi của {player}. Cần trao đổi thêm để ổn định tâm lý cầu thủ này.",
+        "effectCode": "fan:+1;morale:-3"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CM_TRANSFER_REQUEST_WITHDRAWN",
+    "category": "contracts_media",
+    "sender": "Phòng thay đồ",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "{player} rút lại đơn xin chuyển nhượng!",
+      "Tin vui phòng thay đồ: {player} muốn tiếp tục gắn bó cùng {club}"
+    ],
+    "bodies": [
+      "Sau những diễn biến tích cực gần đây của đội bóng, {player} đã thay đổi quyết định, chính thức xin rút khỏi danh sách chuyển nhượng và cam kết cống hiến cho {club}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Quá mừng khi thấy {player} ở lại chiến đấu cùng màu áo này!"
+    ]
+  },
+  {
+    "typeCode": "CM_NEW_SIGNING_UNVEILED",
+    "category": "contracts_media",
+    "sender": "Phòng Truyền thông CLB",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Lễ ra mắt tân binh {player} tại sân {stadium}",
+      "{player} chia sẻ cảm xúc trong ngày đầu khoác áo {club}"
+    ],
+    "bodies": [
+      "Phát biểu trong buổi ra mắt báo chí, tân binh {player} bày tỏ niềm tự hào khi được làm việc dưới trướng HLV {manager} và đặt mục tiêu chinh phục danh hiệu cùng {club}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Hội CĐV: Chúc {player} sớm hòa nhập và tỏa sáng rực rỡ!"
+    ]
+  },
+  {
+    "typeCode": "INJ_TRAINING_INJURY",
+    "category": "injuries_bans",
+    "sender": "Bộ phận Y tế",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Chấn thương tập luyện: {player} nghỉ thi đấu {duration}",
+      "Tin xấu từ sân tập: {player} dính chấn thương ({injury})"
+    ],
+    "bodies": [
+      "Trong buổi tập hôm nay, {player} không may bị {injury}. Đội ngũ bác sĩ của {club} dự kiến cầu thủ này sẽ cần khoảng {duration} để hồi phục hoàn toàn."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Chúc {player} mau bình phục! Thiếu vắng cậu ấy lúc này thật đáng lo."
+    ]
+  },
+  {
+    "typeCode": "INJ_MATCH_INJURY",
+    "category": "injuries_bans",
+    "sender": "Bộ phận Y tế",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Chẩn đoán y tế sau trận: {player} bị {injury} ({duration})",
+      "Bác sĩ CLB xác nhận chấn thương của {player}"
+    ],
+    "bodies": [
+      "Kết quả chụp chiếu sau trận gặp {opponent} xác nhận {player} bị {injury}. Phác đồ điều trị đã được kích hoạt với thời gian hồi phục dự kiến là {duration}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "INJ_RECOVERED",
+    "category": "injuries_bans",
+    "sender": "Bộ phận Y tế",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Tin vui y tế: {player} đã bình phục hoàn toàn và trở lại tập luyện",
+      "{player} sẵn sàng tái xuất đội hình {club}"
+    ],
+    "bodies": [
+      "Bác sĩ trưởng xác nhận {player} đã hồi phục 100% sau chấn thương và vừa hoàn thành trọn vẹn giáo án tập luyện cùng toàn đội. Cầu thủ này đã sẵn sàng ra sân trở lại."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Sự trở lại của {player} đúng lúc đội bóng cần nhất!"
+    ]
+  },
+  {
+    "typeCode": "INJ_FM_FATIGUE_WARNING",
+    "category": "injuries_bans",
+    "sender": "Khoa học thể thao",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Cảnh báo quá tải thể lực: {player} có nguy cơ chấn thương cao",
+      "Bộ phận y tế khuyên xoay tua cho {player}"
+    ],
+    "bodies": [
+      "Dữ liệu theo dõi tải vận động cho thấy {player} đang có dấu hiệu quá tải do thi đấu liên tục. Bác sĩ khuyến nghị cho nghỉ 1 trận hoặc giảm cường độ tập để tránh chấn thương cơ bắp."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "INJ_BAN_YELLOWS",
+    "category": "injuries_bans",
+    "sender": "Ban kỷ luật giải",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "{player} bị treo giò 1 trận do tích đủ thẻ vàng",
+      "Án phạt thẻ vàng: {player} vắng mặt trận gặp {opponent}"
+    ],
+    "bodies": [
+      "Do đã nhận đủ hạn mức thẻ vàng theo quy định của {league}, {player} sẽ bị đình chỉ thi đấu 1 trận kế tiếp của {club}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "INJ_BAN_RED_CARD",
+    "category": "injuries_bans",
+    "sender": "Ban kỷ luật giải",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Án phạt thẻ đỏ: {player} bị treo giò 3 trận",
+      "Ban kỷ luật thông báo án phạt dành cho {player}"
+    ],
+    "bodies": [
+      "Sau chiếc thẻ đỏ trực tiếp ở vòng đấu trước, Ban kỷ luật {league} chính thức ra án phạt treo giò đối với {player}. Ban huấn luyện cần bố trí nhân sự thay thế."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "INJ_BAN_APPEAL",
+    "category": "injuries_bans",
+    "sender": "Phòng Pháp chế CLB",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Bạn có muốn kháng cáo án treo giò của {player}?",
+      "Hạn chót gửi đơn kháng cáo thẻ đỏ cho {player}"
+    ],
+    "bodies": [
+      "{club} có quyền nộp đơn kháng cáo lên Ủy ban kỷ luật đối với chiếc thẻ đỏ của {player}. Tuy nhiên, nếu đơn bị bác vì thiếu căn cứ, án phạt có thể bị tăng thêm 1 trận."
+    ],
+    "options": [
+      {
+        "id": "appeal",
+        "labelVi": "Gửi đơn kháng cáo lên Ban kỷ luật",
+        "resultNoticeVi": "Đã nộp đơn kháng cáo kèm băng ghi hình tình huống của {player}. Chờ phán quyết chính thức.",
+        "effectCode": "morale:+2"
+      },
+      {
+        "id": "accept_ban",
+        "labelVi": "Chấp nhận án phạt để tránh rủi ro tăng nặng",
+        "resultNoticeVi": "Đã chấp nhận án phạt của {league} đối với {player}.",
+        "effectCode": "board:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "INJ_BAN_RETURN",
+    "category": "injuries_bans",
+    "sender": "Thư ký CLB",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{player} hoàn tất án treo giò và đủ điều kiện ra sân",
+      "{player} trở lại sau án phạt thẻ"
+    ],
+    "bodies": [
+      "{player} đã chấp hành xong án treo giò và có thể góp mặt trở lại trong danh sách đăng ký thi đấu của {club} ở trận tới."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "INJ_AWAY_INTL_DUTY",
+    "category": "injuries_bans",
+    "sender": "Thư ký CLB",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{player} tạm vắng mặt để làm nhiệm vụ Đội tuyển quốc gia",
+      "Cập nhật nhân sự: {player} hội quân cùng ĐTQG"
+    ],
+    "bodies": [
+      "{player} đã lên đường tập trung cùng đội tuyển quốc gia và sẽ tạm vắng mặt trong các buổi tập tuần này của {club}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "INJ_CUP_TIED",
+    "category": "injuries_bans",
+    "sender": "Ban tổ chức Cúp",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{player} không đủ điều kiện thi đấu Cúp (Cup-tied)",
+      "Lưu ý nhân sự: {player} không thể ra sân ở trận Cúp tới"
+    ],
+    "bodies": [
+      "Do đã từng ra sân cho CLB khác tại giải Cúp mùa {season}, {player} không đủ điều kiện đăng ký thi đấu cho {club} ở đấu trường này."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_APPOINTMENT",
+    "category": "staff_club",
+    "sender": "Ban lãnh đạo CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "{club} chính thức bổ nhiệm HLV {manager}",
+      "Chào mừng HLV {manager} đến với {club}!"
+    ],
+    "bodies": [
+      "Chủ tịch cùng Ban lãnh đạo {club} trân trọng chào đón HLV {manager} tiếp quản chiếc ghế nóng tại sân {stadium} cho mùa giải {season}. Toàn đội và người hâm mộ kỳ vọng vào một kỷ nguyên thành công mới."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Hội CĐV {club}: Chúc mừng HLV {manager}! Mong ông mang lối chơi rực lửa trở lại {stadium}!"
+    ]
+  },
+  {
+    "typeCode": "CLUB_FM_VISION",
+    "category": "staff_club",
+    "sender": "Ban lãnh đạo CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Tầm nhìn CLB & Mục tiêu mùa giải {season}",
+      "Thống nhất mục tiêu và triết lý bóng đá của {club}"
+    ],
+    "bodies": [
+      "Ban lãnh đạo {club} xác định các trọng tâm mùa {season}: duy trì thứ hạng cạnh tranh tại {league}, cân đối quỹ lương lành mạnh và ưu tiên phát triển cầu thủ trẻ tiềm năng lên đội một."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_FM_DUAL_CONFIDENCE",
+    "category": "staff_club",
+    "sender": "Ban lãnh đạo & Hội CĐV",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Đánh giá niềm tin hàng tháng: Ban lãnh đạo và CĐV",
+      "Báo cáo tín nhiệm HLV {manager} tại {club}"
+    ],
+    "bodies": [
+      "Ban lãnh đạo hài lòng với hướng đi hiện tại và khả năng kiểm soát quỹ lương của {club}. Về phía Hội CĐV, người hâm mộ đặc biệt mong chờ kết quả tích cực ở những trận cầu lớn trên sân {stadium}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Hội CĐV {club}: Chỉ cần đội bóng chơi cống hiến, khán đài {stadium} luôn đồng hành cùng HLV {manager}!"
+    ]
+  },
+  {
+    "typeCode": "CLUB_FINANCE_MONTHLY",
+    "category": "staff_club",
+    "sender": "Giám đốc tài chính",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Báo cáo tài chính hàng tháng của {club}",
+      "Tổng kết thu chi và ngân sách chuyển nhượng tháng qua"
+    ],
+    "bodies": [
+      "Tình hình tài chính của {club} trong tháng vừa qua duy trì ổn định nhờ doanh thu bán vé tại sân {stadium} và bản quyền truyền hình. Quỹ chuyển nhượng cùng quỹ lương vẫn nằm trong hạn mức an toàn."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_FM_BACKROOM_ADVICE",
+    "category": "staff_club",
+    "sender": "Trợ lý HLV",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Tư vấn Ban huấn luyện: Đánh giá đội hình & chiến thuật",
+      "Đề xuất chuyên môn từ đội ngũ trợ lý {club}"
+    ],
+    "bodies": [
+      "Đội ngũ huấn luyện nhận định {player} đang là hạt nhân quan trọng nhất của đội hình. Trợ lý đề xuất cân nhắc tăng cường thêm 1 phương án dự phòng chất lượng và duy trì cường độ tập luyện cân bằng trước lịch đấu dày."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_FM_OPPOSITION_REPORT",
+    "category": "staff_club",
+    "sender": "Chuyên gia phân tích",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Báo cáo phân tích đối thủ sắp gặp: {opponent}",
+      "Hồ sơ chiến thuật của {opponent} trước giờ bóng lăn"
+    ],
+    "bodies": [
+      "Đội phân tích dữ liệu gửi báo cáo về {opponent}: đội bóng này thường tổ chức tấn công tốc độ cao với mũi nhọn đáng chú ý nhất là {player2}. Cần giữ cự ly đội hình chặt chẽ và khóa khoảng trống ở hai biên."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_FM_TRAINING_DIGEST",
+    "category": "staff_club",
+    "sender": "HLV thể lực & kỹ thuật",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Tổng kết tập luyện tuần: {player} tiến bộ vượt bậc",
+      "Báo cáo phong độ sân tập tuần qua của {club}"
+    ],
+    "bodies": [
+      "Trong tuần tập luyện vừa qua, {player} thể hiện thái độ chuyên nghiệp xuất sắc và cải thiện rõ rệt khả năng dứt điểm lẫn cảm giác bóng. Toàn đội duy trì nền tảng thể lực tốt."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_FM_LOAN_REPORT",
+    "category": "staff_club",
+    "sender": "Quản lý cho mượn",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Báo cáo cầu thủ cho mượn: {player} ghi điểm tại {otherClub}",
+      "Cập nhật tiến trình phát triển của {player}"
+    ],
+    "bodies": [
+      "Quản lý cho mượn báo cáo {player} đang được ra sân đều đặn trong màu áo {otherClub}, đạt điểm phong độ trung bình rất ổn định và tiến bộ rõ về bản lĩnh thi đấu."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_FM_SCOUT_REPORT",
+    "category": "staff_club",
+    "sender": "Trưởng bộ phận Tuyển trạch",
+    "importance": 1,
+    "responseLevel": 1,
+    "titles": [
+      "Báo cáo tuyển trạch: Đề xuất mục tiêu {player} ({otherClub})",
+      "Tuyển trạch viên tiến cử {player} phù hợp sơ đồ {club}"
+    ],
+    "bodies": [
+      "Bộ phận tuyển trạch vừa hoàn tất đánh giá {player} (đang khoác áo {otherClub}, vị trí {position}, định giá khoảng {amount}). Cầu thủ này có bộ chỉ số rất hợp với lối chơi hiện tại của {club}."
+    ],
+    "options": [
+      {
+        "id": "shortlist",
+        "labelVi": "Thêm vào danh sách theo dõi",
+        "resultNoticeVi": "Đã ghi nhận {player} vào sổ tay tuyển trạch để theo dõi sát sao.",
+        "effectCode": "board:+1"
+      },
+      {
+        "id": "dismiss",
+        "labelVi": "Bỏ qua đề xuất này",
+        "resultNoticeVi": "Đã lưu trữ báo cáo tuyển trạch về {player}.",
+        "effectCode": "board:0"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_FM_YOUTH_PREVIEW",
+    "category": "staff_club",
+    "sender": "Giám đốc Học viện trẻ",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Dự báo lứa cầu thủ học viện trẻ mùa {season}",
+      "Học viện {club} hé lộ triển vọng thế hệ U18 mới"
+    ],
+    "bodies": [
+      "Giám đốc Học viện gửi báo cáo sơ bộ về lứa U18 sắp ra lò vào tháng 3 tới: năm nay nổi bật với một tiền vệ kiến thiết và một tiền đạo cánh có tốc độ bứt phá rất hứa hẹn."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Luôn thích nhìn những tài năng cây nhà lá vườn trưởng thành từ học viện!"
+    ]
+  },
+  {
+    "typeCode": "CLUB_FM_YOUTH_INTAKE_DAY",
+    "category": "staff_club",
+    "sender": "Giám đốc Học viện trẻ",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Ngày tuyển sinh Học viện trẻ: Đón lứa U18 mới của {club}!",
+      "Lứa cầu thủ trẻ mùa {season} chính thức trình làng"
+    ],
+    "bodies": [
+      "Lứa tài năng U18 mới của {club} đã hoàn tất trận đấu thử việc. Giám đốc Học viện đánh giá có 3 gương mặt đủ tiềm năng ký hợp đồng đào tạo trẻ dài hạn ngay hôm nay."
+    ],
+    "options": [
+      {
+        "id": "sign_top",
+        "labelVi": "Ký hợp đồng đào tạo với các tài năng nổi bật nhất",
+        "resultNoticeVi": "Đã ký hợp đồng với các tài năng trẻ sáng giá nhất của Học viện {club}.",
+        "effectCode": "board:+2;fan:+3"
+      },
+      {
+        "id": "delegate_youth",
+        "labelVi": "Giao Giám đốc Học viện toàn quyền tuyển chọn",
+        "resultNoticeVi": "Giám đốc Học viện đã hoàn tất việc sàng lọc và ký hợp đồng cho lứa U18 mới.",
+        "effectCode": "board:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_FACILITIES_RESPONSE",
+    "category": "staff_club",
+    "sender": "Ban lãnh đạo CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Phản hồi từ Ban lãnh đạo về cơ sở vật chất & sân {stadium}",
+      "Kế hoạch đầu tư trung tâm huấn luyện {club}"
+    ],
+    "bodies": [
+      "Ban lãnh đạo {club} ghi nhận đề xuất nâng cấp cơ sở tập luyện và hệ thống đào tạo trẻ. Kế hoạch giải ngân sẽ được ưu tiên cân đối ngay khi quỹ dự phòng tài chính đạt ngưỡng mục tiêu."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_STAFF_CONTRACT_DUE",
+    "category": "staff_club",
+    "sender": "Thư ký CLB",
+    "importance": 0,
+    "responseLevel": 1,
+    "titles": [
+      "Nhắc gia hạn hợp đồng đội ngũ Ban huấn luyện",
+      "Hợp đồng của một số trợ lý tại {club} sắp đáo hạn"
+    ],
+    "bodies": [
+      "Một số thành viên trong Ban huấn luyện và đội ngũ y tế của {club} chỉ còn vài tháng hợp đồng. Bạn nên cân nhắc gia hạn sớm để giữ bộ khung làm việc ổn định."
+    ],
+    "options": [
+      {
+        "id": "renew_staff",
+        "labelVi": "Đề nghị Ban lãnh đạo gia hạn cho đội ngũ hiện tại",
+        "resultNoticeVi": "Đã gửi yêu cầu gia hạn hợp đồng với các trợ lý chủ chốt của {club}.",
+        "effectCode": "morale:+1"
+      },
+      {
+        "id": "review_later",
+        "labelVi": "Để xem xét sau",
+        "resultNoticeVi": "Đã ghi nhận thông báo.",
+        "effectCode": "morale:0"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "CLUB_PRESEASON_PLAN",
+    "category": "staff_club",
+    "sender": "Trợ lý HLV",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Kế hoạch tập huấn đầu mùa giải {season}",
+      "Lộ trình rèn thể lực và chiến thuật trước mùa giải mới"
+    ],
+    "bodies": [
+      "Toàn đội {club} đã hội quân đầy đủ tại trung tâm huấn luyện. Giáo án 3 tuần tới sẽ tập trung phục hồi nền tảng thể lực, gắn kết sơ đồ chiến thuật và thử nghiệm nhân sự qua các trận giao hữu."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "REC_SIGNING_RECORD",
+    "category": "records",
+    "sender": "Kỷ lục CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Kỷ lục mới: {player} trở thành bản hợp đồng đắt giá nhất lịch sử {club}",
+      "Phá kỷ lục chuyển nhượng của {club} ({amount})"
+    ],
+    "bodies": [
+      "Với mức phí {amount}, {player} đã chính thức phá vỡ kỷ lục mua cầu thủ đắt giá nhất trong lịch sử CLB {club}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "CĐV {club}: Đắt xắt ra miếng! Chờ màn trình diễn đỉnh cao của {player}!"
+    ]
+  },
+  {
+    "typeCode": "REC_SALE_RECORD",
+    "category": "records",
+    "sender": "Kỷ lục CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Kỷ lục bán cầu thủ: {club} thu về {amount} từ thương vụ {player}",
+      "{club} lập cột mốc doanh thu bán cầu thủ mới"
+    ],
+    "bodies": [
+      "Thương vụ {player} chuyển sang {otherClub} với giá {amount} trở thành phi vụ bán cầu thủ thu về giá trị lớn nhất lịch sử {club}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "REC_SEASON_TRANSFER_TOTAL",
+    "category": "records",
+    "sender": "Kỷ lục CLB",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{club} lập kỷ lục tổng giá trị giao dịch chuyển nhượng trong một mùa",
+      "Cột mốc tài chính mới trên thị trường chuyển nhượng của {club}"
+    ],
+    "bodies": [
+      "Tổng giá trị mua bán cầu thủ của {club} trong mùa giải {season} đã chạm mốc kỷ lục mới ({amount}), cho thấy tham vọng lớn của Ban lãnh đạo."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "REC_UNBEATEN_RUN",
+    "category": "records",
+    "sender": "Kỷ lục CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Kỷ lục mới: {club} nối dài mạch bất bại lên {recordVal} trận!",
+      "Chuỗi trận bất bại lịch sử dưới thời HLV {manager}"
+    ],
+    "bodies": [
+      "Sau kết quả tích cực ở vòng đấu vừa qua, {club} đã thiết lập cột mốc bất bại mới với {recordVal} trận liên tiếp trên mọi đấu trường."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Hội CĐV: Một tập thể không thể bị đánh bại! Tự hào {club}!"
+    ]
+  },
+  {
+    "typeCode": "REC_TOP_SCORER_MILESTONE",
+    "category": "records",
+    "sender": "Kỷ lục CLB",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Cột mốc lịch sử: {player} chạm mốc {recordVal} bàn thắng cho {club}",
+      "Vinh danh chân sút {player} đi vào lịch sử {club}"
+    ],
+    "bodies": [
+      "Bàn thắng mới nhất đã giúp {player} đạt mốc {recordVal} pha lập công trong màu áo {club}, ghi danh vào bảng vàng những chân sút vĩ đại nhất CLB."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "REC_YOUNGEST_PLAYER",
+    "category": "records",
+    "sender": "Kỷ lục CLB",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Kỷ lục trẻ nhất: {player} đi vào lịch sử {club} ở tuổi {age}",
+      "Tài năng trẻ {player} phá kỷ lục tuổi ra sân của {club}"
+    ],
+    "bodies": [
+      "Khi được tung vào sân ở tuổi {age}, {player} đã trở thành một trong những cầu thủ trẻ nhất từng khoác áo đội một {club} trong trận đấu chính thức."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "REC_OLDEST_PLAYER",
+    "category": "records",
+    "sender": "Kỷ lục CLB",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Bền bỉ đáng nể: {player} lập dấu mốc ra sân ở tuổi {age}",
+      "Lão tướng {player} tiếp tục viết tiếp kỷ lục tại {club}"
+    ],
+    "bodies": [
+      "Ở tuổi {age}, {player} vẫn giữ được sự dẻo dai đáng kinh ngạc và trở thành cầu thủ lớn tuổi nhất thi đấu chính thức cho {club} trong kỷ nguyên hiện đại."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "REC_ATTENDANCE_RECORD",
+    "category": "records",
+    "sender": "Kỷ lục CLB",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Kỷ lục khán giả tại sân {stadium}!",
+      "Sân {stadium} vỡ òa với lượng khán giả kỷ lục {recordVal} người"
+    ],
+    "bodies": [
+      "Cuộc đối đầu giữa {club} và {opponent} đã thu hút {recordVal} khán giả tới phủ kín các khán đài {stadium}, thiết lập kỷ lục doanh thu bán vé mới cho CLB."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "JOB_MANAGER_SACKED",
+    "category": "jobs",
+    "sender": "Thị trường HLV",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{otherClub} chính thức sa thải HLV trưởng",
+      "Biến động băng ghế chỉ đạo tại {otherClub}"
+    ],
+    "bodies": [
+      "Sau chuỗi kết quả không đáp ứng kỳ vọng của Ban lãnh đạo, {otherClub} đã quyết định chấm dứt hợp đồng với HLV trưởng và bắt đầu tìm người thay thế."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "JOB_MANAGER_APPOINTED",
+    "category": "jobs",
+    "sender": "Thị trường HLV",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "{otherClub} công bố tân HLV trưởng",
+      "{otherClub} hoàn tất bổ nhiệm thuyền trưởng mới"
+    ],
+    "bodies": [
+      "Ban lãnh đạo {otherClub} vừa chính thức ra mắt HLV trưởng mới với mục tiêu vực dậy thành tích của đội bóng trong phần còn lại của mùa giải {season}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "JOB_SEAT_PRESSURE",
+    "category": "jobs",
+    "sender": "Báo chí thể thao",
+    "importance": 1,
+    "responseLevel": 0,
+    "titles": [
+      "Báo chí đồn đoán chiếc ghế của HLV {manager} đang chịu áp lực",
+      "Tờ {paper}: Ban lãnh đạo {club} muốn thấy phản ứng ngay lập tức"
+    ],
+    "bodies": [
+      "Truyền thông nhận định vài kết quả gần đây chưa thật sự thuyết phục. Một chiến thắng trước {opponent} ở trận tới sẽ ngay lập tức xua tan mọi nghi ngờ."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "JOB_BOARD_ULTIMATUM",
+    "category": "jobs",
+    "sender": "Ban lãnh đạo CLB",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Cuộc họp khẩn với Ban lãnh đạo {club}",
+      "Chủ tịch {club} yêu cầu giải trình về phong độ đội bóng"
+    ],
+    "bodies": [
+      "Chủ tịch {club} triệu tập cuộc họp riêng với HLV {manager}, nhấn mạnh đội bóng cần cải thiện điểm số trong 5 trận kế tiếp để đảm bảo mục tiêu mùa giải {season}."
+    ],
+    "options": [
+      {
+        "id": "accept_target",
+        "labelVi": "Cam kết đạt đủ điểm số yêu cầu trong 5 trận tới",
+        "resultNoticeVi": "Ban lãnh đạo đồng ý trao thêm niềm tin để bạn chứng minh trong 5 vòng tới.",
+        "effectCode": "board:+3;morale:+1"
+      },
+      {
+        "id": "ask_patience",
+        "labelVi": "Đề nghị Ban lãnh đạo kiên nhẫn với quá trình xây dựng lối chơi",
+        "resultNoticeVi": "Chủ tịch chấp nhận gia hạn thời gian đánh giá nhưng khẳng định sẽ theo sát từng trận.",
+        "effectCode": "board:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "JOB_CLUB_OFFER",
+    "category": "jobs",
+    "sender": "Lời mời công việc",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Lời mời bất ngờ: {otherClub} muốn mời HLV {manager} về dẫn dắt!",
+      "{otherClub} gửi đề nghị hợp đồng chính thức tới HLV {manager}"
+    ],
+    "bodies": [
+      "Ấn tượng mạnh với dấu ấn chiến thuật của bạn tại {club}, Chủ tịch {otherClub} đã gửi lời mời chính thức mời HLV {manager} tiếp quản đội bóng kèm ngân sách chuyển nhượng hấp dẫn."
+    ],
+    "options": [
+      {
+        "id": "reject_stay",
+        "labelVi": "Từ chối lời mời — trung thành tiếp tục dẫn dắt {club}",
+        "resultNoticeVi": "Quyết định ở lại của bạn khiến Ban lãnh đạo và CĐV {club} vô cùng xúc động!",
+        "effectCode": "board:+5;fan:+6;morale:+4"
+      },
+      {
+        "id": "delay_offer",
+        "labelVi": "Đề nghị cân nhắc thêm đến cuối mùa",
+        "resultNoticeVi": "Đại diện {otherClub} ghi nhận và cho biết họ vẫn sẽ theo dõi tình hình của bạn.",
+        "effectCode": "board:-1"
+      }
+    ],
+    "fanReactions": [
+      "Hội CĐV {club}: Làm ơn đừng rời đi, HLV {manager}! {stadium} cần ông!"
+    ]
+  },
+  {
+    "typeCode": "JOB_NATIONAL_TEAM_OFFER",
+    "category": "jobs",
+    "sender": "Liên đoàn bóng đá",
+    "importance": 1,
+    "responseLevel": 2,
+    "titles": [
+      "Liên đoàn bóng đá {nation} mời bạn dẫn dắt Đội tuyển quốc gia",
+      "Cơ hội dẫn dắt ĐTQG {nation}"
+    ],
+    "bodies": [
+      "Liên đoàn bóng đá {nation} đánh giá cao uy tín của HLV {manager} và gửi lời mời bạn đảm nhiệm vai trò thuyền trưởng Đội tuyển quốc gia hướng tới chiến dịch quốc tế sắp tới."
+    ],
+    "options": [
+      {
+        "id": "focus_club",
+        "labelVi": "Từ chối để tập trung 100% cho {club}",
+        "resultNoticeVi": "Ban lãnh đạo và CĐV {club} đánh giá rất cao sự tận tâm của bạn.",
+        "effectCode": "board:+3;fan:+3"
+      },
+      {
+        "id": "consider_intl",
+        "labelVi": "Bày tỏ sự quan tâm — sẽ cân nhắc sau mùa giải",
+        "resultNoticeVi": "Liên đoàn {nation} cảm ơn phản hồi thiện chí từ bạn.",
+        "effectCode": "fan:+1"
+      }
+    ],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "JOB_SHORTLIST_CANDIDATES",
+    "category": "jobs",
+    "sender": "Thị trường HLV",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Danh sách ứng viên cho chiếc ghế trống tại {otherClub}",
+      "HLV {manager} được nhắc tên trong danh sách ứng viên của {otherClub}"
+    ],
+    "bodies": [
+      "Tờ {paper} tiết lộ tên của HLV {manager} đang nằm trong nhóm các ứng viên sáng giá mà {otherClub} cân nhắc cho vị trí HLV trưởng."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "JOB_LEGEND_RETIRE",
+    "category": "jobs",
+    "sender": "Thị trường HLV",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Một chiến lược gia lão làng tuyên bố giải nghệ",
+      "Làng túc cầu tri ân vị HLV kỳ cựu chính thức nghỉ hưu"
+    ],
+    "bodies": [
+      "Sau hàng chục năm cống hiến và giành nhiều danh hiệu lớn, một trong những vị HLV giàu kinh nghiệm nhất của {league} đã chính thức nói lời chia tay sự nghiệp cầm quân."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_BLOCKBUSTER_TRANSFER",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Bom tấn toàn cầu: {otherClub} chi {amount} chiêu mộ siêu sao {player}",
+      "Thị trường thế giới chấn động với thương vụ {player} ({amount})"
+    ],
+    "bodies": [
+      "Bóng đá thế giới vừa chứng kiến một trong những thương vụ đình đám nhất mùa {season} khi {otherClub} hoàn tất việc đưa ngôi sao {player} (chỉ số đẳng cấp {ca}) về sân nhà với mức phí ước tính {amount}."
+    ],
+    "options": [],
+    "fanReactions": [
+      "Bình luận toàn cầu: Với sự bổ sung {player}, {otherClub} lập tức trở thành ứng viên số một cho chức vô địch!"
+    ]
+  },
+  {
+    "typeCode": "WORLD_BOSMAN_COUP",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Cú áp phe Bosman gây sốt: {player} chuẩn bị gia nhập {otherClub} miễn phí",
+      "Chuyển nhượng tự do đáng chú ý: {player} đạt thỏa thuận với {otherClub}"
+    ],
+    "bodies": [
+      "Ngôi sao {player} đã đạt thỏa thuận tiền hợp đồng theo luật Bosman để đầu quân cho {otherClub} mà không tốn phí chuyển nhượng — một nước đi khôn ngoan trên thị trường quốc tế."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_TRANSFER_RECORD_BROKEN",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Kỷ lục chuyển nhượng mới của châu Âu: {amount} cho {player}!",
+      "Lịch sử chuyển nhượng gọi tên {player} và {otherClub}"
+    ],
+    "bodies": [
+      "Con số {amount} mà {otherClub} bỏ ra để sở hữu chữ ký của {player} đã phá vỡ kỷ lục chuyển nhượng trong năm {year}, tạo nên làn sóng tranh luận sôi nổi khắp giới chuyên môn."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_TOP_LEAGUES_ROUNDUP",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Điểm tin các giải hàng đầu châu Âu: Cuộc đua vô địch nóng rực",
+      "Tổng hợp vòng đấu thế giới: {otherClub} tiếp tục thị uy sức mạnh"
+    ],
+    "bodies": [
+      "Tại các giải vô địch quốc gia hàng đầu, {otherClub} đang duy trì phong độ hủy diệt nhờ sự tỏa sáng của {player}. Ở nhóm bám đuổi, các ông lớn đều không được phép sảy chân."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_GIANT_UPSET",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Địa chấn bóng đá châu Âu: Ông lớn {otherClub} bất ngờ gục ngã!",
+      "Cú sốc lớn của vòng đấu quốc tế khiến giới chuyên môn ngỡ ngàng"
+    ],
+    "bodies": [
+      "Dù sở hữu đội hình toàn sao với {player} trong đội hình xuất phát, {otherClub} vẫn bất ngờ nhận thất bại gây sốc trước đối thủ bị đánh giá thấp hơn rất nhiều."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_UCL_SPOTLIGHT",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Tâm điểm Cúp châu Âu: {player} rực sáng giúp {otherClub} thắng thuyết phục",
+      "Đêm Champions League bùng nổ bàn thắng trên khắp châu Âu"
+    ],
+    "bodies": [
+      "Đấu trường danh giá nhất châu Âu tiếp tục mang đến những màn thư hùng mãn nhãn. Ngôi sao {player} của {otherClub} là tâm điểm truyền thông sau màn trình diễn ở đẳng cấp thế giới."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_HISTORY_MILESTONE",
+    "category": "world",
+    "sender": "Lịch sử bóng đá",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Góc lịch sử: Nhìn lại đế chế và những nhà vô địch vĩ đại của {league}",
+      "Cột mốc lịch sử: {otherClub} hướng tới việc viết tiếp trang sử tại {league}"
+    ],
+    "bodies": [
+      "Theo dữ liệu lịch sử giải đấu, {otherClub} từng nhiều lần bước lên đỉnh vinh quang (lần gần nhất vào năm {year}). Mùa giải {season} hứa hẹn cuộc cạnh tranh khốc liệt để viết tiếp lịch sử."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_BALLON_DOR",
+    "category": "world",
+    "sender": "Giải thưởng thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Cuộc đua Quả bóng Vàng {year}: {player} nổi lên là ứng viên số một",
+      "Giới chuyên môn nhận định {player} sáng cửa giành Quả bóng Vàng"
+    ],
+    "bodies": [
+      "Với phong độ chói sáng ở cả cấp CLB ({otherClub}) lẫn ĐTQG, siêu sao {player} đang dẫn đầu danh sách bình chọn cho danh hiệu Quả bóng Vàng danh giá năm {year}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_GOLDEN_SHOE",
+    "category": "world",
+    "sender": "Giải thưởng thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Cuộc đua Chiếc giày Vàng châu Âu: {player} dẫn đầu danh sách dội bom",
+      "Sát thủ {player} tăng tốc trong cuộc đua Chiếc giày Vàng"
+    ],
+    "bodies": [
+      "Hiệu suất ghi bàn đáng nể giúp {player} của {otherClub} tạm thời vươn lên nhóm dẫn đầu cuộc đua Chiếc giày Vàng châu Âu mùa giải {season}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_GOLDEN_BOY",
+    "category": "world",
+    "sender": "Giải thưởng thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Đề cử Golden Boy {year}: Thần đồng {player} ({age} tuổi) dẫn đầu bình chọn",
+      "Cầu thủ trẻ xuất sắc nhất thế giới gọi tên {player}"
+    ],
+    "bodies": [
+      "Ở tuổi {age}, tài năng trẻ {player} của {otherClub} đang khiến các tuyển trạch viên hàng đầu thế giới trầm trồ và trở thành ứng viên nặng ký nhất cho danh hiệu Golden Boy {year}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_WONDERKID_SPOTLIGHT",
+    "category": "world",
+    "sender": "Tuyển trạch thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Tiêu điểm thần đồng: {player} ({age} tuổi, {otherClub}) gây sốt toàn châu Âu",
+      "Gương mặt U19 đáng xem nhất thế giới: {player}"
+    ],
+    "bodies": [
+      "Tài năng trẻ {player} (mới {age} tuổi, vị trí {position}, đang khoác áo {otherClub}) đang thu hút sự chú ý đặc biệt của hàng loạt CLB lớn nhờ tiềm năng phát triển cực cao."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_LEGEND_RETIRING",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Huyền thoại {player} ({age} tuổi) cân nhắc treo giày sau mùa {season}",
+      "Một biểu tượng bóng đá thế giới chuẩn bị khép lại sự nghiệp: {player}"
+    ],
+    "bodies": [
+      "Ở tuổi {age}, danh thủ {player} (đang khoác áo {otherClub}) chia sẻ với truyền thông rằng anh đang cân nhắc giải nghệ vào cuối mùa {season} và bỏ ngỏ khả năng theo nghiệp huấn luyện."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_BIG_CLUB_MANAGER_CHANGE",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Biến động lớn tại châu Âu: {otherClub} thay tướng giữa mùa",
+      "Ghế nóng tại ông lớn {otherClub} chính thức đổi chủ"
+    ],
+    "bodies": [
+      "Giới bóng đá thế giới xôn xao trước thông tin {otherClub} quyết định thay đổi HLV trưởng nhằm cứu vãn tham vọng chinh phục danh hiệu ở mùa giải {season}."
+    ],
+    "options": [],
+    "fanReactions": []
+  },
+  {
+    "typeCode": "WORLD_SUPERSTAR_INJURY",
+    "category": "world",
+    "sender": "Bóng đá thế giới",
+    "importance": 0,
+    "responseLevel": 0,
+    "titles": [
+      "Cú sốc chấn thương toàn cầu: Siêu sao {player} ({otherClub}) nghỉ dài hạn",
+      "Bóng đá thế giới lo lắng khi {player} dính chấn thương nặng ({injury})"
+    ],
+    "bodies": [
+      "CLB {otherClub} xác nhận ngôi sao hàng đầu {player} vừa bị {injury} và dự kiến phải rời xa sân cỏ khoảng {duration} — tổn thất cực lớn trước thềm giai đoạn quyết định."
+    ],
+    "options": [],
+    "fanReactions": []
+  }
+]

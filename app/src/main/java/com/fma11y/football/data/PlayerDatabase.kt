@@ -264,6 +264,75 @@ object PlayerDatabase {
         return list
     }
 
+    fun getTopWorldStars(context: Context, excludeClubId: Int, limit: Int = 40): List<PlayerSummary> {
+        return queryPlayersWhere(
+            context,
+            "is_player = 1 AND club_id > 0 AND club_id != ? AND ca >= 155",
+            arrayOf(excludeClubId.toString()),
+            "ca DESC, value DESC",
+            limit
+        )
+    }
+
+    fun getWorldWonderkids(context: Context, excludeClubId: Int, minBirthYear: Int = 2007, limit: Int = 30): List<PlayerSummary> {
+        return queryPlayersWhere(
+            context,
+            "is_player = 1 AND club_id > 0 AND club_id != ? AND birth_year >= ? AND pa >= 145",
+            arrayOf(excludeClubId.toString(), minBirthYear.toString()),
+            "pa DESC, ca DESC",
+            limit
+        )
+    }
+
+    fun getWorldVeterans(context: Context, excludeClubId: Int, maxBirthYear: Int = 1991, limit: Int = 30): List<PlayerSummary> {
+        return queryPlayersWhere(
+            context,
+            "is_player = 1 AND club_id > 0 AND club_id != ? AND birth_year > 1960 AND birth_year <= ? AND ca >= 135",
+            arrayOf(excludeClubId.toString(), maxBirthYear.toString()),
+            "ca DESC, birth_year ASC",
+            limit
+        )
+    }
+
+    private fun queryPlayersWhere(
+        context: Context,
+        whereClause: String,
+        args: Array<String>,
+        orderBy: String,
+        limit: Int
+    ): List<PlayerSummary> {
+        val database = ensureReady(context)
+        val list = mutableListOf<PlayerSummary>()
+        runCatching {
+            database.rawQuery(
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE $whereClause ORDER BY $orderBy LIMIT $limit",
+                args
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val common = c.getString(3)
+                    val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                    val posBlob = c.getBlob(12)
+                    list.add(
+                        PlayerSummary(
+                            id = c.getInt(0),
+                            displayName = full,
+                            birthYear = c.getInt(4),
+                            nationId = c.getInt(5),
+                            clubId = c.getInt(6),
+                            squadNumber = c.getInt(7),
+                            ca = c.getInt(8),
+                            pa = c.getInt(9),
+                            wage = c.getInt(10),
+                            value = c.getInt(11),
+                            positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                        )
+                    )
+                }
+            }
+        }.onFailure { AppLogger.e("DB", "queryPlayersWhere failed: $whereClause", it) }
+        return list
+    }
+
     private fun querySingleInt(database: SQLiteDatabase, sql: String): Int {
         database.rawQuery(sql, null).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0

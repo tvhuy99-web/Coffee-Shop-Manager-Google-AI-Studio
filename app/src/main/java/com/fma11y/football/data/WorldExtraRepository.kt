@@ -75,6 +75,48 @@ object WorldExtraRepository {
         }
     }
 
+    @Volatile
+    private var historyChampions: List<Triple<Int, Int, Int>>? = null
+
+    fun sampleCompetitionHistory(context: Context, rng: kotlin.random.Random): Triple<String, String, Int>? {
+        val list = loadHistoryChampions(context)
+        if (list.isEmpty()) return null
+        WorldCatalog.ensureLoaded(context)
+        for (attempt in 0 until 25) {
+            val (winnerClubId, compId, year) = list[rng.nextInt(list.size)]
+            val club = WorldCatalog.clubById("c_$winnerClubId") ?: continue
+            val leagueName = WorldCatalog.divisionById(club.divisionId)?.name ?: "Giải đấu #$compId"
+            return Triple(club.name, leagueName, year)
+        }
+        return null
+    }
+
+    private fun loadHistoryChampions(context: Context): List<Triple<Int, Int, Int>> {
+        historyChampions?.let { return it }
+        synchronized(this) {
+            historyChampions?.let { return it }
+            val out = ArrayList<Triple<Int, Int, Int>>()
+            runCatching {
+                val raw = context.assets.open("data/2026/history.json.bin").use { ins ->
+                    GZIPInputStream(ins).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
+                val root = JSONObject(raw)
+                val arr = root.optJSONArray("competitions") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val winner = o.optInt("winner", -1)
+                    val comp = o.optInt("competition", -1)
+                    val year = o.optInt("year", 0)
+                    if (winner > 0 && year >= 1950) {
+                        out.add(Triple(winner, comp, year))
+                    }
+                }
+            }
+            historyChampions = out
+            return out
+        }
+    }
+
     fun loadCalendarRaw(context: Context): JSONObject {
         return runCatching {
             val raw = context.assets.open("data/2026/calendar.json").bufferedReader(Charsets.UTF_8).use { it.readText() }

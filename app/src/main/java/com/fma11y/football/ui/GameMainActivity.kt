@@ -18,10 +18,15 @@ import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CareerStore
 import com.fma11y.football.data.MatchHistoryStore
+import com.fma11y.football.data.NewsGenerator
+import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.data.WorldCatalog
+import com.fma11y.football.model.CareerInboxState
+import com.fma11y.football.model.CareerNewsItem
+import com.fma11y.football.model.NewsCategory
 import com.fma11y.football.model.PlayerFormatters
 import com.fma11y.football.model.SavedCareerSummary
 
@@ -30,42 +35,22 @@ class GameMainActivity : AppCompatActivity() {
         const val EXTRA_CAREER_ID = "extra_career_id"
     }
 
-    private data class NewsItem(
-        val id: Int,
-        val category: String,
-        val title: String,
-        val body: String,
-        var isRead: Boolean = false
-    )
-
     private lateinit var careerStore: CareerStore
+    private lateinit var newsStore: NewsStore
+    private lateinit var inboxState: CareerInboxState
     private var career: SavedCareerSummary? = null
 
     private lateinit var screenHeading: TextView
     private lateinit var statusCard: TextView
     private lateinit var continueActionButton: Button
     private lateinit var newsFilterButton: Button
+    private lateinit var inboxOptionsButton: Button
     private lateinit var newsListContainer: LinearLayout
 
     private val tabContainers = mutableListOf<LinearLayout>()
     private val tabButtons = mutableListOf<Button>()
     private var activeTabIndex = 0
-    private var currentDay = 1
-    private var activeNewsFilter = "Tất cả"
-
-    private val newsCategories = arrayOf(
-        "Tất cả",
-        "Tin nhắn",
-        "Giải đấu",
-        "Chấn thương và treo giò",
-        "Hợp đồng và truyền thông",
-        "Chuyển nhượng",
-        "Việc làm",
-        "Kỷ lục"
-    )
-
-    private val newsItems = mutableListOf<NewsItem>()
-    private val newsRowButtons = mutableListOf<Button>()
+    private var activeNewsFilter: NewsCategory = NewsCategory.ALL
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,7 +60,15 @@ class GameMainActivity : AppCompatActivity() {
         val allSaves = careerStore.loadAll()
         career = allSaves.firstOrNull { it.id == requestedId } ?: allSaves.firstOrNull()
 
-        initWelcomeNews()
+        val startYear = career?.season?.substringBefore("/")?.toIntOrNull() ?: 2026
+        newsStore = NewsStore(this, career?.id ?: "")
+        inboxState = newsStore.load(startYear)
+        if (inboxState.items.isEmpty()) {
+            career?.let {
+                NewsGenerator.generateInitialCareerNews(this, it, resolveUserClubId(), inboxState)
+                newsStore.save(inboxState)
+            }
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -138,28 +131,15 @@ class GameMainActivity : AppCompatActivity() {
         })
     }
 
-    private fun initWelcomeNews() {
-        val c = career
-        val role = c?.roleSummary ?: "Câu lạc bộ"
-        val manager = c?.managerFullName ?: "Huấn luyện viên"
-        val season = c?.season ?: "2026/27"
-        newsItems.clear()
-        newsItems.add(
-            NewsItem(
-                id = 1,
-                category = "Tin nhắn",
-                title = "Bổ nhiệm huấn luyện viên mới",
-                body = "$role chính thức bổ nhiệm $manager dẫn dắt đội bóng trong mùa giải $season."
-            )
-        )
-        newsItems.add(
-            NewsItem(
-                id = 2,
-                category = "Hợp đồng và truyền thông",
-                title = "Lịch làm việc đầu mùa",
-                body = "Ban lãnh đạo đã gửi thông báo kế hoạch chuẩn bị trước mùa giải $season. Các chức năng chi tiết sẽ được kết nối cùng lõi mô phỏng ở bước tiếp theo."
-            )
-        )
+    override fun onResume() {
+        super.onResume()
+        val c = career ?: return
+        val latest = MatchHistoryStore(this, c.id).getLatest() ?: return
+        val added = NewsGenerator.generatePostMatchNews(this, c, resolveUserClubId(), inboxState, latest)
+        if (added.isNotEmpty()) {
+            newsStore.save(inboxState)
+            refreshInboxState()
+        }
     }
 
     private fun buildInboxTab(): LinearLayout {
@@ -180,20 +160,22 @@ class GameMainActivity : AppCompatActivity() {
         newsFilterButton = TalkBackHelpers.makeValueRow(
             this,
             getString(R.string.game_news_filter),
-            activeNewsFilter
+            activeNewsFilter.labelVi
         ) {
             showNewsFilterDialog()
         }
         layout.addView(newsFilterButton)
 
-        newsListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        newsItems.forEach { item ->
-            val btn = TalkBackHelpers.makeActionButton(this, "", R.color.bg_surface) {
-                openNewsDialog(item)
-            }
-            newsRowButtons.add(btn)
-            newsListContainer.addView(btn)
+        inboxOptionsButton = TalkBackHelpers.makeActionButton(
+            this,
+            "Tùy chọn hộp thư",
+            R.color.bg_button
+        ) {
+            showInboxOptionsDialog()
         }
+        layout.addView(inboxOptionsButton)
+
+        newsListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layout.addView(newsListContainer)
 
         return layout
@@ -383,25 +365,63 @@ class GameMainActivity : AppCompatActivity() {
         return layout
     }
 
+    private fun showBoardConfidenceDialog() {
+        val clubName = career?.roleSummary ?: "Câu lạc bộ"
+        val boardGrade = confidenceGrade(inboxState.boardConfidence)
+        val fanGrade = confidenceGrade(inboxState.fanConfidence)
+        val moraleGrade = confidenceGrade(inboxState.lockerMorale)
+        val msg = "Đội bóng: $clubName\n" +
+            "Ngày hiện tại: ${NewsStore.formatDateVi(inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, inboxState.currentSlice)}\n\n" +
+            "• Niềm tin Ban lãnh đạo: ${inboxState.boardConfidence}% ($boardGrade)\n" +
+            "• Sự ủng hộ của người hâm mộ: ${inboxState.fanConfidence}% ($fanGrade)\n" +
+            "• Tinh thần phòng thay đồ: ${inboxState.lockerMorale}% ($moraleGrade)\n\n" +
+            "Các quyết định trả lời báo chí, lời hứa cầu thủ và kết quả thi đấu sẽ cập nhật trực tiếp ba chỉ số này."
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.game_board_confidence))
+            .setMessage(msg)
+            .setPositiveButton(getString(R.string.ng_close), null)
+            .show()
+    }
+
+    private fun confidenceGrade(value: Int): String = when {
+        value >= 85 -> "Rất vững chắc (A)"
+        value >= 70 -> "Tốt (B)"
+        value >= 55 -> "Ổn định (C+)"
+        value >= 40 -> "Bắt đầu lung lay (C-)"
+        else -> "Nguy cơ sa thải (D)"
+    }
+
     private fun buildMoreTab(): LinearLayout {
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val pendingItems = listOf(
-            getString(R.string.game_leagues_table),
-            getString(R.string.game_club_finance),
-            getString(R.string.game_board_confidence),
-            getString(R.string.game_job_info),
-            getString(R.string.game_holiday)
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_leagues_table), R.color.bg_surface) {
+                showPendingFeatureDialog(getString(R.string.game_leagues_table))
+            }
         )
-        pendingItems.forEach { label ->
-            layout.addView(
-                TalkBackHelpers.makeActionButton(this, label, R.color.bg_surface) {
-                    showPendingFeatureDialog(label)
-                }
-            )
-        }
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_club_finance), R.color.bg_surface) {
+                showPendingFeatureDialog(getString(R.string.game_club_finance))
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_board_confidence), R.color.bg_surface) {
+                showBoardConfidenceDialog()
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_job_info), R.color.bg_surface) {
+                showPendingFeatureDialog(getString(R.string.game_job_info))
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_holiday), R.color.bg_surface) {
+                showPendingFeatureDialog(getString(R.string.game_holiday))
+            }
+        )
 
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_save), R.color.bg_button_primary) {
+                newsStore.save(inboxState)
                 career?.let { careerStore.saveCareer(it.copy(createdAtMillis = System.currentTimeMillis())) }
                 TalkBackHelpers.announce(screenHeading, getString(R.string.game_saved_notice))
                 AlertDialog.Builder(this)
@@ -504,69 +524,292 @@ class GameMainActivity : AppCompatActivity() {
 
     private fun refreshInboxState() {
         val c = career
-        val seasonYear = c?.season?.substringBefore("/") ?: "2026"
-        val dateText = "Ngày %02d/07/%s (Sáng)".format(currentDay, seasonYear)
+        val dateText = NewsStore.formatDateVi(
+            inboxState.currentYear,
+            inboxState.currentMonth,
+            inboxState.currentDay,
+            inboxState.currentSlice
+        )
         val role = c?.roleSummary ?: "Chưa chọn đội"
-        val unreadCount = newsItems.count { !it.isRead }
+        val pendingCount = inboxState.pendingMustRespondCount()
+        val unreadCount = inboxState.unreadCount()
+        val importantUnread = inboxState.items.count { it.isImportantUnread() }
 
-        val summary = "$dateText. Đội: $role. Hạng: Chưa thi đấu. Trận kế tiếp: Chờ lịch thi đấu. Tin chưa đọc: $unreadCount."
+        val summary = "$dateText\nĐội: $role\n" +
+            "BLĐ: ${inboxState.boardConfidence}% • CĐV: ${inboxState.fanConfidence}% • Phòng thay đồ: ${inboxState.lockerMorale}%\n" +
+            "Cần trả lời: $pendingCount • Chưa đọc: $unreadCount • Tổng tin: ${inboxState.items.size}"
         statusCard.text = "Trạng thái sự nghiệp\n$summary"
-        statusCard.contentDescription = "Trạng thái sự nghiệp. $summary"
+        statusCard.contentDescription = "Trạng thái sự nghiệp. $dateText. Đội $role. Niềm tin ban lãnh đạo ${inboxState.boardConfidence} phần trăm, cổ động viên ${inboxState.fanConfidence} phần trăm, tinh thần phòng thay đồ ${inboxState.lockerMorale} phần trăm. Cần trả lời $pendingCount tin, chưa đọc $unreadCount tin."
 
-        if (unreadCount > 0) {
-            val label = getString(R.string.game_read_unread, unreadCount)
-            continueActionButton.text = label
-            continueActionButton.contentDescription = label
-        } else {
-            val label = getString(R.string.game_continue)
-            continueActionButton.text = label
-            continueActionButton.contentDescription = label
+        when {
+            pendingCount > 0 -> {
+                val label = "Cần trả lời ngay ($pendingCount tin)"
+                continueActionButton.text = label
+                continueActionButton.contentDescription = "$label. Phải xử lý trước khi qua ngày."
+                continueActionButton.setBackgroundColor(ContextCompat.getColor(this, R.color.bg_button_danger))
+            }
+            importantUnread > 0 -> {
+                val label = "Đọc tin quan trọng tiếp theo ($importantUnread)"
+                continueActionButton.text = label
+                continueActionButton.contentDescription = label
+                continueActionButton.setBackgroundColor(ContextCompat.getColor(this, R.color.bg_button_primary))
+            }
+            else -> {
+                val label = getString(R.string.game_continue)
+                continueActionButton.text = label
+                continueActionButton.contentDescription = label
+                continueActionButton.setBackgroundColor(ContextCompat.getColor(this, R.color.bg_button_primary))
+            }
         }
 
-        newsItems.forEachIndexed { idx, item ->
-            val btn = newsRowButtons[idx]
-            val matches = activeNewsFilter == "Tất cả" || item.category == activeNewsFilter
-            btn.visibility = if (matches) View.VISIBLE else View.GONE
-            val readState = if (item.isRead) "Đã đọc" else "Chưa đọc"
-            val rowText = "[$readState] ${item.title} — ${item.category}"
-            btn.text = rowText
-            btn.contentDescription = "${item.title}, ${item.category}, $readState"
+        val filtered = inboxState.items.filter { it.matchesFilter(activeNewsFilter) }
+        val filterValue = "${activeNewsFilter.labelVi} (${filtered.size} tin)"
+        TalkBackHelpers.updateValueRow(newsFilterButton, getString(R.string.game_news_filter), filterValue)
+
+        newsListContainer.removeAllViews()
+        if (filtered.isEmpty()) {
+            val emptyCard = TalkBackHelpers.makeInfoCard(
+                this,
+                "Hộp thư trống",
+                "Không có tin tức nào trong mục ${activeNewsFilter.labelVi}."
+            )
+            newsListContainer.addView(emptyCard)
+            return
+        }
+
+        filtered.forEach { item ->
+            val badge = when {
+                item.isMustRespondPending() -> "[CẦN TRẢ LỜI]"
+                !item.isRead && item.importance >= 1 -> "[Quan trọng]"
+                !item.isRead -> "[Chưa đọc]"
+                else -> "[Đã đọc]"
+            }
+            val answeredTag = if (item.chosenOptionId != null) " • Đã xử lý" else ""
+            val rowText = "$badge ${item.title}\n${item.sender} • ${item.category.labelVi} • ${item.dateLabelVi}$answeredTag"
+            val bgColor = when {
+                item.isMustRespondPending() -> R.color.bg_button
+                else -> R.color.bg_surface
+            }
+            val btn = TalkBackHelpers.makeActionButton(this, rowText, bgColor) {
+                openNewsDialog(item)
+            }
+            val spokenState = when {
+                item.isMustRespondPending() -> "Cần trả lời ngay"
+                !item.isRead && item.importance >= 1 -> "Tin quan trọng chưa đọc"
+                !item.isRead -> "Chưa đọc"
+                else -> "Đã đọc"
+            }
+            btn.contentDescription = "$spokenState. ${item.title}. Người gửi ${item.sender}. Mục ${item.category.labelVi}. ${item.dateLabelVi}.$answeredTag"
+            newsListContainer.addView(btn)
         }
     }
 
     private fun handleContinueOrReadNext() {
-        val nextUnread = newsItems.firstOrNull { !it.isRead }
-        if (nextUnread != null) {
-            openNewsDialog(nextUnread)
-        } else {
-            currentDay = if (currentDay < 31) currentDay + 1 else 1
-            refreshInboxState()
-            TalkBackHelpers.announce(continueActionButton, getString(R.string.game_day_advanced))
+        val nextMustRespond = inboxState.items.firstOrNull { it.isMustRespondPending() }
+        if (nextMustRespond != null) {
+            openNewsDialog(nextMustRespond)
+            return
         }
+        val nextImportantUnread = inboxState.items.firstOrNull { it.isImportantUnread() }
+        if (nextImportantUnread != null) {
+            openNewsDialog(nextImportantUnread)
+            return
+        }
+
+        NewsStore.advanceOneDay(inboxState)
+        val added = career?.let {
+            NewsGenerator.generateDailyNews(this, it, resolveUserClubId(), inboxState)
+        } ?: emptyList()
+        newsStore.save(inboxState)
+        refreshInboxState()
+
+        val dateText = NewsStore.formatDateVi(
+            inboxState.currentYear,
+            inboxState.currentMonth,
+            inboxState.currentDay,
+            inboxState.currentSlice
+        )
+        val pending = inboxState.pendingMustRespondCount()
+        val announcement = if (pending > 0) {
+            "Đã sang $dateText. Có ${added.size} tin mới, trong đó $pending tin cần trả lời ngay."
+        } else {
+            "Đã sang $dateText. Có ${added.size} tin mới."
+        }
+        TalkBackHelpers.announce(continueActionButton, announcement)
     }
 
-    private fun openNewsDialog(item: NewsItem) {
-        item.isRead = true
-        refreshInboxState()
-        AlertDialog.Builder(this)
+    private fun openNewsDialog(item: CareerNewsItem) {
+        if (!item.isRead) {
+            item.isRead = true
+            newsStore.save(inboxState)
+            refreshInboxState()
+        }
+
+        val sb = StringBuilder()
+        sb.append("Người gửi: ").append(item.sender).append("\n")
+        sb.append("Chuyên mục: ").append(item.category.labelVi).append("\n")
+        sb.append("Thời gian: ").append(item.dateLabelVi).append(" (").append(item.slice.labelVi).append(")")
+        if (item.isMustRespondPending()) {
+            sb.append("\nTrạng thái: Bắt buộc trả lời trước khi tiếp tục")
+        }
+        sb.append("\n\n").append(item.body)
+        if (item.fanReaction.isNotBlank()) {
+            sb.append("\n\nPhản ứng người hâm mộ:\n").append(item.fanReaction)
+        }
+        if (item.chosenOptionId != null && item.chosenNoticeVi.isNotBlank()) {
+            sb.append("\n\nQuyết định đã chọn:\n").append(item.chosenNoticeVi)
+        }
+
+        val builder = AlertDialog.Builder(this)
             .setTitle(item.title)
-            .setMessage("${item.category}\n\n${item.body}")
-            .setPositiveButton(getString(R.string.ng_close), null)
+            .setMessage(sb.toString())
+            .setNegativeButton(getString(R.string.ng_close), null)
+
+        if (item.options.isNotEmpty() && item.chosenOptionId == null) {
+            builder.setPositiveButton("Trả lời / Xử lý") { _, _ ->
+                showNewsResponseDialog(item)
+            }
+        }
+
+        if (item.relatedPlayerId > 0) {
+            val playerLabel = if (item.relatedPlayerName.isNotBlank()) {
+                "Hồ sơ ${item.relatedPlayerName}"
+            } else {
+                "Xem hồ sơ cầu thủ"
+            }
+            builder.setNeutralButton(playerLabel) { _, _ ->
+                val intent = Intent(this, PlayerProfileActivity::class.java).apply {
+                    putExtra(PlayerProfileActivity.EXTRA_PLAYER_ID, item.relatedPlayerId)
+                    putExtra(PlayerProfileActivity.EXTRA_CAREER_ID, career?.id ?: "")
+                    putExtra(PlayerProfileActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+                }
+                startActivity(intent)
+            }
+        }
+
+        builder.show()
+    }
+
+    private fun showNewsResponseDialog(item: CareerNewsItem) {
+        val labels = item.options.map { it.labelVi }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Chọn phương án: ${item.title}")
+            .setItems(labels) { _, which ->
+                val opt = item.options[which]
+                item.chosenOptionId = opt.id
+                item.chosenNoticeVi = opt.resultNoticeVi.ifBlank { "Đã chọn: ${opt.labelVi}" }
+                item.isRead = true
+                newsStore.applyEffect(inboxState, opt.effectCode)
+                newsStore.save(inboxState)
+                refreshInboxState()
+                TalkBackHelpers.announce(screenHeading, item.chosenNoticeVi)
+                AlertDialog.Builder(this)
+                    .setTitle("Đã xử lý")
+                    .setMessage(item.chosenNoticeVi)
+                    .setPositiveButton(getString(R.string.ng_close), null)
+                    .show()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
             .show()
     }
 
     private fun showNewsFilterDialog() {
-        val idx = newsCategories.indexOf(activeNewsFilter).coerceAtLeast(0)
+        val categories = NewsCategory.entries
+        val displayLabels = categories.map { cat ->
+            val matching = inboxState.items.filter { it.matchesFilter(cat) }
+            when (cat) {
+                NewsCategory.ACTION_REQUIRED -> "${cat.labelVi} (${matching.size} cần xử lý)"
+                else -> {
+                    val unread = matching.count { !it.isRead }
+                    if (unread > 0) {
+                        "${cat.labelVi} (${matching.size} tin, $unread chưa đọc)"
+                    } else {
+                        "${cat.labelVi} (${matching.size} tin)"
+                    }
+                }
+            }
+        }.toTypedArray()
+        val idx = categories.indexOf(activeNewsFilter).coerceAtLeast(0)
+
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.game_news_filter))
-            .setSingleChoiceItems(newsCategories, idx) { dialog, which ->
-                activeNewsFilter = newsCategories[which]
-                TalkBackHelpers.updateValueRow(newsFilterButton, getString(R.string.game_news_filter), activeNewsFilter)
+            .setSingleChoiceItems(displayLabels, idx) { dialog, which ->
+                activeNewsFilter = categories[which]
                 refreshInboxState()
-                TalkBackHelpers.announce(newsFilterButton, "Đang lọc tin tức: $activeNewsFilter")
+                TalkBackHelpers.announce(newsFilterButton, "Đang lọc tin tức: ${activeNewsFilter.labelVi}")
                 dialog.dismiss()
             }
             .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun showInboxOptionsDialog() {
+        val intlState = if (inboxState.hideRoutineIntlNews) "Đang ẩn" else "Đang hiện"
+        val worldState = if (inboxState.worldNewsEnabled) "Đang bật" else "Đang tắt"
+        val options = arrayOf(
+            "Đánh dấu tất cả tin đã đọc (giữ tin cần trả lời)",
+            "Tin gọi ĐTQG thường lệ: $intlState",
+            "Tin Bóng đá thế giới: $worldState",
+            "Dọn bớt tin cũ đã đọc"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Tùy chọn hộp thư")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        var marked = 0
+                        inboxState.items.forEach {
+                            if (!it.isRead && !it.isMustRespondPending()) {
+                                it.isRead = true
+                                marked++
+                            }
+                        }
+                        newsStore.save(inboxState)
+                        refreshInboxState()
+                        TalkBackHelpers.announce(inboxOptionsButton, "Đã đánh dấu đọc $marked tin tức.")
+                    }
+                    1 -> {
+                        inboxState.hideRoutineIntlNews = !inboxState.hideRoutineIntlNews
+                        newsStore.save(inboxState)
+                        val msg = if (inboxState.hideRoutineIntlNews) {
+                            "Đã bật ẩn tin gọi đội tuyển quốc gia thường lệ."
+                        } else {
+                            "Đã hiện lại tin gọi đội tuyển quốc gia thường lệ."
+                        }
+                        TalkBackHelpers.announce(inboxOptionsButton, msg)
+                    }
+                    2 -> {
+                        inboxState.worldNewsEnabled = !inboxState.worldNewsEnabled
+                        newsStore.save(inboxState)
+                        val msg = if (inboxState.worldNewsEnabled) {
+                            "Đã bật tin tức Bóng đá thế giới."
+                        } else {
+                            "Đã tắt tin tức Bóng đá thế giới."
+                        }
+                        TalkBackHelpers.announce(inboxOptionsButton, msg)
+                    }
+                    3 -> {
+                        val before = inboxState.items.size
+                        var keptRead = 0
+                        val kept = mutableListOf<CareerNewsItem>()
+                        inboxState.items.forEach { item ->
+                            if (!item.isRead || item.isMustRespondPending()) {
+                                kept.add(item)
+                            } else if (keptRead < 20) {
+                                kept.add(item)
+                                keptRead++
+                            }
+                        }
+                        inboxState.items.clear()
+                        inboxState.items.addAll(kept)
+                        newsStore.save(inboxState)
+                        refreshInboxState()
+                        val removed = before - inboxState.items.size
+                        TalkBackHelpers.announce(inboxOptionsButton, "Đã dọn $removed tin cũ đã đọc.")
+                    }
+                }
+            }
+            .setNegativeButton(getString(R.string.ng_close), null)
             .show()
     }
 
