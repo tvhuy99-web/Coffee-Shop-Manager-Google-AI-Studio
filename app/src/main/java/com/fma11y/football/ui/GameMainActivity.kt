@@ -22,6 +22,7 @@ import com.fma11y.football.data.CupEngine
 import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
+import com.fma11y.football.data.FinanceEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
 import com.fma11y.football.data.NewsGenerator
 import com.fma11y.football.data.NewsStore
@@ -569,6 +570,19 @@ class GameMainActivity : AppCompatActivity() {
         return layout
     }
 
+    private fun openFinanceCenter(initialTab: Int = 0) {
+        val intent = Intent(this, FinanceCenterActivity::class.java).apply {
+            putExtra(FinanceCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(FinanceCenterActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(FinanceCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(FinanceCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(FinanceCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(FinanceCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+            putExtra(FinanceCenterActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
+    }
+
     private fun openTrainingCenter(initialTab: Int = 0) {
         val intent = Intent(this, TrainingCenterActivity::class.java).apply {
             putExtra(TrainingCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
@@ -663,7 +677,7 @@ class GameMainActivity : AppCompatActivity() {
         )
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_club_finance), R.color.bg_surface) {
-                showPendingFeatureDialog(getString(R.string.game_club_finance))
+                openFinanceCenter()
             }
         )
         layout.addView(
@@ -967,6 +981,14 @@ class GameMainActivity : AppCompatActivity() {
         TrainingDevelopmentEngine(this, career?.id ?: "").runDailyDevelopmentTick(
             userClubId = clubId,
             trainingTemplateCode = activeTrainingCode,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
+        )
+        FinanceEngine(this, career?.id ?: "").runDailyFinanceTick(
+            userClubId = clubId,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,

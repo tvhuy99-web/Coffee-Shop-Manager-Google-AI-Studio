@@ -870,4 +870,20 @@ object CareerWorldDb {
             )
         )
     }
+
+    fun getFacilityUpgradeBonus(clubId: Int): Int {
+        val db = getReadableDbIfActive() ?: return 0
+        return runCatching {
+            db.rawQuery("SELECT v FROM meta WHERE k = ? LIMIT 1", arrayOf("fac_bonus_$clubId")).use { c ->
+                if (c.moveToFirst()) (c.getString(0)?.toIntOrNull() ?: 0) else 0
+            }
+        }.getOrDefault(0)
+    }
+
+    fun incrementFacilityUpgrade(context: Context, careerId: String, clubId: Int): Int {
+        val db = getWritableDb(context, careerId)
+        val next = (getFacilityUpgradeBonus(clubId) + 1).coerceAtMost(15)
+        setMeta(db, "fac_bonus_$clubId", next.toString())
+        return next
+    }
 }

@@ -29,6 +29,7 @@ import com.fma11y.football.data.MatchCommentaryRepository
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.NewsStore
+import com.fma11y.football.data.FinanceEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
 import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.engine.MatchInputBuilder
@@ -1537,6 +1538,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         if (careerId.isNotBlank()) {
             val medEngine = MedicalEngine(this, careerId)
             val devEngine = TrainingDevelopmentEngine(this, careerId)
+            FinanceEngine(this, careerId).recordMatchdayGateReceipts(bundle.homeClubId, bundle.attendance)
             val nStore = NewsStore(this, careerId)
             val inbox = nStore.load()
             val epoch = NewsStore.toEpochDay(inbox.currentYear, inbox.currentMonth, inbox.currentDay)

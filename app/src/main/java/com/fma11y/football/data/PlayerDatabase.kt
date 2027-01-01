@@ -497,10 +497,15 @@ object PlayerDatabase {
 
     fun getClubMeta(context: Context, clubId: Int): Pair<Int, Int> {
         val database = ensureReady(context)
+        val bonus = CareerWorldDb.getFacilityUpgradeBonus(clubId)
         return runCatching {
             database.rawQuery("SELECT reputation, training FROM clubs_detail WHERE id = ? LIMIT 1", arrayOf(clubId.toString())).use { c ->
-                if (c.moveToFirst()) (c.getInt(0) to c.getInt(1)) else (2500 to 10)
+                if (c.moveToFirst()) {
+                    c.getInt(0) to (c.getInt(1) + bonus).coerceIn(1, 20)
+                } else {
+                    2500 to (10 + bonus).coerceIn(1, 20)
+                }
             }
-        }.getOrDefault(2500 to 10)
+        }.getOrDefault(2500 to (10 + bonus).coerceIn(1, 20))
     }
 }

@@ -1,0 +1,21 @@
+{
+  "version": "2026.1",
+  "tvRightsMonthlyByTier": {
+    "1": 3200000,
+    "2": 950000,
+    "3": 320000,
+    "4": 140000
+  },
+  "ticketPriceGbpByRep": [
+    { "minRep": 7500, "price": 58 },
+    { "minRep": 5500, "price": 42 },
+    { "minRep": 3500, "price": 28 },
+    { "minRep": 2000, "price": 18 },
+    { "minRep": 0, "price": 11 }
+  ],
+  "monthlySponsorshipBasePerRep": 180,
+  "monthlyMaintenancePerFacilityLevel": 24000,
+  "ffpMaxSeasonLossRatioOfRevenue": 0.35,
+  "facilityUpgradeBaseCostGbp": 1500000,
+  "boardRequestCooldownDays": 30
+}

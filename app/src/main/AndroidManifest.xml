@@ -47,6 +47,7 @@
         <activity android:name=".ui.AiAssistantActivity" android:exported="false" />
         <activity android:name=".ui.MedicalCenterActivity" android:exported="false" />
         <activity android:name=".ui.TrainingCenterActivity" android:exported="false" />
+        <activity android:name=".ui.FinanceCenterActivity" android:exported="false" />
         <activity android:name=".ui.QuickTestActivity" android:exported="false" />
         <activity android:name=".ui.LogActivity" android:exported="false" />
     </application>
