@@ -1,6 +1,8 @@
 package com.fma11y.football.engine
 
 import android.content.Context
+import android.os.SystemClock
+import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.TacticsRepository
 import com.fma11y.football.data.TacticsStore
@@ -69,6 +71,7 @@ object MatchInputBuilder {
         fixedSeed: Long? = null,
         fastBatchMode: Boolean = false
     ): PreparedMatchBundle {
+        val prepStart = SystemClock.elapsedRealtime()
         val seed = fixedSeed ?: System.currentTimeMillis()
         val rng = Random(seed)
         val matchId = "m_${homeClubId}_${awayClubId}_${(seed and 0x7FFFFFFFL) % 1000000L}"
@@ -188,6 +191,9 @@ object MatchInputBuilder {
             put("awayTeam", awayBuilt.first)
         }
 
+        val jsonStr = inputObj.toString()
+        val prepElapsed = SystemClock.elapsedRealtime() - prepStart
+        AppLogger.metric("ENGINE", "build_input", "${prepElapsed}ms matchId=$matchId homeSquad=${homeSquad.size} awaySquad=${awaySquad.size} jsonBytes=${jsonStr.length} fastBatch=$fastBatchMode")
         return PreparedMatchBundle(
             matchId = matchId,
             seed = seed,
@@ -206,7 +212,7 @@ object MatchInputBuilder {
             awayInstructions = awayInstructions,
             homePlayers = homeBuilt.second,
             awayPlayers = awayBuilt.second,
-            matchInputJson = inputObj.toString()
+            matchInputJson = jsonStr
         )
     }
 

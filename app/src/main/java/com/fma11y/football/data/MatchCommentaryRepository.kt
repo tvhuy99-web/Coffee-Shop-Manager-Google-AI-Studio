@@ -1,6 +1,7 @@
 package com.fma11y.football.data
 
 import android.content.Context
+import android.os.SystemClock
 import com.fma11y.football.model.CommentaryLevel
 import com.fma11y.football.model.MatchContext
 import com.fma11y.football.model.MatchEventPayload
@@ -19,11 +20,13 @@ class MatchCommentaryRepository(private val context: Context) {
 
     private var entries: Map<String, TemplateEntry>? = null
     private val lastVariantIdx = mutableMapOf<String, Int>()
+    private val missingKeysLogged = mutableSetOf<String>()
 
     private fun ensureLoaded(): Map<String, TemplateEntry> {
         entries?.let { return it }
+        val startMs = SystemClock.elapsedRealtime()
         val loaded = mutableMapOf<String, TemplateEntry>()
-        runCatching {
+        val loadRes = runCatching {
             val raw = context.assets.open("data/commentary_vi.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
             val root = JSONObject(raw)
             val keys = root.keys()
@@ -46,6 +49,9 @@ class MatchCommentaryRepository(private val context: Context) {
                 }
             }
         }
+        if (loadRes.isFailure) AppLogger.e("COMMENTARY", "Failed to load commentary_vi.json", loadRes.exceptionOrNull())
+        val elapsed = SystemClock.elapsedRealtime() - startMs
+        AppLogger.metric("COMMENTARY", "load_vi", "${elapsed}ms keys=${loaded.size} variants=${loaded.values.sumOf { it.variants.size }}")
         entries = loaded
         return loaded
     }
@@ -72,7 +78,10 @@ class MatchCommentaryRepository(private val context: Context) {
     fun render(event: MatchEventPayload, ctx: MatchContext): RenderedCommentary? {
         val map = ensureLoaded()
         val key = resolveTemplateKey(event, map)
-        val entry = map[key] ?: map[event.kind] ?: return null
+        val entry = map[key] ?: map[event.kind] ?: run {
+            if (missingKeysLogged.add(event.kind)) AppLogger.w("COMMENTARY", "Unmapped event kind=${event.kind} resolvedKey=$key")
+            return null
+        }
         val idx = pickVariantIndex(key, entry.variants.size)
         val template = entry.variants[idx]
 

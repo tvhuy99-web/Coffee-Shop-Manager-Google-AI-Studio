@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.model.RenderedCommentary
 import java.util.ArrayDeque
@@ -46,6 +47,7 @@ class MatchCommentaryDirector(
         val initListener = TextToSpeech.OnInitListener { status ->
             if (isReleased) return@OnInitListener
             ttsReady = status == TextToSpeech.SUCCESS
+            AppLogger.event("TTS", "init", "success" to ttsReady, "status" to status, "engine" to ttsSettings.enginePackage.ifBlank { "default" })
             if (ttsReady) {
                 applyTtsSettings()
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -62,6 +64,7 @@ class MatchCommentaryDirector(
                         }
                     }
                     override fun onError(utteranceId: String?, errorCode: Int) {
+                        AppLogger.w("TTS", "utterance_error id=$utteranceId code=$errorCode")
                         if (utteranceId == currentUtteranceId) {
                             mainHandler.post { scheduleNextAfterSpeech() }
                         }
@@ -142,6 +145,7 @@ class MatchCommentaryDirector(
 
     fun onAppBackgrounded() {
         isBackgrounded = true
+        AppLogger.i("AUDIO", "App backgrounded muteInBg=${store.loadAudio().muteInBackground}")
         if (store.loadAudio().muteInBackground) {
             soundPlayer.stop()
         }

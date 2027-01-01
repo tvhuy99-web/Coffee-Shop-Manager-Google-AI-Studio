@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.model.SoundCatalog
 import com.fma11y.football.model.SoundEntry
@@ -88,7 +89,8 @@ class SoundPreviewPlayer(
                     if (mediaPlayer === this) mediaPlayer = null
                     finishOnce()
                 }
-                setOnErrorListener { _, _, _ ->
+                setOnErrorListener { _, what, extra ->
+                    AppLogger.w("AUDIO", "MediaPlayer error what=$what extra=$extra")
                     release()
                     if (mediaPlayer === this) mediaPlayer = null
                     finishOnce()
@@ -103,7 +105,8 @@ class SoundPreviewPlayer(
                 scheduleSafetyTimeout(mp.duration.coerceIn(400, 4500).toLong() + 350L, finishOnce)
             }
             true
-        } catch (_: Exception) {
+        } catch (t: Exception) {
+            AppLogger.e("AUDIO", "playWithMediaPlayerPath failed id=$id path=$path", t)
             stop()
             onComplete?.invoke()
             false
@@ -141,7 +144,8 @@ class SoundPreviewPlayer(
                     if (mediaPlayer === this) mediaPlayer = null
                     finishOnce()
                 }
-                setOnErrorListener { _, _, _ ->
+                setOnErrorListener { _, what, extra ->
+                    AppLogger.w("AUDIO", "MediaPlayer error what=$what extra=$extra")
                     release()
                     if (mediaPlayer === this) mediaPlayer = null
                     finishOnce()

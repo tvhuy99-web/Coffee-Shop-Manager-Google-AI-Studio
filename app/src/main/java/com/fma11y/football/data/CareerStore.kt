@@ -41,6 +41,7 @@ class CareerStore(context: Context) {
         writeAll(current)
         val data = settingsStore.loadData()
         settingsStore.saveData(data.copy(lastSaveLabel = "${item.saveName} (${item.season})"))
+        AppLogger.event("CAREER", "save", "id" to item.id, "name" to item.saveName, "clubId" to item.clubId, "total" to current.size)
     }
 
     fun deleteCareer(id: String) {
@@ -49,6 +50,7 @@ class CareerStore(context: Context) {
         val data = settingsStore.loadData()
         val nextLabel = remaining.firstOrNull()?.let { "${it.saveName} (${it.season})" } ?: ""
         settingsStore.saveData(data.copy(lastSaveLabel = nextLabel))
+        AppLogger.event("CAREER", "delete", "id" to id, "remaining" to remaining.size)
     }
 
     private fun writeAll(items: List<SavedCareerSummary>) {

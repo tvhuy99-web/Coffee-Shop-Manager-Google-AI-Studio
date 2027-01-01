@@ -97,6 +97,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private var fallbackRng: Random = Random(1L)
     private var currentInstructions: CmTeamInstructions = CmTeamInstructions()
     private var subsUsed: Int = 0
+    private var nativeStepCount: Int = 0
+    private var nativeStepTotalMs: Long = 0L
+    private var nativeStepMaxMs: Long = 0L
     private var reportSaved: Boolean = false
 
     private val homeStats = LiveTeamStats()
@@ -580,7 +583,12 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         }
 
         if (usingNativeEngine && nativeHandle > 0L) {
-            val raw = runCatching { NativeMatchBridge.nativeAdvanceSession(nativeHandle, 18) }.getOrNull()
+            val stepStart = android.os.SystemClock.elapsedRealtime()
+            val raw = runCatching { NativeMatchBridge.nativeAdvanceSession(nativeHandle, 18) }.onFailure { AppLogger.e("LIVE_MATCH", "nativeAdvanceSession failed", it) }.getOrNull()
+            val stepDt = android.os.SystemClock.elapsedRealtime() - stepStart
+            nativeStepCount++
+            nativeStepTotalMs += stepDt
+            if (stepDt > nativeStepMaxMs) nativeStepMaxMs = stepDt
             if (raw != null) {
                 val obj = runCatching { JSONObject(raw) }.getOrNull()
                 if (obj?.optBoolean("ok", false) == true) {
@@ -698,7 +706,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         AppLogger.metric(
             "LIVE_MATCH",
             "full_time",
-            "${bundle.homeClubName} $homeGoals-$awayGoals ${bundle.awayClubName} | native=$usingNativeEngine | shots=${homeStats.shots}-${awayStats.shots} | onTarget=${homeStats.shotsOnTarget}-${awayStats.shotsOnTarget} | poss=${homeStats.possessionPct}-${awayStats.possessionPct} | events=${timelineEvents.size} | feed=${commentaryFeed.size}"
+            "${bundle.homeClubName} $homeGoals-$awayGoals ${bundle.awayClubName} | native=$usingNativeEngine | steps=$nativeStepCount avgStepMs=${if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0} maxStepMs=$nativeStepMaxMs | shots=${homeStats.shots}-${awayStats.shots} | onTarget=${homeStats.shotsOnTarget}-${awayStats.shotsOnTarget} | poss=${homeStats.possessionPct}-${awayStats.possessionPct} | events=${timelineEvents.size} | feed=${commentaryFeed.size}"
         )
         isPaused = true
         cancelSimulationStep()
@@ -1194,7 +1202,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 put("playerOutId", playerOut.enginePlayerId)
                 put("playerInId", playerIn.enginePlayerId)
             }
-            runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
+            val res = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
+            AppLogger.event("LIVE_MATCH", "cmd_tactics", "ok" to res.isSuccess, "mentality" to currentInstructions.mentality.key, "passing" to currentInstructions.passing.key, "pressing" to currentInstructions.pressing)
         }
 
         val targetSlot = playerOut.slotIndex
@@ -1284,7 +1293,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             put("side", "HOME")
             put("instructions", v4Instr)
         }
-        runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
+        val res = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
+        AppLogger.event("LIVE_MATCH", "cmd_sub", "ok" to res.isSuccess, "subsUsed" to subsUsed)
     }
 
     private fun openMoreOptionsDialog() {

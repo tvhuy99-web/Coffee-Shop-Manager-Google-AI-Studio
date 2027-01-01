@@ -62,7 +62,8 @@ class SettingsStore(private val context: Context) {
                 target.outputStream().use { output -> input.copyTo(output) }
             } ?: return false
             target.length() > 0L
-        } catch (_: Exception) {
+        } catch (t: Exception) {
+            AppLogger.e("AUDIO", "replaceCustomSound failed for $soundId", t)
             false
         }
     }
@@ -113,7 +114,8 @@ class SettingsStore(private val context: Context) {
                 }
             } ?: return false
             true
-        } catch (_: Exception) {
+        } catch (t: Exception) {
+            AppLogger.e("AUDIO", "exportSoundPack failed", t)
             false
         }
     }
@@ -248,6 +250,7 @@ class SettingsStore(private val context: Context) {
     )
 
     fun saveTts(value: TtsSettings) {
+        AppLogger.event("SETTINGS", "save_tts", "lang" to value.languageTag, "rate" to value.rateFloat, "pitch" to value.pitchFloat, "vol" to value.volumePercent)
         prefs.edit()
             .putString("tts_engine", value.enginePackage)
             .putString("tts_lang", value.languageTag)
@@ -267,6 +270,7 @@ class SettingsStore(private val context: Context) {
     )
 
     fun saveAudio(value: AudioSettings) {
+        AppLogger.event("SETTINGS", "save_audio", "enabled" to value.enabled, "vol" to value.effectsVolumePercent, "muteBg" to value.muteInBackground, "muted" to value.mutedSoundIds.size)
         prefs.edit()
             .putBoolean("audio_enabled", value.enabled)
             .putBoolean("audio_earcons", value.uiEarconsEnabled)
@@ -286,6 +290,7 @@ class SettingsStore(private val context: Context) {
     )
 
     fun saveData(value: DataSettings) {
+        AppLogger.event("SETTINGS", "save_data", "season" to value.defaultSeason, "dbSize" to value.databaseSize.key, "autoSave" to value.autoSave.key)
         prefs.edit()
             .putString("data_base_uri", value.baseDataUri)
             .putString("data_season", value.defaultSeason)
@@ -305,6 +310,7 @@ class SettingsStore(private val context: Context) {
     )
 
     fun saveMatch(value: MatchSettings) {
+        AppLogger.event("SETTINGS", "save_match", "level" to value.commentaryLevel.key, "waitSound" to value.waitOnSound, "pauseMinor" to value.pauseMinorInjury)
         prefs.edit()
             .putString("match_comm_level", value.commentaryLevel.key)
             .putBoolean("match_wait_sound", value.waitOnSound)
@@ -328,6 +334,7 @@ class SettingsStore(private val context: Context) {
     )
 
     fun saveGameplay(value: GameplaySettings) {
+        AppLogger.event("SETTINGS", "save_gameplay", "currency" to value.currency.key, "mask" to value.attributeMasking, "profile" to value.profileReadMode.key)
         prefs.edit()
             .putString("gp_currency", value.currency.key)
             .putString("gp_wage_period", value.wagePeriod.key)

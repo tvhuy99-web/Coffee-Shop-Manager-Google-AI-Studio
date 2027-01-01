@@ -1,6 +1,7 @@
 package com.fma11y.football.data
 
 import android.content.Context
+import android.os.SystemClock
 import com.fma11y.football.model.CmSlotSpec
 import com.fma11y.football.model.CmTacticPreset
 import com.fma11y.football.model.CmTeamInstructions
@@ -15,8 +16,9 @@ object TacticsRepository {
         cached?.let { return it }
         synchronized(this) {
             cached?.let { return it }
+            val startMs = SystemClock.elapsedRealtime()
             val result = mutableListOf<CmTacticPreset>()
-            runCatching {
+            val loadRes = runCatching {
                 val raw = context.assets.open("data/tactics_cm0102.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) {
@@ -48,6 +50,9 @@ object TacticsRepository {
                     )
                 }
             }
+            if (loadRes.isFailure) AppLogger.e("TACTICS", "Failed to load tactics_cm0102.json", loadRes.exceptionOrNull())
+            val elapsed = SystemClock.elapsedRealtime() - startMs
+            AppLogger.metric("TACTICS", "load_presets", "${elapsed}ms count=${result.size}")
             cached = result
             return result
         }

@@ -1,6 +1,7 @@
 package com.fma11y.football.data
 
 import android.content.Context
+import android.os.SystemClock
 import com.fma11y.football.model.ClubInfo
 import com.fma11y.football.model.CurrencyUnit
 import com.fma11y.football.model.DivisionInfo
@@ -34,6 +35,7 @@ object WorldCatalog {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
+            val startMs = SystemClock.elapsedRealtime()
             val jsonText = context.assets.open("data/2026/world_2026.json").bufferedReader(Charsets.UTF_8).use {
                 it.readText()
             }
@@ -104,6 +106,8 @@ object WorldCatalog {
             clubMap = parsedClubs.associateBy { it.id }
             clubsByDivision = parsedClubs.groupBy { it.divisionId }
             loaded = true
+            val elapsed = SystemClock.elapsedRealtime() - startMs
+            AppLogger.metric("WORLD", "load_world_2026", "${elapsed}ms nations=${_nations.size} divs=${_divisions.size} clubs=${_clubs.size}")
         }
     }
 

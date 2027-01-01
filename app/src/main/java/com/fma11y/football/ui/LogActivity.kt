@@ -84,52 +84,37 @@ class LogActivity : BaseScreenActivity() {
         val st = AppLogger.stats(this)
         val stateLabel = if (st.enabled) "Đang bật" else "Đang tắt (dừng ghi hoàn toàn)"
         val sizeKb = String.format(Locale.US, "%.1f KB", st.sizeBytes / 1024.0)
-        val statusBody = "Trạng thái: $stateLabel\nSố dòng đã lưu: ${st.lineCount}\nDung lượng: $sizeKb"
+        val statusBody = buildString {
+            append("Trạng thái: $stateLabel\n")
+            append("Tổng số dòng: ${st.lineCount} ($sizeKb)\n")
+            append("Crash: ${st.crashCount} • Lỗi: ${st.errorCount} • Cảnh báo: ${st.warnCount} • Thông số đo: ${st.metricCount}")
+        }
         statusCard.text = "${getString(R.string.log_status_title)}\n$statusBody"
         statusCard.contentDescription = "${getString(R.string.log_status_title)}. $statusBody"
 
-        val tail = AppLogger.readTailLines(this, 35)
+        val tail = AppLogger.readTailLines(this, 40)
         val previewBody = if (tail.isBlank()) getString(R.string.log_empty) else tail
         previewCard.text = previewBody
         previewCard.contentDescription = previewBody
     }
 
     private fun copyLogsToClipboard() {
-        val text = AppLogger.readAll(this)
-        if (text.isBlank()) {
-            TalkBackHelpers.announce(statusCard, getString(R.string.log_empty))
-            AlertDialog.Builder(this)
-                .setTitle(getString(R.string.menu_logs))
-                .setMessage(getString(R.string.log_empty))
-                .setPositiveButton(getString(R.string.ng_close), null)
-                .show()
-            return
-        }
+        val report = AppLogger.buildFullDiagnosticReport(this)
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("fm_a11y_log", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("fm_a11y_diagnostic_report", report))
         TalkBackHelpers.announce(statusCard, getString(R.string.log_copied_notice))
     }
 
     private fun launchExportLog() {
-        val text = AppLogger.readAll(this)
-        if (text.isBlank()) {
-            TalkBackHelpers.announce(statusCard, getString(R.string.log_empty))
-            AlertDialog.Builder(this)
-                .setTitle(getString(R.string.menu_logs))
-                .setMessage(getString(R.string.log_empty))
-                .setPositiveButton(getString(R.string.ng_close), null)
-                .show()
-            return
-        }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        exportLogLauncher.launch("fm_a11y_log_$stamp.txt")
+        exportLogLauncher.launch("fm_a11y_report_$stamp.txt")
     }
 
     private fun exportLogToUri(uri: Uri) {
-        val text = AppLogger.readAll(this)
+        val report = AppLogger.buildFullDiagnosticReport(this)
         val ok = runCatching {
             contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(text.toByteArray(Charsets.UTF_8))
+                out.write(report.toByteArray(Charsets.UTF_8))
             } ?: error("Không mở được luồng ghi tệp")
             true
         }.getOrDefault(false)
