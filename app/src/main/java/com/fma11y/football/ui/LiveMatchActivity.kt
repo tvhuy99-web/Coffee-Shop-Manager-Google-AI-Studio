@@ -27,6 +27,8 @@ import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.MatchCommentaryRepository
 import com.fma11y.football.data.MatchHistoryStore
+import com.fma11y.football.data.MedicalEngine
+import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.engine.MatchInputBuilder
 import com.fma11y.football.engine.NativeMatchBridge
@@ -1531,6 +1533,47 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             playedAtMillis = System.currentTimeMillis()
         )
         MatchHistoryStore(this, careerId).saveReport(report)
+        if (careerId.isNotBlank()) {
+            val medEngine = MedicalEngine(this, careerId)
+            val nStore = NewsStore(this, careerId)
+            val inbox = nStore.load()
+            val epoch = NewsStore.toEpochDay(inbox.currentYear, inbox.currentMonth, inbox.currentDay)
+            val highIntensity = currentInstructions.pressing || currentInstructions.mentality == CmMentality.ATTACKING
+            val prevCount = inbox.items.size
+            for (lp in bundle.homePlayers) {
+                if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
+                    val mins = if (lp.onPitch && lp.slotIndex >= 0) 90 else 45
+                    medEngine.applyPostMatchLoad(
+                        personId = lp.playerId,
+                        minutesPlayed = mins,
+                        highIntensity = highIntensity,
+                        currentEpochDay = epoch,
+                        clubId = bundle.homeClubId,
+                        isUserClub = true,
+                        inboxState = inbox,
+                        currentYear = inbox.currentYear,
+                        currentMonth = inbox.currentMonth,
+                        currentDay = inbox.currentDay
+                    )
+                }
+            }
+            for (lp in bundle.awayPlayers) {
+                if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
+                    val mins = if (lp.onPitch && lp.slotIndex >= 0) 90 else 45
+                    medEngine.applyPostMatchLoad(
+                        personId = lp.playerId,
+                        minutesPlayed = mins,
+                        highIntensity = false,
+                        currentEpochDay = epoch,
+                        clubId = bundle.awayClubId,
+                        isUserClub = false
+                    )
+                }
+            }
+            if (inbox.items.size != prevCount) {
+                nStore.save(inbox)
+            }
+        }
     }
 
     private fun confirmLeaveMatch() {

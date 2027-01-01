@@ -7,9 +7,10 @@ import com.fma11y.football.model.ClubInfo
 import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerSummary
 import com.fma11y.football.model.PositionFormatter
+import com.fma11y.football.model.PlayerMedicalState
 import com.fma11y.football.model.StaffSummary
 
-class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 2) {
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -94,6 +95,28 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS player_medical_state (
+                person_id INTEGER PRIMARY KEY,
+                condition INTEGER NOT NULL DEFAULT 96,
+                sharpness INTEGER NOT NULL DEFAULT 85,
+                fatigue INTEGER NOT NULL DEFAULT 12,
+                injury_id TEXT NOT NULL DEFAULT '',
+                injury_name_vi TEXT NOT NULL DEFAULT '',
+                body_part_vi TEXT NOT NULL DEFAULT '',
+                severity TEXT NOT NULL DEFAULT '',
+                injury_days_left INTEGER NOT NULL DEFAULT 0,
+                total_injury_days INTEGER NOT NULL DEFAULT 0,
+                can_inject INTEGER NOT NULL DEFAULT 0,
+                injected_next INTEGER NOT NULL DEFAULT 0,
+                rest_days_left INTEGER NOT NULL DEFAULT 0,
+                recurrence_count INTEGER NOT NULL DEFAULT 0,
+                last_updated_epoch INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -108,6 +131,29 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
                     person_id INTEGER PRIMARY KEY,
                     squad_tier TEXT NOT NULL DEFAULT 'FIRST',
                     u21_match_fit INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent()
+            )
+        }
+        if (oldVersion < 3) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS player_medical_state (
+                    person_id INTEGER PRIMARY KEY,
+                    condition INTEGER NOT NULL DEFAULT 96,
+                    sharpness INTEGER NOT NULL DEFAULT 85,
+                    fatigue INTEGER NOT NULL DEFAULT 12,
+                    injury_id TEXT NOT NULL DEFAULT '',
+                    injury_name_vi TEXT NOT NULL DEFAULT '',
+                    body_part_vi TEXT NOT NULL DEFAULT '',
+                    severity TEXT NOT NULL DEFAULT '',
+                    injury_days_left INTEGER NOT NULL DEFAULT 0,
+                    total_injury_days INTEGER NOT NULL DEFAULT 0,
+                    can_inject INTEGER NOT NULL DEFAULT 0,
+                    injected_next INTEGER NOT NULL DEFAULT 0,
+                    rest_days_left INTEGER NOT NULL DEFAULT 0,
+                    recurrence_count INTEGER NOT NULL DEFAULT 0,
+                    last_updated_epoch INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent()
             )
@@ -474,6 +520,144 @@ object CareerWorldDb {
         val db = getReadableDbIfActive() ?: return ""
         db.rawQuery("SELECT contract_end FROM gen_people WHERE id = ? LIMIT 1", arrayOf(personId.toString())).use { c ->
             return if (c.moveToFirst()) (c.getString(0) ?: "") else ""
+        }
+    }
+
+    fun getMedicalState(personId: Int): PlayerMedicalState? {
+        val db = getReadableDbIfActive() ?: return null
+        db.rawQuery(
+            """
+            SELECT person_id, condition, sharpness, fatigue, injury_id, injury_name_vi,
+                   body_part_vi, severity, injury_days_left, total_injury_days,
+                   can_inject, injected_next, rest_days_left, recurrence_count, last_updated_epoch
+            FROM player_medical_state WHERE person_id = ? LIMIT 1
+            """.trimIndent(),
+            arrayOf(personId.toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return PlayerMedicalState(
+                personId = c.getInt(0),
+                condition = c.getInt(1),
+                sharpness = c.getInt(2),
+                fatigue = c.getInt(3),
+                injuryId = c.getString(4) ?: "",
+                injuryNameVi = c.getString(5) ?: "",
+                bodyPartVi = c.getString(6) ?: "",
+                severity = c.getString(7) ?: "",
+                injuryDaysLeft = c.getInt(8),
+                totalInjuryDays = c.getInt(9),
+                canInject = c.getInt(10) == 1,
+                injectedForNextMatch = c.getInt(11) == 1,
+                restDaysLeft = c.getInt(12),
+                recurrenceCount = c.getInt(13),
+                lastUpdatedEpochDay = c.getInt(14)
+            )
+        }
+    }
+
+    fun getMedicalStatesMap(): Map<Int, PlayerMedicalState> {
+        val db = getReadableDbIfActive() ?: return emptyMap()
+        val out = HashMap<Int, PlayerMedicalState>()
+        db.rawQuery(
+            """
+            SELECT person_id, condition, sharpness, fatigue, injury_id, injury_name_vi,
+                   body_part_vi, severity, injury_days_left, total_injury_days,
+                   can_inject, injected_next, rest_days_left, recurrence_count, last_updated_epoch
+            FROM player_medical_state
+            """.trimIndent(),
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getInt(0)
+                out[id] = PlayerMedicalState(
+                    personId = id,
+                    condition = c.getInt(1),
+                    sharpness = c.getInt(2),
+                    fatigue = c.getInt(3),
+                    injuryId = c.getString(4) ?: "",
+                    injuryNameVi = c.getString(5) ?: "",
+                    bodyPartVi = c.getString(6) ?: "",
+                    severity = c.getString(7) ?: "",
+                    injuryDaysLeft = c.getInt(8),
+                    totalInjuryDays = c.getInt(9),
+                    canInject = c.getInt(10) == 1,
+                    injectedForNextMatch = c.getInt(11) == 1,
+                    restDaysLeft = c.getInt(12),
+                    recurrenceCount = c.getInt(13),
+                    lastUpdatedEpochDay = c.getInt(14)
+                )
+            }
+        }
+        return out
+    }
+
+    fun upsertMedicalState(context: Context, careerId: String, state: PlayerMedicalState) {
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO player_medical_state (
+                person_id, condition, sharpness, fatigue, injury_id, injury_name_vi,
+                body_part_vi, severity, injury_days_left, total_injury_days,
+                can_inject, injected_next, rest_days_left, recurrence_count, last_updated_epoch
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                state.personId,
+                state.condition.coerceIn(0, 100),
+                state.sharpness.coerceIn(0, 100),
+                state.fatigue.coerceIn(0, 100),
+                state.injuryId,
+                state.injuryNameVi,
+                state.bodyPartVi,
+                state.severity,
+                state.injuryDaysLeft.coerceAtLeast(0),
+                state.totalInjuryDays.coerceAtLeast(0),
+                if (state.canInject) 1 else 0,
+                if (state.injectedForNextMatch) 1 else 0,
+                state.restDaysLeft.coerceAtLeast(0),
+                state.recurrenceCount.coerceAtLeast(0),
+                state.lastUpdatedEpochDay
+            )
+        )
+    }
+
+    fun upsertMedicalStatesBatch(context: Context, careerId: String, states: List<PlayerMedicalState>) {
+        if (states.isEmpty()) return
+        val db = getWritableDb(context, careerId)
+        db.beginTransaction()
+        try {
+            val sql = """
+                INSERT OR REPLACE INTO player_medical_state (
+                    person_id, condition, sharpness, fatigue, injury_id, injury_name_vi,
+                    body_part_vi, severity, injury_days_left, total_injury_days,
+                    can_inject, injected_next, rest_days_left, recurrence_count, last_updated_epoch
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent()
+            for (s in states) {
+                db.execSQL(
+                    sql,
+                    arrayOf(
+                        s.personId,
+                        s.condition.coerceIn(0, 100),
+                        s.sharpness.coerceIn(0, 100),
+                        s.fatigue.coerceIn(0, 100),
+                        s.injuryId,
+                        s.injuryNameVi,
+                        s.bodyPartVi,
+                        s.severity,
+                        s.injuryDaysLeft.coerceAtLeast(0),
+                        s.totalInjuryDays.coerceAtLeast(0),
+                        if (s.canInject) 1 else 0,
+                        if (s.injectedForNextMatch) 1 else 0,
+                        s.restDaysLeft.coerceAtLeast(0),
+                        s.recurrenceCount.coerceAtLeast(0),
+                        s.lastUpdatedEpochDay
+                    )
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 }

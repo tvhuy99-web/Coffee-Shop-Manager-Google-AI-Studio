@@ -19,6 +19,7 @@ import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CalendarDataRepository
 import com.fma11y.football.data.CareerWorldDb
+import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
@@ -45,6 +46,7 @@ class PlayerProfileActivity : AppCompatActivity() {
     private lateinit var settingsStore: SettingsStore
     private lateinit var playerState: PlayerStateStore
     private lateinit var transferEngine: TransferAiEngine
+    private lateinit var medicalEngine: MedicalEngine
     private lateinit var headingView: TextView
     private lateinit var moreOptionsButton: Button
     private lateinit var contentContainer: LinearLayout
@@ -74,6 +76,7 @@ class PlayerProfileActivity : AppCompatActivity() {
         currentEpochDay = intent.getIntExtra(EXTRA_EPOCH_DAY, 0)
         playerState = PlayerStateStore(this, careerId)
         transferEngine = TransferAiEngine(this, careerId)
+        medicalEngine = MedicalEngine(this, careerId)
         detail = PlayerDatabase.getPlayerDetail(this, playerId)
 
         val root = LinearLayout(this).apply {
@@ -231,7 +234,9 @@ class PlayerProfileActivity : AppCompatActivity() {
             append("Vị trí: ${s.positionLabelVi} • Tuổi: $age\n")
             append(squadNum)
             append("Chân thuận: $footStr\n")
-            append("Thể lực: 98% • Tinh thần: Tốt\n")
+            val medSt = medicalEngine.getOrInitState(s.id, currentMonth in 6..7, currentEpochDay)
+            val injTag = if (medSt.isInjured) " • CHẤN THƯƠNG: ${medSt.injuryNameVi} (${medSt.injuryDaysLeft} ngày)" else ""
+            append("Thể lực: ${medSt.condition}% • Cảm giác bóng: ${medSt.sharpness}% • Độ mỏi: ${medSt.fatigue}%$injTag\n")
             append("Giá trị: $valueStr • Lương: $wageStr")
             append(scoutLine)
         }
@@ -316,12 +321,51 @@ class PlayerProfileActivity : AppCompatActivity() {
     }
 
     private fun renderPersonalTab(d: PlayerDetail) {
-        val leaveStatus = if (playerState.isOnLeave(d.summary.id)) {
-            "Đang nghỉ phép 2 tuần theo quyết định của huấn luyện viên."
-        } else {
-            "Không có chấn thương hay án treo giò nào."
+        val medSt = medicalEngine.getOrInitState(d.summary.id, currentMonth in 6..7, currentEpochDay)
+        val medReport = buildString {
+            append(medicalEngine.describeDoctorReport(d, medSt))
+            if (playerState.isOnLeave(d.summary.id)) {
+                append("\n• Trạng thái nghỉ phép: Đang nghỉ phép 2 tuần theo quyết định của HLV.")
+            }
         }
-        contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Chấn thương và treo giò", leaveStatus))
+        contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Thể trạng, chấn thương và y tế", medReport))
+        if (isOwnPlayer()) {
+            if (medSt.isInjured && medSt.canInject) {
+                val injBtnLabel = if (medSt.injectedForNextMatch) {
+                    "Hủy mũi tiêm giảm đau (dưỡng thương an toàn)"
+                } else {
+                    "Duyệt tiêm giảm đau để đá 1 trận (nguy cơ tái phát)"
+                }
+                contentContainer.addView(
+                    TalkBackHelpers.makeActionButton(this, injBtnLabel, R.color.bg_button_danger) {
+                        val nextFlag = !medSt.injectedForNextMatch
+                        medicalEngine.setInjectionForNextMatch(d.summary.id, nextFlag, currentEpochDay)
+                        renderCurrentTab()
+                        announceAction(
+                            if (nextFlag) "Đã duyệt tiêm giảm đau cho ${d.summary.displayName} đá trận kế tiếp."
+                            else "Đã hủy tiêm giảm đau cho ${d.summary.displayName}."
+                        )
+                    }
+                )
+            } else if (!medSt.isInjured) {
+                val restBtnLabel = if (medSt.restDaysLeft > 0) {
+                    "Hủy nghỉ tập (còn ${medSt.restDaysLeft} ngày)"
+                } else {
+                    "Cho nghỉ tập 2 ngày để xả tải thể lực"
+                }
+                contentContainer.addView(
+                    TalkBackHelpers.makeActionButton(this, restBtnLabel, R.color.bg_surface) {
+                        val nextDays = if (medSt.restDaysLeft > 0) 0 else 2
+                        medicalEngine.setRestDays(d.summary.id, nextDays, currentEpochDay)
+                        renderCurrentTab()
+                        announceAction(
+                            if (nextDays > 0) "Đã cho ${d.summary.displayName} nghỉ tập 2 ngày để hồi phục."
+                            else "Đã gọi ${d.summary.displayName} trở lại tập luyện."
+                        )
+                    }
+                )
+            }
+        }
 
         val persSummary = PlayerFormatters.describePersonalitySummary(d.personality)
         val persDetails = PlayerFormatters.personalityIndices.joinToString("\n") { (idx, label) ->
@@ -411,7 +455,14 @@ class PlayerProfileActivity : AppCompatActivity() {
                 }
             )
             actions.add("Yêu cầu báo cáo y tế / Phục hồi" to {
-                announceAction("Bác sĩ báo cáo: ${s.displayName} hiện có thể lực tốt, không có dấu hiệu chấn thương.")
+                val st = medicalEngine.getOrInitState(s.id, currentMonth in 6..7, currentEpochDay)
+                val rep = medicalEngine.describeDoctorReport(d, st)
+                AlertDialog.Builder(this)
+                    .setTitle("Báo cáo Y tế: ${s.displayName}")
+                    .setMessage(rep)
+                    .setPositiveButton(getString(R.string.ng_close), null)
+                    .show()
+                TalkBackHelpers.announce(headingView, rep)
             })
             actions.add("Yêu cầu báo cáo trợ lý HLV" to {
                 announceAction("Trợ lý HLV đánh giá ${s.displayName}: ${PlayerFormatters.formatScoutRating(s.ca, s.pa)}.")

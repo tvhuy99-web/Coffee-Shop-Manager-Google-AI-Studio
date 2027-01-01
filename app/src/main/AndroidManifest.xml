@@ -45,6 +45,7 @@
         <activity android:name=".ui.CupsActivity" android:exported="false" />
         <activity android:name=".ui.TransferCenterActivity" android:exported="false" />
         <activity android:name=".ui.AiAssistantActivity" android:exported="false" />
+        <activity android:name=".ui.MedicalCenterActivity" android:exported="false" />
         <activity android:name=".ui.QuickTestActivity" android:exported="false" />
         <activity android:name=".ui.LogActivity" android:exported="false" />
     </application>

@@ -6,7 +6,9 @@ import com.fma11y.football.ai.AiBrainEngine
 import com.fma11y.football.ai.AiMatchDirectives
 import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.CareerWorldDb
+import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.PlayerDatabase
+import com.fma11y.football.model.PlayerMedicalState
 import com.fma11y.football.data.TacticsRepository
 import com.fma11y.football.data.TacticsStore
 import com.fma11y.football.data.WorldExtraRepository
@@ -271,11 +273,30 @@ object MatchInputBuilder {
         usedEngineIds: MutableSet<String>,
         aiDirectives: AiMatchDirectives? = null
     ): Pair<JSONObject, MutableList<LivePlayerState>> {
+        val activeCareerId = CareerWorldDb.getActiveCareerId()
+        val medicalEngine = if (activeCareerId.isNotBlank()) MedicalEngine(context, activeCareerId) else null
+        val availableSquad = if (medicalEngine != null) {
+            val fit = squad.filterNot { medicalEngine.isUnavailableForMatch(it.id) }
+            if (fit.size >= 11) fit else squad
+        } else {
+            squad
+        }
         val byId = squad.associateBy { it.id }
         val chosenStarters = mutableListOf<PlayerSummary>()
-        starterIds.forEach { id -> byId[id]?.let { chosenStarters.add(it) } }
+        starterIds.forEach { id ->
+            val p = byId[id]
+            if (p != null && (medicalEngine == null || !medicalEngine.isUnavailableForMatch(p.id))) {
+                chosenStarters.add(p)
+            }
+        }
         val starterSet = chosenStarters.map { it.id }.toMutableSet()
 
+        if (chosenStarters.size < 11) {
+            for (p in availableSquad) {
+                if (chosenStarters.size >= 11) break
+                if (starterSet.add(p.id)) chosenStarters.add(p)
+            }
+        }
         if (chosenStarters.size < 11) {
             for (p in squad) {
                 if (chosenStarters.size >= 11) break
@@ -335,7 +356,8 @@ object MatchInputBuilder {
             slotIdByPlayerId[player.id] = slotId
 
             val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
-            lineupJson.put(buildPlayerSnapshotJson(engId, player, detail, slotSpec))
+            val medState = if (player.id > 0 && medicalEngine != null) medicalEngine.getOrInitState(player.id) else null
+            lineupJson.put(buildPlayerSnapshotJson(engId, player, detail, slotSpec, medState))
             assignmentsJson.put(JSONObject().apply {
                 put("playerId", engId)
                 put("slotId", slotId)
@@ -351,7 +373,7 @@ object MatchInputBuilder {
                     positionVi = slotSpec.roleLabelVi(),
                     slotIndex = idx,
                     ca = player.ca,
-                    fitnessPct = 96 + (player.id.and(3)),
+                    fitnessPct = medState?.condition ?: (96 + (player.id.and(3))),
                     rating = 6.5,
                     onPitch = true
                 )
@@ -361,7 +383,8 @@ object MatchInputBuilder {
         chosenSubs.forEach { player ->
             val engId = uniqueEngineId(sidePrefix, player.id, usedEngineIds)
             val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
-            benchJson.put(buildPlayerSnapshotJson(engId, player, detail, null))
+            val medState = if (player.id > 0 && medicalEngine != null) medicalEngine.getOrInitState(player.id) else null
+            benchJson.put(buildPlayerSnapshotJson(engId, player, detail, null, medState))
             livePlayers.add(
                 LivePlayerState(
                     playerId = player.id,
@@ -370,7 +393,7 @@ object MatchInputBuilder {
                     positionVi = player.positionLabelVi,
                     slotIndex = -1,
                     ca = player.ca,
-                    fitnessPct = 100,
+                    fitnessPct = medState?.condition ?: 98,
                     rating = 6.5,
                     onPitch = false
                 )
@@ -438,7 +461,8 @@ object MatchInputBuilder {
         enginePlayerId: String,
         summary: PlayerSummary,
         detail: PlayerDetail?,
-        slotSpec: CmSlotSpec?
+        slotSpec: CmSlotSpec?,
+        medicalState: PlayerMedicalState? = null
     ): JSONObject {
         val attrBlob = detail?.attributes ?: ByteArray(0)
         val persBlob = detail?.personality ?: ByteArray(0)
@@ -455,12 +479,12 @@ object MatchInputBuilder {
             put("playerId", enginePlayerId)
             put("displayName", summary.displayName)
             put("attributes", attrsJson)
-            put("condition", 96)
+            put("condition", (medicalState?.condition ?: 96).coerceIn(20, 100))
             put("morale", 70)
-            put("form", 65)
+            put("form", (medicalState?.sharpness ?: 75).coerceIn(20, 100))
             put("age", age)
-            put("injured", false)
-            put("eligible", true)
+            put("injured", medicalState?.isInjured ?: false)
+            put("eligible", !(medicalState?.isUnavailableForMatch ?: false))
             put("primaryPosition", primaryPos)
             put("secondaryPosition", "")
             put("preferredFoot", prefFoot)

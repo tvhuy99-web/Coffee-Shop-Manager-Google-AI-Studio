@@ -3,6 +3,7 @@ package com.fma11y.football.ai
 import android.content.Context
 import com.fma11y.football.data.CalendarDataRepository
 import com.fma11y.football.data.CareerWorldDb
+import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.TacticsRepository
@@ -23,6 +24,7 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
     private val safeId = careerId.ifBlank { "default" }
     private val prefs = context.getSharedPreferences("fm_a11y_ai_core_$safeId", Context.MODE_PRIVATE)
     private val playerState = PlayerStateStore(context, careerId)
+    private val medicalEngine = MedicalEngine(context, careerId)
 
     companion object {
         @Volatile
@@ -308,15 +310,14 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
     }
 
     fun estimatePlayerFitness(playerId: Int, currentEpochDay: Int, matchesIn14Days: Int): Int {
-        val h = abs((playerId * 37 + currentEpochDay * 11) % 21)
-        val congestionDrop = (matchesIn14Days * 4).coerceAtMost(20)
-        return (98 - h - congestionDrop).coerceIn(58, 100)
+        val st = medicalEngine.getOrInitState(playerId, false, currentEpochDay)
+        if (st.isUnavailableForMatch) return 0
+        val congestionPenalty = if (st.lastUpdatedEpochDay == 0) (matchesIn14Days * 2).coerceAtMost(10) else 0
+        return (st.condition - congestionPenalty).coerceIn(20, 100)
     }
 
     fun estimatePlayerSharpness(playerId: Int, isPreSeason: Boolean, currentEpochDay: Int): Int {
-        val base = if (isPreSeason) 68 else 86
-        val h = abs((playerId * 29 + currentEpochDay * 7) % 18)
-        return (base + h - 8).coerceIn(52, 100)
+        return medicalEngine.getOrInitState(playerId, isPreSeason, currentEpochDay).sharpness.coerceIn(20, 100)
     }
 
     fun buildClubBlackboard(
@@ -402,9 +403,9 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         val rotationBoost = (blackboard.managerDna.rotationDiscipline - 50) * 0.15
 
         val firstPool = PlayerDatabase.getSquadForClubByTier(context, blackboard.clubId, CareerWorldDb.TIER_FIRST)
-            .filterNot { playerState.isReleased(it.id) || playerState.isOnLeave(it.id) }
+            .filterNot { playerState.isReleased(it.id) || playerState.isOnLeave(it.id) || medicalEngine.isUnavailableForMatch(it.id) }
         val u21Pool = PlayerDatabase.getSquadForClubByTier(context, blackboard.clubId, CareerWorldDb.TIER_U21)
-            .filterNot { playerState.isReleased(it.id) }
+            .filterNot { playerState.isReleased(it.id) || medicalEngine.isUnavailableForMatch(it.id) }
             .sortedByDescending { it.pa }
             .take(if (importance == MatchImportance.LIGHT || importance == MatchImportance.FRIENDLY) 8 else 4)
 
@@ -534,6 +535,10 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
 
     fun getAppliedTrainingTitle(): String {
         return prefs.getString("applied_training_title", "") ?: ""
+    }
+
+    fun getAppliedTrainingCode(): String {
+        return prefs.getString("applied_training_code", "BALANCED_DEVELOPMENT") ?: "BALANCED_DEVELOPMENT"
     }
 
     fun proposePreSeasonFriendlies(

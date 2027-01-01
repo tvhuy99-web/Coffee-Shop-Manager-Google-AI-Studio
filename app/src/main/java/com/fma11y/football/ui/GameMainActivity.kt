@@ -21,6 +21,7 @@ import com.fma11y.football.data.CareerStore
 import com.fma11y.football.data.CupEngine
 import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
+import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.NewsGenerator
 import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.PlayerDatabase
@@ -368,6 +369,11 @@ class GameMainActivity : AppCompatActivity() {
                 openAiAssistant(2)
             }
         )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Trung tâm Y tế & Thể lực", R.color.bg_surface) {
+                openMedicalCenter()
+            }
+        )
         return layout
     }
 
@@ -560,6 +566,19 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         return layout
+    }
+
+    private fun openMedicalCenter(initialTab: Int = 0) {
+        val intent = Intent(this, MedicalCenterActivity::class.java).apply {
+            putExtra(MedicalCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(MedicalCenterActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(MedicalCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(MedicalCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(MedicalCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(MedicalCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+            putExtra(MedicalCenterActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
     }
 
     private fun openAiAssistant(initialTab: Int) {
@@ -911,13 +930,23 @@ class GameMainActivity : AppCompatActivity() {
             currentEpochDay = epoch,
             inboxState = inboxState
         )
-        AiBrainEngine(this, career?.id ?: "").runDailyAiClubGovernanceTick(
+        val aiBrain = AiBrainEngine(this, career?.id ?: "")
+        aiBrain.runDailyAiClubGovernanceTick(
             userClubId = clubId,
             userDivisionId = userDivId,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,
             currentEpochDay = epoch
+        )
+        MedicalEngine(this, career?.id ?: "").runDailyMedicalTick(
+            userClubId = clubId,
+            trainingTemplateCode = aiBrain.getAppliedTrainingCode(),
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
         )
 
         val added = career?.let {
