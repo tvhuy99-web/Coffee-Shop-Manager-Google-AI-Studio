@@ -369,7 +369,7 @@ object NewsGenerator {
         WorldCatalog.ensureLoaded(context)
         val userClub = WorldCatalog.clubById("c_$clubId")
         val clubName = userClub?.name ?: WorldCatalog.clubNameByIntId(clubId)
-        val leagueName = userClub?.let { WorldCatalog.divisionById(it.divisionId)?.name } ?: "Giải Vô địch Quốc gia"
+        val leagueName = userClub?.let { WorldCatalog.divisionById(it.divisionId)?.nameVi } ?: "Giải Vô địch Quốc gia"
         val stadiumName = resolveStadiumName(context, clubId)
 
         val sameDivClubs = if (userClub != null) {

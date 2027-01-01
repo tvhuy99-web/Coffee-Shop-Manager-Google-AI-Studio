@@ -85,7 +85,7 @@ object WorldExtraRepository {
         for (attempt in 0 until 25) {
             val (winnerClubId, compId, year) = list[rng.nextInt(list.size)]
             val club = WorldCatalog.clubById("c_$winnerClubId") ?: continue
-            val leagueName = WorldCatalog.divisionById(club.divisionId)?.name ?: "Giải đấu #$compId"
+            val leagueName = WorldCatalog.divisionById(club.divisionId)?.nameVi ?: "Giải đấu #$compId"
             return Triple(club.name, leagueName, year)
         }
         return null
