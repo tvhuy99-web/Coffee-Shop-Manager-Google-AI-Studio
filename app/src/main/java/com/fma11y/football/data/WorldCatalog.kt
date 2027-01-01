@@ -117,10 +117,17 @@ object WorldCatalog {
         ensureLoaded(context)
         if (careerId.isBlank()) return
         val extra = CareerWorldDb.loadGeneratedClubs(context, careerId)
+        val divOverrides = CareerWorldDb.loadClubDivisionOverrides()
         synchronized(this) {
             val merged = LinkedHashMap<String, ClubInfo>(baseClubs.size + extra.size)
             baseClubs.forEach { merged[it.id] = it }
             extra.forEach { merged[it.id] = it }
+            divOverrides.forEach { (clubIntId, newDivId) ->
+                val key = "c_$clubIntId"
+                merged[key]?.let { c ->
+                    merged[key] = c.copy(divisionId = newDivId)
+                }
+            }
             val list = merged.values.toList()
             _clubs = list
             clubMap = merged

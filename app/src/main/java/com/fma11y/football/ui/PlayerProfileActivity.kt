@@ -326,10 +326,22 @@ class PlayerProfileActivity : AppCompatActivity() {
 
     private fun renderFormAndPositionsTab(d: PlayerDetail) {
         val gp = settingsStore.loadGameplay()
-        val ratingStr = if (gp.ratingDecimals) "0.0" else "0"
-        val gkExtra = if (d.summary.positionLabelVi == "TM" && gp.showCleanSheets) "\nSố trận giữ sạch lưới: 0" else ""
-        val statsBody = "Số trận đã đấu: 0\nBàn thắng: 0 • Kiến tạo: 0\nĐiểm trung bình mùa này: $ratingStr\nThẻ vàng: 0 • Thẻ đỏ: 0 • Cầu thủ xuất sắc nhất trận: 0$gkExtra"
-        contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Thống kê mùa giải 2026/27", statsBody))
+        if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
+        val seasonYear = if (currentMonth >= 7) currentYear else (currentYear - 1).coerceAtLeast(2026)
+        val seasonLabel = "$seasonYear/${(seasonYear + 1) % 100}"
+        val st = CareerWorldDb.getPlayerSeasonStat(d.summary.id, seasonYear)
+        val apps = st?.apps ?: 0
+        val goals = st?.goals ?: 0
+        val assists = st?.assists ?: 0
+        val yc = st?.yellowCards ?: 0
+        val rc = st?.redCards ?: 0
+        val motm = st?.motm ?: 0
+        val cs = st?.cleanSheets ?: 0
+        val avgR = st?.avgRating ?: 0.0
+        val ratingStr = if (gp.ratingDecimals) String.format(java.util.Locale.US, "%.2f", avgR) else String.format(java.util.Locale.US, "%.0f", avgR)
+        val gkExtra = if (d.summary.positionLabelVi == "TM" && gp.showCleanSheets) "\nSố trận giữ sạch lưới: $cs" else ""
+        val statsBody = "Số trận đã đấu: $apps\nBàn thắng: $goals • Kiến tạo: $assists\nĐiểm trung bình mùa này: $ratingStr\nThẻ vàng: $yc • Thẻ đỏ: $rc • Cầu thủ xuất sắc nhất trận: $motm$gkExtra"
+        contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Thống kê mùa giải $seasonLabel", statsBody))
         contentContainer.addView(
             TalkBackHelpers.makeInfoCard(
                 this,
@@ -448,9 +460,42 @@ class PlayerProfileActivity : AppCompatActivity() {
 
     private fun renderHistoryTab(d: PlayerDetail) {
         val s = d.summary
-        val clubName = if (playerState.isReleased(s.id) || s.clubId <= 0) "Tự do" else WorldCatalog.clubNameByIntId(s.clubId)
-        val body = "Mùa 2026/27 • $clubName • 0 trận • 0 bàn • Điểm TB: 0.0\n\nLịch sử thi đấu các mùa tiếp theo và danh hiệu sẽ tự động ghi nhận khi bạn tiến hành sự nghiệp."
-        contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Lịch sử sự nghiệp", body))
+        if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
+        val rows = CareerWorldDb.getPlayerCareerHistory(s.id)
+        if (rows.isEmpty()) {
+            val clubName = if (playerState.isReleased(s.id) || s.clubId <= 0) "Tự do" else WorldCatalog.clubNameByIntId(s.clubId)
+            val seasonYear = if (currentMonth >= 7) currentYear else (currentYear - 1).coerceAtLeast(2026)
+            val body = "Mùa $seasonYear/${(seasonYear + 1) % 100} • $clubName • 0 trận • 0 bàn • Điểm TB: 0.00\n\nThống kê từng mùa giải sẽ tự động lưu lại sau mỗi trận đấu."
+            contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Lịch sử sự nghiệp", body))
+            return
+        }
+        val totalApps = rows.sumOf { it.apps }
+        val totalGoals = rows.sumOf { it.goals }
+        val totalAssists = rows.sumOf { it.assists }
+        val totalRating = rows.sumOf { it.ratingSum }
+        val careerAvg = if (totalApps > 0) totalRating / totalApps else 0.0
+        val lines = rows.joinToString("\n") { r ->
+            String.format(
+                java.util.Locale.US,
+                "Mùa %s • %s • %d trận • %d bàn • %d kiến tạo • Điểm TB: %.2f",
+                r.seasonLabel(),
+                r.clubName.ifBlank { "CLB" },
+                r.apps,
+                r.goals,
+                r.assists,
+                r.avgRating
+            )
+        }
+        val summary = String.format(
+            java.util.Locale.US,
+            "Tổng sự nghiệp: %d trận • %d bàn • %d kiến tạo • Điểm TB: %.2f\n\n%s",
+            totalApps,
+            totalGoals,
+            totalAssists,
+            careerAvg,
+            lines
+        )
+        contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Lịch sử sự nghiệp", summary))
     }
 
     private fun showMoreOptionsMenu() {

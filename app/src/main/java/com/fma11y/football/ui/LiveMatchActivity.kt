@@ -47,6 +47,7 @@ import com.fma11y.football.model.LiveTimelineEvent
 import com.fma11y.football.model.MatchContext
 import com.fma11y.football.model.MatchEventPayload
 import com.fma11y.football.model.RenderedCommentary
+import com.fma11y.football.model.PlayerSeasonStatRow
 import com.fma11y.football.model.SavedMatchReport
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1574,6 +1575,55 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                         isUserClub = false
                     )
                 }
+            }
+            val seasonYr = if (inbox.currentMonth >= 7) inbox.currentYear else (inbox.currentYear - 1).coerceAtLeast(2026)
+            val playedAll = (bundle.homePlayers + bundle.awayPlayers).filter { it.playerId > 0 && (it.onPitch || it.slotIndex >= 0) }
+            val motmPid = playedAll.maxByOrNull { it.rating }?.playerId ?: -1
+            val statRows = ArrayList<PlayerSeasonStatRow>(playedAll.size)
+            for (lp in bundle.homePlayers) {
+                if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
+                    val isGk = lp.positionVi.contains("TM", ignoreCase = true) || lp.positionVi.contains("Thủ môn", ignoreCase = true)
+                    statRows.add(
+                        PlayerSeasonStatRow(
+                            personId = lp.playerId,
+                            seasonYear = seasonYr,
+                            clubId = bundle.homeClubId,
+                            clubName = bundle.homeClubName,
+                            apps = 1,
+                            goals = lp.goals,
+                            assists = lp.assists,
+                            yellowCards = lp.yellowCards,
+                            redCards = if (lp.sentOff) 1 else 0,
+                            cleanSheets = if (isGk && awayGoals == 0) 1 else 0,
+                            motm = if (lp.playerId == motmPid) 1 else 0,
+                            ratingSum = lp.rating
+                        )
+                    )
+                }
+            }
+            for (lp in bundle.awayPlayers) {
+                if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
+                    val isGk = lp.positionVi.contains("TM", ignoreCase = true) || lp.positionVi.contains("Thủ môn", ignoreCase = true)
+                    statRows.add(
+                        PlayerSeasonStatRow(
+                            personId = lp.playerId,
+                            seasonYear = seasonYr,
+                            clubId = bundle.awayClubId,
+                            clubName = bundle.awayClubName,
+                            apps = 1,
+                            goals = lp.goals,
+                            assists = lp.assists,
+                            yellowCards = lp.yellowCards,
+                            redCards = if (lp.sentOff) 1 else 0,
+                            cleanSheets = if (isGk && homeGoals == 0) 1 else 0,
+                            motm = if (lp.playerId == motmPid) 1 else 0,
+                            ratingSum = lp.rating
+                        )
+                    )
+                }
+            }
+            if (statRows.isNotEmpty()) {
+                CareerWorldDb.recordPlayerMatchStatsBatch(this, careerId, statRows)
             }
             if (inbox.items.size != prevCount) {
                 nStore.save(inbox)

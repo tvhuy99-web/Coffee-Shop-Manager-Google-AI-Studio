@@ -10,6 +10,7 @@ import com.fma11y.football.model.LeagueRulesSummary
 import com.fma11y.football.model.LeagueSeasonState
 import com.fma11y.football.model.LeagueStandingRow
 import com.fma11y.football.model.LeagueTableMode
+import com.fma11y.football.model.PlayerSeasonStatRow
 import com.fma11y.football.model.SavedMatchReport
 import org.json.JSONObject
 import java.util.Locale
@@ -17,7 +18,7 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.random.Random
 
-class LeagueEngine(private val context: Context, careerId: String) {
+class LeagueEngine(private val context: Context, private val careerId: String) {
     private val safeId = careerId.ifBlank { "default" }
     private val prefs = context.getSharedPreferences("fm_a11y_league_$safeId", Context.MODE_PRIVATE)
     private val strengthCache = HashMap<String, Double>()
@@ -207,6 +208,14 @@ class LeagueEngine(private val context: Context, careerId: String) {
         return pending.size
     }
 
+    fun finishRemainingFixtures(state: LeagueSeasonState): Int {
+        val pending = state.fixtures.filter { !it.played }
+        if (pending.isEmpty()) return 0
+        simulateFixturesBatch(state, pending)
+        saveDivision(state)
+        return pending.size
+    }
+
     private fun simulateFixturesBatch(state: LeagueSeasonState, pending: List<LeagueFixture>) {
         if (pending.isEmpty()) return
         val reqs = pending.map { fx ->
@@ -250,6 +259,8 @@ class LeagueEngine(private val context: Context, careerId: String) {
             creditMatchStats(state, fx, Random(fx.matchSeed))
             return
         }
+        val motmId = out.players.maxByOrNull { it.rating }?.dbPlayerId ?: -1
+        val dbRows = ArrayList<PlayerSeasonStatRow>(out.players.size)
         for (po in out.players) {
             val cId = if (po.isHome) fx.homeClubId else fx.awayClubId
             val cName = if (po.isHome) fx.homeName else fx.awayName
@@ -263,9 +274,31 @@ class LeagueEngine(private val context: Context, careerId: String) {
             st.redCards += po.redCards
             st.ratingSum += po.rating
             val keptCleanSheet = if (po.isHome) out.awayGoals == 0 else out.homeGoals == 0
-            if (po.isGk && keptCleanSheet) {
+            val cs = if (po.isGk && keptCleanSheet) 1 else 0
+            if (cs > 0) {
                 st.cleanSheets++
             }
+            if (state.squadTier == CareerWorldDb.TIER_FIRST && careerId.isNotBlank() && po.dbPlayerId > 0) {
+                dbRows.add(
+                    PlayerSeasonStatRow(
+                        personId = po.dbPlayerId,
+                        seasonYear = state.seasonYear,
+                        clubId = cId,
+                        clubName = cName,
+                        apps = 1,
+                        goals = po.goals,
+                        assists = po.assists,
+                        yellowCards = po.yellowCards,
+                        redCards = po.redCards,
+                        cleanSheets = cs,
+                        motm = if (po.dbPlayerId == motmId) 1 else 0,
+                        ratingSum = po.rating
+                    )
+                )
+            }
+        }
+        if (dbRows.isNotEmpty() && careerId.isNotBlank()) {
+            CareerWorldDb.recordPlayerMatchStatsBatch(context, careerId, dbRows)
         }
     }
 
@@ -367,15 +400,16 @@ class LeagueEngine(private val context: Context, careerId: String) {
         return pool.first()
     }
 
-    private fun clubStrength(clubId: Int): Double {
-        strengthCache[clubId]?.let { return it }
-        val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, state.squadTier)
+    private fun clubStrength(clubId: Int, squadTier: String): Double {
+        val key = "${clubId}_$squadTier"
+        strengthCache[key]?.let { return it }
+        val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, squadTier)
         val avg = if (squad.isNotEmpty()) {
             squad.take(14).map { it.ca }.average()
         } else {
             105.0
         }
-        strengthCache[clubId] = avg
+        strengthCache[key] = avg
         return avg
     }
 

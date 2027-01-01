@@ -23,6 +23,7 @@ import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.FinanceEngine
+import com.fma11y.football.data.SeasonRolloverEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
 import com.fma11y.football.data.NewsGenerator
 import com.fma11y.football.data.NewsStore
@@ -583,6 +584,14 @@ class GameMainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
+    private fun openSeasonSummary() {
+        val intent = Intent(this, SeasonSummaryActivity::class.java).apply {
+            putExtra(SeasonSummaryActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(SeasonSummaryActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+        }
+        startActivity(intent)
+    }
+
     private fun openTrainingCenter(initialTab: Int = 0) {
         val intent = Intent(this, TrainingCenterActivity::class.java).apply {
             putExtra(TrainingCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
@@ -678,6 +687,11 @@ class GameMainActivity : AppCompatActivity() {
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_club_finance), R.color.bg_surface) {
                 openFinanceCenter()
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Lịch sử & Giải thưởng các mùa", R.color.bg_surface) {
+                openSeasonSummary()
             }
         )
         layout.addView(
@@ -987,7 +1001,8 @@ class GameMainActivity : AppCompatActivity() {
             currentEpochDay = epoch,
             inboxState = inboxState
         )
-        FinanceEngine(this, career?.id ?: "").runDailyFinanceTick(
+        val finEngine = FinanceEngine(this, career?.id ?: "")
+        finEngine.runDailyFinanceTick(
             userClubId = clubId,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,
@@ -995,6 +1010,20 @@ class GameMainActivity : AppCompatActivity() {
             currentEpochDay = epoch,
             inboxState = inboxState
         )
+        val rolloverOutcome = SeasonRolloverEngine(this, career?.id ?: "").runDailyRolloverCheck(
+            userClubId = clubId,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState,
+            leagueEngine = leagueEngine,
+            financeEngine = finEngine
+        )
+        if (rolloverOutcome.ranRollover) {
+            career?.id?.let { WorldCatalog.applyCareerOverlay(this, it) }
+            ensureUserLeagueSeason()
+        }
 
         val added = career?.let {
             NewsGenerator.generateDailyNews(this, it, clubId, inboxState)
