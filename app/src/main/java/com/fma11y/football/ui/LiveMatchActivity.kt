@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.audio.MatchCommentaryDirector
+import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.MatchCommentaryRepository
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.SettingsStore
@@ -147,26 +148,48 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         val awayFlagsExtra = intent.getLongExtra(EXTRA_AWAY_FLAGS, -1L)
         val knockoutExtra = intent.getBooleanExtra(EXTRA_KNOCKOUT, false)
         val fixedSeedExtra = intent.getLongExtra(EXTRA_FIXED_SEED, -1L).let { if (it > 0L) it else null }
-        bundle = MatchInputBuilder.prepareMatch(
-            context = this,
-            careerId = careerId,
-            homeClubId = homeId,
-            homeClubName = homeName,
-            awayClubId = awayId,
-            awayClubName = awayName,
-            homePresetOverride = homePresetExtra,
-            awayPresetOverride = awayPresetExtra,
-            homeInstructionsOverride = if (homeFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(homeFlagsExtra) else null,
-            awayInstructionsOverride = if (awayFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(awayFlagsExtra) else null,
-            knockoutRules = knockoutExtra,
-            fixedSeed = fixedSeedExtra
-        )
+        val prepStartMs = android.os.SystemClock.elapsedRealtime()
+        try {
+            bundle = MatchInputBuilder.prepareMatch(
+                context = this,
+                careerId = careerId,
+                homeClubId = homeId,
+                homeClubName = homeName,
+                awayClubId = awayId,
+                awayClubName = awayName,
+                homePresetOverride = homePresetExtra,
+                awayPresetOverride = awayPresetExtra,
+                homeInstructionsOverride = if (homeFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(homeFlagsExtra) else null,
+                awayInstructionsOverride = if (awayFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(awayFlagsExtra) else null,
+                knockoutRules = knockoutExtra,
+                fixedSeed = fixedSeedExtra
+            )
+        } catch (t: Throwable) {
+            AppLogger.e("LIVE_MATCH", "prepareMatch failed for $homeName($homeId) vs $awayName($awayId)", t)
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.live_match_title))
+                .setMessage("Không thể khởi tạo trận đấu: ${t.javaClass.simpleName}: ${t.message ?: "Lỗi không xác định"}")
+                .setPositiveButton(getString(R.string.ng_close)) { _, _ -> finish() }
+                .setCancelable(false)
+                .show()
+            return
+        }
+        val prepMs = android.os.SystemClock.elapsedRealtime() - prepStartMs
+        AppLogger.metric("LIVE_MATCH", "prepare_match", "${prepMs}ms matchId=${bundle.matchId} seed=${bundle.seed} home=${bundle.homeClubName} away=${bundle.awayClubName}")
         currentInstructions = bundle.homeInstructions
         fallbackRng = Random(bundle.seed)
 
         if (NativeMatchBridge.isAvailable()) {
-            nativeHandle = runCatching { NativeMatchBridge.nativeCreateSession(bundle.matchInputJson) }.getOrDefault(0L)
+            val createRes = runCatching { NativeMatchBridge.nativeCreateSession(bundle.matchInputJson) }
+            nativeHandle = createRes.getOrDefault(0L)
             usingNativeEngine = nativeHandle > 0L
+            if (createRes.isFailure) {
+                AppLogger.e("LIVE_MATCH", "nativeCreateSession threw exception", createRes.exceptionOrNull())
+            } else {
+                AppLogger.i("LIVE_MATCH", "nativeCreateSession handle=$nativeHandle usingNative=$usingNativeEngine")
+            }
+        } else {
+            AppLogger.w("LIVE_MATCH", "NativeMatchBridge unavailable; using Kotlin fallback")
         }
 
         buildUi()
@@ -672,6 +695,11 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
     private fun enterFullTime() {
         phase = MatchPhase.FULL_TIME
+        AppLogger.metric(
+            "LIVE_MATCH",
+            "full_time",
+            "${bundle.homeClubName} $homeGoals-$awayGoals ${bundle.awayClubName} | native=$usingNativeEngine | shots=${homeStats.shots}-${awayStats.shots} | onTarget=${homeStats.shotsOnTarget}-${awayStats.shotsOnTarget} | poss=${homeStats.possessionPct}-${awayStats.possessionPct} | events=${timelineEvents.size} | feed=${commentaryFeed.size}"
+        )
         isPaused = true
         cancelSimulationStep()
         if (usingNativeEngine && nativeHandle > 0L) {
@@ -1413,17 +1441,17 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
     override fun onPause() {
         super.onPause()
-        director.onAppBackgrounded()
+        if (::director.isInitialized) director.onAppBackgrounded()
     }
 
     override fun onResume() {
         super.onResume()
-        director.onAppForegrounded()
+        if (::director.isInitialized) director.onAppForegrounded()
     }
 
     override fun onDestroy() {
         cancelSimulationStep()
-        director.release()
+        if (::director.isInitialized) director.release()
         if (usingNativeEngine && nativeHandle > 0L) {
             runCatching { NativeMatchBridge.nativeDestroySession(nativeHandle) }
             nativeHandle = 0L

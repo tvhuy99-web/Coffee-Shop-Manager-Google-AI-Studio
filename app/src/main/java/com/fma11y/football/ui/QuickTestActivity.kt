@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
+import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.TacticsRepository
 import com.fma11y.football.data.WorldCatalog
@@ -377,32 +378,42 @@ class QuickTestActivity : BaseScreenActivity() {
         val homePreset = presets.getOrNull(homePresetIndex) ?: return
         val awayPreset = presets.getOrNull(awayPresetIndex) ?: return
 
-        val homeSquad = PlayerDatabase.getSquadForClub(this, homeId)
-        val awaySquad = PlayerDatabase.getSquadForClub(this, awayId)
-        val homePick = TacticsRepository.autoPickLineup(homePreset, homeSquad, 7)
-        val awayPick = TacticsRepository.autoPickLineup(awayPreset, awaySquad, 7)
-        val homeMap = homeSquad.associateBy { it.id }
-        val awayMap = awaySquad.associateBy { it.id }
+        try {
+            AppLogger.i("QUICK_TEST", "Preview lineup: home=${home.name}($homeId) away=${away.name}($awayId)")
+            val homeSquad = PlayerDatabase.getSquadForClub(this, homeId)
+            val awaySquad = PlayerDatabase.getSquadForClub(this, awayId)
+            val homePick = TacticsRepository.autoPickLineup(homePreset, homeSquad, 7)
+            val awayPick = TacticsRepository.autoPickLineup(awayPreset, awaySquad, 7)
+            val homeMap = homeSquad.associateBy { it.id }
+            val awayMap = awaySquad.associateBy { it.id }
 
-        val text = buildString {
-            append("${home.name} (${homePreset.displayNameVi} — ${quickStyles[homeStyleIndex].labelVi}):\n")
-            homePick.first.forEachIndexed { idx, pid ->
-                val p = homeMap[pid]
-                val role = homePreset.slots.getOrNull(idx)?.roleLabelVi() ?: "Vị trí ${idx + 1}"
-                if (p != null) append("  ${idx + 1}. $role: ${p.displayName} (CA ${p.ca})\n")
+            val text = buildString {
+                append("${home.name} (${homePreset.displayNameVi} — ${quickStyles[homeStyleIndex].labelVi}):\n")
+                homePick.first.forEachIndexed { idx, pid ->
+                    val p = homeMap[pid]
+                    val role = homePreset.slots.getOrNull(idx)?.roleLabelVi() ?: "Vị trí ${idx + 1}"
+                    if (p != null) append("  ${idx + 1}. $role: ${p.displayName} (CA ${p.ca})\n")
+                }
+                append("\n${away.name} (${awayPreset.displayNameVi} — ${quickStyles[awayStyleIndex].labelVi}):\n")
+                awayPick.first.forEachIndexed { idx, pid ->
+                    val p = awayMap[pid]
+                    val role = awayPreset.slots.getOrNull(idx)?.roleLabelVi() ?: "Vị trí ${idx + 1}"
+                    if (p != null) append("  ${idx + 1}. $role: ${p.displayName} (CA ${p.ca})\n")
+                }
             }
-            append("\n${away.name} (${awayPreset.displayNameVi} — ${quickStyles[awayStyleIndex].labelVi}):\n")
-            awayPick.first.forEachIndexed { idx, pid ->
-                val p = awayMap[pid]
-                val role = awayPreset.slots.getOrNull(idx)?.roleLabelVi() ?: "Vị trí ${idx + 1}"
-                if (p != null) append("  ${idx + 1}. $role: ${p.displayName} (CA ${p.ca})\n")
-            }
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.qt_preview_lineup))
+                .setMessage(text)
+                .setPositiveButton(getString(R.string.ng_close), null)
+                .show()
+        } catch (t: Throwable) {
+            AppLogger.e("QUICK_TEST", "Failed to preview optimal lineups", t)
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.qt_preview_lineup))
+                .setMessage("Không thể nạp đội hình: ${t.javaClass.simpleName}: ${t.message ?: "Lỗi không xác định"}")
+                .setPositiveButton(getString(R.string.ng_close), null)
+                .show()
         }
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.qt_preview_lineup))
-            .setMessage(text)
-            .setPositiveButton(getString(R.string.ng_close), null)
-            .show()
     }
 
     private fun launchQuickMatch() {
@@ -430,6 +441,7 @@ class QuickTestActivity : BaseScreenActivity() {
                 putExtra(LiveMatchActivity.EXTRA_FIXED_SEED, 123456789L)
             }
         }
+        AppLogger.i("QUICK_TEST", "Launch match: ${home.name}($homeId) [$homePreset] vs ${away.name}($awayId) [$awayPreset], knockout=$knockoutRules, fixedSeed=$useFixedSeed")
         startActivity(intent)
     }
 
@@ -543,6 +555,7 @@ class QuickTestActivity : BaseScreenActivity() {
             }
 
             val elapsed = SystemClock.elapsedRealtime() - startMs
+            AppLogger.metric("QUICK_TEST", "batch_20", "engine=$engineLabel elapsed=${elapsed}ms W=$homeWins D=$draws L=$awayWins goals=$totalHomeGoals-$totalAwayGoals shots=$totalHomeShots-$totalAwayShots")
             val avgHg = totalHomeGoals.toDouble() / matchCount
             val avgAg = totalAwayGoals.toDouble() / matchCount
             val avgHs = totalHomeShots.toDouble() / matchCount

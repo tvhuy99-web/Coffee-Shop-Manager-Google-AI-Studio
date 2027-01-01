@@ -198,4 +198,20 @@
     <string name="qt_random_pair">Đổi nhanh cặp đấu ngẫu nhiên</string>
     <string name="qt_preview_lineup">Xem đội hình tối ưu</string>
     <string name="qt_batch_20">Chạy nhanh 20 trận (Kiểm chuẩn)</string>
+    <string name="menu_logs">Nhật ký</string>
+    <string name="log_status_title">Trạng thái nhật ký hệ thống</string>
+    <string name="log_toggle_label">Bật ghi nhật ký</string>
+    <string name="log_turned_on">Đã bật ghi nhật ký chi tiết.</string>
+    <string name="log_turned_off">Đã tắt ghi nhật ký. Mọi hoạt động ghi đã dừng hoàn toàn.</string>
+    <string name="log_copy_clipboard">Sao chép vào bộ nhớ tạm</string>
+    <string name="log_export_file">Xuất tệp nhật ký</string>
+    <string name="log_clear">Xóa nhật ký</string>
+    <string name="log_clear_confirm">Xóa toàn bộ nội dung nhật ký đã lưu?</string>
+    <string name="log_cleared_notice">Đã xóa toàn bộ nhật ký.</string>
+    <string name="log_copied_notice">Đã sao chép toàn bộ nhật ký vào bộ nhớ tạm.</string>
+    <string name="log_exported_notice">Đã xuất tệp nhật ký thành công.</string>
+    <string name="log_export_error">Không thể xuất tệp nhật ký.</string>
+    <string name="log_empty">Nhật ký hiện đang trống.</string>
+    <string name="log_preview_heading">Xem nhanh gần nhất</string>
+    <string name="log_preview_title">Nội dung nhật ký gần nhất</string>
 </resources>

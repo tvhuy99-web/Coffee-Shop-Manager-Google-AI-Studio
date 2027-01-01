@@ -2,6 +2,7 @@ package com.fma11y.football.data
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.os.SystemClock
 import com.fma11y.football.model.PlayerDbStats
 import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerSummary
@@ -28,7 +29,8 @@ object PlayerDatabase {
             val prefs = appCtx.getSharedPreferences("fm_a11y_db_meta", Context.MODE_PRIVATE)
             val installedVer = prefs.getInt("fm2026_ver", 0)
 
-            if (!targetFile.exists() || installedVer != DB_SCHEMA_VERSION) {
+            if (!targetFile.exists() || targetFile.length() == 0L || installedVer != DB_SCHEMA_VERSION) {
+                val extractStart = SystemClock.elapsedRealtime()
                 targetFile.parentFile?.mkdirs()
                 val tmpFile = File(targetFile.parentFile, "$DB_FILE_NAME.tmp")
                 appCtx.assets.open(ASSET_GZ_PATH).use { raw ->
@@ -39,15 +41,23 @@ object PlayerDatabase {
                     }
                 }
                 if (targetFile.exists()) targetFile.delete()
-                tmpFile.renameTo(targetFile)
+                if (!tmpFile.renameTo(targetFile)) {
+                    tmpFile.copyTo(targetFile, overwrite = true)
+                    tmpFile.delete()
+                }
                 prefs.edit().putInt("fm2026_ver", DB_SCHEMA_VERSION).apply()
+                val extractMs = SystemClock.elapsedRealtime() - extractStart
+                AppLogger.metric("DB", "extract_fm2026_ms", "${extractMs}ms (${targetFile.length()} bytes)")
             }
 
+            val openStart = SystemClock.elapsedRealtime()
             val opened = SQLiteDatabase.openDatabase(
                 targetFile.absolutePath,
                 null,
-                SQLiteDatabase.OPEN_READONLY
+                SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             )
+            val openMs = SystemClock.elapsedRealtime() - openStart
+            AppLogger.metric("DB", "open_fm2026_ms", "${openMs}ms")
             db = opened
             return opened
         }
@@ -89,6 +99,7 @@ object PlayerDatabase {
                 )
             }
         }
+        AppLogger.metric("DB", "squad_club_$clubId", "${list.size} players")
         return list
     }
 

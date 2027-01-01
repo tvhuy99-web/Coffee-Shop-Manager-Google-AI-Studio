@@ -47,6 +47,12 @@ class MainActivity : BaseScreenActivity() {
                 startActivity(Intent(this, SettingsActivity::class.java))
             }
         )
+
+        container.addView(
+            TalkBackHelpers.makeActionButton(this, getString(R.string.menu_logs)) {
+                startActivity(Intent(this, LogActivity::class.java))
+            }
+        )
     }
 
     override fun onResume() {

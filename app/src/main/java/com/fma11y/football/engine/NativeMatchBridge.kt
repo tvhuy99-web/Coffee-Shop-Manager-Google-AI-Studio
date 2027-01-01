@@ -1,12 +1,19 @@
 package com.fma11y.football.engine
 
 object NativeMatchBridge {
-    private val loaded: Boolean = runCatching {
+    private var loadError: String? = null
+
+    private val loaded: Boolean = try {
         System.loadLibrary("football_match_engine")
         true
-    }.getOrDefault(false)
+    } catch (t: Throwable) {
+        loadError = "${t.javaClass.simpleName}: ${t.message}"
+        false
+    }
 
     fun isAvailable(): Boolean = loaded
+
+    fun lastLoadError(): String? = loadError
 
     fun safeProtocolVersion(): Int {
         if (!loaded) return -1
