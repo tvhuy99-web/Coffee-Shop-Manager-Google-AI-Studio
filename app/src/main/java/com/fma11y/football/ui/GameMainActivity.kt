@@ -25,7 +25,9 @@ import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
+import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.WorldCatalog
+import com.fma11y.football.data.WorldGenerator
 import com.fma11y.football.model.CareerInboxState
 import com.fma11y.football.model.CareerNewsItem
 import com.fma11y.football.model.LeagueFixture
@@ -238,7 +240,7 @@ class GameMainActivity : AppCompatActivity() {
     private fun openSquadMode(mode: String) {
         val c = career
         val clubId = resolveUserClubId()
-        if ((mode == SquadListActivity.MODE_FIRST_TEAM || mode == SquadListActivity.MODE_RESERVES) && clubId <= 0) {
+        if ((mode == SquadListActivity.MODE_FIRST_TEAM || mode == SquadListActivity.MODE_RESERVES || mode == SquadListActivity.MODE_U21 || mode == SquadListActivity.MODE_U18) && clubId <= 0) {
             TalkBackHelpers.announce(screenHeading, "Bạn chưa dẫn dắt câu lạc bộ nào.")
             return
         }
@@ -309,8 +311,18 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         layout.addView(
-            TalkBackHelpers.makeActionButton(this, getString(R.string.game_squad_reserves), R.color.bg_surface) {
-                openSquadMode(SquadListActivity.MODE_RESERVES)
+            TalkBackHelpers.makeActionButton(this, "Đội U21 (Dự bị)", R.color.bg_surface) {
+                openSquadMode(SquadListActivity.MODE_U21)
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Đội U18 (Học viện)", R.color.bg_surface) {
+                openSquadMode(SquadListActivity.MODE_U18)
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Học viện trẻ — Tuyển lứa U18 mới", R.color.bg_button_primary) {
+                openYouthIntakeDialog()
             }
         )
         layout.addView(
@@ -334,6 +346,67 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         return layout
+    }
+
+
+    private fun openYouthIntakeDialog() {
+        val c = career ?: return
+        val clubId = resolveUserClubId()
+        if (clubId <= 0) {
+            TalkBackHelpers.announce(screenHeading, "Bạn chưa dẫn dắt câu lạc bộ nào.")
+            return
+        }
+        val seasonYear = currentSeasonStartYear()
+        if (CareerWorldDb.getMeta(this, c.id, "youth_intake_done_$seasonYear") == "1") {
+            AlertDialog.Builder(this)
+                .setTitle("Học viện trẻ mùa $seasonYear/${seasonYear + 1}")
+                .setMessage("Bạn đã hoàn tất đợt tuyển sinh học viện mùa này. Hãy mở mục Đội U18 (Học viện) để xem và huấn luyện các tài năng trẻ mới ký.")
+                .setPositiveButton("Mở Đội U18") { _, _ ->
+                    openSquadMode(SquadListActivity.MODE_U18)
+                }
+                .setNegativeButton(getString(R.string.ng_close), null)
+                .show()
+            return
+        }
+        val batch = WorldGenerator.generateYouthIntakeBatch(this, c.id, clubId, seasonYear)
+        val labels = batch.prospects.map { p ->
+            val age = seasonYear - p.birthYear
+            "${p.displayName} • ${p.positionLabelVi} • $age tuổi • ${p.potentialGrade} • ${p.personalityVi}"
+        }.toTypedArray()
+        val checked = BooleanArray(batch.prospects.size) { true }
+
+        AlertDialog.Builder(this)
+            .setTitle("Đợt tuyển sinh U18 ($seasonYear/${seasonYear + 1})")
+            .setMessage(batch.previewSummaryVi)
+            .setPositiveButton("Chọn cầu thủ để ký") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Đánh dấu cầu thủ ký vào Đội U18")
+                    .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                        checked[which] = isChecked
+                    }
+                    .setPositiveButton("Ký đã chọn vào U18") { _, _ ->
+                        val picked = batch.prospects.filterIndexed { idx, _ -> checked[idx] }
+                        if (picked.isEmpty()) {
+                            TalkBackHelpers.announce(screenHeading, "Chưa chọn cầu thủ nào để ký.")
+                            return@setPositiveButton
+                        }
+                        val signed = WorldGenerator.signYouthProspectsToU18(this, c.id, clubId, seasonYear, picked)
+                        val msg = "Đã ký $signed tài năng trẻ vào Đội U18."
+                        TalkBackHelpers.announce(screenHeading, msg)
+                        AlertDialog.Builder(this)
+                            .setTitle("Hoàn tất tuyển sinh U18")
+                            .setMessage("$msg Bạn có thể mở Đội U18 để theo dõi hoặc đôn lên U21, Đội chính.")
+                            .setPositiveButton("Mở Đội U18") { _, _ ->
+                                openSquadMode(SquadListActivity.MODE_U18)
+                            }
+                            .setNegativeButton(getString(R.string.ng_close), null)
+                            .show()
+                    }
+                    .setNegativeButton(getString(R.string.cancel), null)
+                    .show()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
     }
 
     private fun pickOpponentClub(userClubId: Int): Pair<Int, String> {

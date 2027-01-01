@@ -153,6 +153,12 @@ class NewGameConfirmActivity : BaseScreenActivity() {
         )
         CareerStore(this).saveCareer(career)
         val startYear = draft.season.substringBefore("/").toIntOrNull() ?: 2026
+        val loadedNationCodes = buildSet {
+            draft.loadedLeagues.values
+                .filter { it.mode != LeagueLoadMode.NOT_LOADED }
+                .forEach { add(it.nationCode) }
+            if (draft.selectedNationCode.isNotBlank()) add(draft.selectedNationCode)
+        }
 
         val statusView = TextView(this).apply {
             text = "Đang khởi tạo thế giới bóng đá ${draft.season}..."
@@ -170,12 +176,17 @@ class NewGameConfirmActivity : BaseScreenActivity() {
             .setCancelable(false)
             .create()
         dialog.show()
-        TalkBackHelpers.announce(statusView, "Đang khởi tạo thế giới bóng đá, vui lòng chờ vài giây.")
+        TalkBackHelpers.announce(statusView, "Đang khởi tạo thế giới bóng đá và các đội U21, U18, vui lòng chờ vài giây.")
 
         val executor = Executors.newSingleThreadExecutor()
         executor.execute {
             val summary = runCatching {
-                WorldGenerator.bootstrapWorldIfNeeded(applicationContext, career.id, startYear) { stepMsg ->
+                WorldGenerator.bootstrapWorldIfNeeded(
+                    applicationContext,
+                    career.id,
+                    startYear,
+                    loadedNationCodes
+                ) { stepMsg ->
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
                             statusView.text = stepMsg
@@ -189,11 +200,11 @@ class NewGameConfirmActivity : BaseScreenActivity() {
                 if (!isFinishing && !isDestroyed) {
                     runCatching { dialog.dismiss() }
                     val doneMsg = if (summary != null) {
-                        "Đã khởi tạo xong: bổ sung ${summary.addedClubs} CLB, ${summary.addedPlayers} cầu thủ và ${summary.addedStaff} nhân sự."
+                        "Đã khởi tạo xong: ${summary.addedClubs} CLB, ${summary.addedPlayers} cầu thủ chính, ${summary.addedU21Players} U21, ${summary.addedU18Players} U18 và ${summary.addedStaff} nhân sự."
                     } else {
                         getString(R.string.ng_created_toast)
                     }
-                    Toast.makeText(this, doneMsg, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, doneMsg, Toast.LENGTH_LONG).show()
                     val mainIntent = Intent(this, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     }

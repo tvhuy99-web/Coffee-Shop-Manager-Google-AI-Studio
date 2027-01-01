@@ -1,5 +1,5 @@
 {
-  "version": "2026.2",
+  "version": "2026.3",
   "bootstrap": {
     "minDivisionClubs": 10,
     "minSquadSize": 22,
@@ -15,9 +15,32 @@
     "paBonusMax": 18,
     "contractYearsMin": 1,
     "contractYearsMax": 4,
-    "coreStaffRoles": ["manager", "assistant", "physio", "scout"],
+    "coreStaffRoles": ["manager", "assistant", "hoyd", "physio", "scout"],
     "genClubIdStart": 100000,
     "genPersonIdStart": 1000000
+  },
+  "youthSquads": {
+    "u21MinPlayers": 15,
+    "u21MaxPlayers": 20,
+    "u21AgeMin": 18,
+    "u21AgeMax": 21,
+    "u21CaOffset": -18,
+    "u18MinPlayers": 15,
+    "u18MaxPlayers": 20,
+    "u18AgeMin": 15,
+    "u18AgeMax": 18,
+    "u18CaOffset": -36,
+    "positionMinQuotasYouth": {
+      "gk": 2,
+      "def": 4,
+      "mid": 4,
+      "fwd": 3
+    },
+    "wonderkidChance": 0.025,
+    "youthIntakeCountMin": 6,
+    "youthIntakeCountMax": 8,
+    "youthIntakePreviewMonth": 12,
+    "youthIntakeDayMonth": 3
   },
   "annualRollover": {
     "caGrowthMaxAge": 24,
@@ -28,9 +51,8 @@
     "retirementMaxAgeGk": 42,
     "exPlayerToStaffChance": 0.18,
     "exPlayerToStaffMinRep": 110,
-    "youthIntakeEnabled": false,
-    "youthIntakePerClubMin": 3,
-    "youthIntakePerClubMax": 5
+    "u18PromoteAge": 19,
+    "u21AlertAge": 22
   },
   "clubSuffixes": ["FC", "United", "SC", "Athletic", "City", "Sporting", "Club"]
 }

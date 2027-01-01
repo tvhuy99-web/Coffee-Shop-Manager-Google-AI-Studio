@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
+import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
@@ -33,6 +34,8 @@ class SquadListActivity : AppCompatActivity() {
         const val EXTRA_SIMILAR_TO_ID = "extra_similar_to_id"
         const val MODE_FIRST_TEAM = "first_team"
         const val MODE_RESERVES = "reserves"
+        const val MODE_U21 = "u21"
+        const val MODE_U18 = "u18"
         const val MODE_SEARCH = "search"
         const val MODE_SHORTLIST = "shortlist"
         const val MODE_SIMILAR = "similar"
@@ -40,15 +43,21 @@ class SquadListActivity : AppCompatActivity() {
 
     private lateinit var settingsStore: SettingsStore
     private lateinit var playerState: PlayerStateStore
+    private lateinit var headingView: TextView
     private lateinit var recycler: RecyclerView
     private lateinit var summaryText: TextView
     private lateinit var sortButton: Button
     private lateinit var filterButton: Button
     private lateinit var adapter: PlayerListAdapter
 
+    private var tierFirstBtn: Button? = null
+    private var tierU21Btn: Button? = null
+    private var tierU18Btn: Button? = null
+
     private var mode: String = MODE_FIRST_TEAM
     private var careerId: String = ""
     private var userClubId: Int = -1
+    private var clubName: String = ""
     private var similarToId: Int = -1
     private var searchQuery: String = ""
     private var activePosFilter: String = "Tất cả"
@@ -56,19 +65,38 @@ class SquadListActivity : AppCompatActivity() {
 
     private val allLoaded = mutableListOf<PlayerSummary>()
     private val visibleList = mutableListOf<PlayerSummary>()
+    private var u21MatchFitIds: Set<Int> = emptySet()
 
     private val posFilters = arrayOf("Tất cả", "Thủ môn", "Hậu vệ", "Tiền vệ", "Tiền đạo")
     private val sortOptions = arrayOf("Vị trí", "Năng lực", "Tên", "Tuổi", "Giá trị", "Lương")
+
+    private fun isClubSquadMode(): Boolean {
+        return mode == MODE_FIRST_TEAM || mode == MODE_RESERVES || mode == MODE_U21 || mode == MODE_U18
+    }
+
+    private fun buildTitle(): String = when (mode) {
+        MODE_FIRST_TEAM -> "Đội chính - $clubName"
+        MODE_RESERVES, MODE_U21 -> "Đội U21 - $clubName"
+        MODE_U18 -> "Đội U18 - $clubName"
+        MODE_SEARCH -> getString(R.string.game_search_people)
+        MODE_SHORTLIST -> getString(R.string.game_shortlist)
+        MODE_SIMILAR -> getString(R.string.player_similar_title)
+        else -> getString(R.string.game_squad_first)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WorldCatalog.ensureLoaded(this)
         settingsStore = SettingsStore(this)
         mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_FIRST_TEAM
+        if (mode == MODE_RESERVES) mode = MODE_U21
         careerId = intent.getStringExtra(EXTRA_CAREER_ID) ?: ""
+        if (careerId.isNotBlank()) {
+            CareerWorldDb.setActiveCareer(this, careerId)
+        }
         userClubId = intent.getIntExtra(EXTRA_CLUB_ID, -1)
         similarToId = intent.getIntExtra(EXTRA_SIMILAR_TO_ID, -1)
-        val clubName = intent.getStringExtra(EXTRA_CLUB_NAME) ?: WorldCatalog.clubNameByIntId(userClubId)
+        clubName = intent.getStringExtra(EXTRA_CLUB_NAME) ?: WorldCatalog.clubNameByIntId(userClubId)
         playerState = PlayerStateStore(this, careerId)
 
         val root = LinearLayout(this).apply {
@@ -80,15 +108,51 @@ class SquadListActivity : AppCompatActivity() {
             )
         }
 
-        val title = when (mode) {
-            MODE_FIRST_TEAM -> "${getString(R.string.game_squad_first)} - $clubName"
-            MODE_RESERVES -> "${getString(R.string.game_squad_reserves)} - $clubName"
-            MODE_SEARCH -> getString(R.string.game_search_people)
-            MODE_SHORTLIST -> getString(R.string.game_shortlist)
-            MODE_SIMILAR -> getString(R.string.player_similar_title)
-            else -> getString(R.string.game_squad_first)
+        headingView = TalkBackHelpers.makeHeading(this, buildTitle())
+        root.addView(headingView)
+
+        if (isClubSquadMode() && userClubId > 0) {
+            val tierRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(
+                        TalkBackHelpers.dp(this@SquadListActivity, 8),
+                        0,
+                        TalkBackHelpers.dp(this@SquadListActivity, 8),
+                        TalkBackHelpers.dp(this@SquadListActivity, 4)
+                    )
+                }
+            }
+            tierFirstBtn = TalkBackHelpers.makeActionButton(this, "Đội chính", R.color.bg_surface) {
+                switchTierMode(MODE_FIRST_TEAM, "Đội chính")
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(4, 4, 4, 4)
+                }
+            }
+            tierU21Btn = TalkBackHelpers.makeActionButton(this, "Đội U21", R.color.bg_surface) {
+                switchTierMode(MODE_U21, "Đội U21")
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(4, 4, 4, 4)
+                }
+            }
+            tierU18Btn = TalkBackHelpers.makeActionButton(this, "Đội U18", R.color.bg_surface) {
+                switchTierMode(MODE_U18, "Đội U18")
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(4, 4, 4, 4)
+                }
+            }
+            tierRow.addView(tierFirstBtn)
+            tierRow.addView(tierU21Btn)
+            tierRow.addView(tierU18Btn)
+            root.addView(tierRow)
+            refreshTierSwitcherColors()
         }
-        root.addView(TalkBackHelpers.makeHeading(this, title))
 
         if (mode == MODE_SEARCH) {
             val searchInput = EditText(this).apply {
@@ -155,6 +219,14 @@ class SquadListActivity : AppCompatActivity() {
         controlsRow.addView(sortButton)
         root.addView(controlsRow)
 
+        if (isClubSquadMode() && careerId.isNotBlank() && userClubId > 0) {
+            root.addView(
+                TalkBackHelpers.makeActionButton(this, "Chuyển cấp đội / Đá U21 lấy thể lực", R.color.bg_button) {
+                    showPickPlayerForTierActionDialog()
+                }
+            )
+        }
+
         summaryText = TextView(this).apply {
             setTextColor(ContextCompat.getColor(this@SquadListActivity, R.color.text_secondary))
             textSize = 14f
@@ -195,26 +267,117 @@ class SquadListActivity : AppCompatActivity() {
         reloadData()
     }
 
+    private fun switchTierMode(newMode: String, labelVi: String) {
+        if (mode == newMode) return
+        mode = newMode
+        headingView.text = buildTitle()
+        refreshTierSwitcherColors()
+        reloadData()
+        TalkBackHelpers.announce(recycler, "Đã chuyển sang $labelVi, ${visibleList.size} cầu thủ")
+    }
+
+    private fun refreshTierSwitcherColors() {
+        val activeColor = ContextCompat.getColor(this, R.color.bg_button_primary)
+        val idleColor = ContextCompat.getColor(this, R.color.bg_surface)
+        tierFirstBtn?.setBackgroundColor(if (mode == MODE_FIRST_TEAM) activeColor else idleColor)
+        tierU21Btn?.setBackgroundColor(if (mode == MODE_U21 || mode == MODE_RESERVES) activeColor else idleColor)
+        tierU18Btn?.setBackgroundColor(if (mode == MODE_U18) activeColor else idleColor)
+    }
+
+    private fun showPickPlayerForTierActionDialog() {
+        if (visibleList.isEmpty()) {
+            TalkBackHelpers.announce(recycler, "Danh sách hiện đang trống.")
+            return
+        }
+        val names = visibleList.map { p ->
+            val age = PlayerFormatters.ageFromBirthYear(p.birthYear)
+            "${p.displayName} (${p.positionLabelVi}, $age tuổi)"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Chọn cầu thủ cần điều chuyển")
+            .setItems(names) { dialog, which ->
+                dialog.dismiss()
+                showPlayerTierActionDialog(visibleList[which])
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun showPlayerTierActionDialog(player: PlayerSummary) {
+        val isMatchFitU21 = CareerWorldDb.isPlayerAvailableForU21(player.id)
+        val u21ToggleLabel = if (isMatchFitU21) {
+            "Tắt: Cho đá Đội U21 lấy thể lực"
+        } else {
+            "Bật: Cho đá Đội U21 lấy thể lực (giữ ở Đội chính)"
+        }
+        val actions = arrayOf(
+            "Chuyển lên Đội chính",
+            "Chuyển sang Đội U21",
+            "Chuyển xuống Đội U18",
+            u21ToggleLabel
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Điều chuyển: ${player.displayName}")
+            .setItems(actions) { dialog, which ->
+                dialog.dismiss()
+                val msg = when (which) {
+                    0 -> {
+                        CareerWorldDb.setPlayerSquadTier(this, careerId, player.id, CareerWorldDb.TIER_FIRST)
+                        "Đã chuyển ${player.displayName} lên Đội chính."
+                    }
+                    1 -> {
+                        CareerWorldDb.setPlayerSquadTier(this, careerId, player.id, CareerWorldDb.TIER_U21)
+                        "Đã chuyển ${player.displayName} sang Đội U21."
+                    }
+                    2 -> {
+                        CareerWorldDb.setPlayerSquadTier(this, careerId, player.id, CareerWorldDb.TIER_U18)
+                        "Đã chuyển ${player.displayName} xuống Đội U18."
+                    }
+                    else -> {
+                        val next = !isMatchFitU21
+                        CareerWorldDb.setPlayerAvailableForU21(this, careerId, player.id, next)
+                        if (next) {
+                            "Đã bật cho ${player.displayName} đá Đội U21 lấy thể lực."
+                        } else {
+                            "Đã tắt chế độ đá Đội U21 cho ${player.displayName}."
+                        }
+                    }
+                }
+                reloadData()
+                TalkBackHelpers.announce(recycler, msg)
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
     private fun reloadData() {
         allLoaded.clear()
+        val overrides = CareerWorldDb.loadSquadTierOverrides()
+        u21MatchFitIds = overrides.filterValues { it.first == CareerWorldDb.TIER_FIRST && it.second }.keys
+
         when (mode) {
             MODE_FIRST_TEAM -> {
                 if (userClubId > 0) {
-                    val clubPlayers = PlayerDatabase.getSquadForClub(this, userClubId)
-                        .filterNot { playerState.isReleased(it.id) }
-                    allLoaded.addAll(clubPlayers.filterNot { playerState.isInReserves(it.id) })
+                    allLoaded.addAll(
+                        PlayerDatabase.getSquadForClubByTier(this, userClubId, CareerWorldDb.TIER_FIRST)
+                            .filterNot { playerState.isReleased(it.id) }
+                    )
                 }
             }
-            MODE_RESERVES -> {
+            MODE_RESERVES, MODE_U21 -> {
                 if (userClubId > 0) {
-                    val clubPlayers = PlayerDatabase.getSquadForClub(this, userClubId)
-                        .filterNot { playerState.isReleased(it.id) }
-                    val explicitReserves = clubPlayers.filter { playerState.isInReserves(it.id) }
-                    if (explicitReserves.isNotEmpty()) {
-                        allLoaded.addAll(explicitReserves)
-                    } else if (clubPlayers.size > 23) {
-                        allLoaded.addAll(clubPlayers.drop(23))
-                    }
+                    allLoaded.addAll(
+                        PlayerDatabase.getSquadForClubByTier(this, userClubId, CareerWorldDb.TIER_U21)
+                            .filterNot { playerState.isReleased(it.id) }
+                    )
+                }
+            }
+            MODE_U18 -> {
+                if (userClubId > 0) {
+                    allLoaded.addAll(
+                        PlayerDatabase.getSquadForClubByTier(this, userClubId, CareerWorldDb.TIER_U18)
+                            .filterNot { playerState.isReleased(it.id) }
+                    )
                 }
             }
             MODE_SEARCH -> {
@@ -364,6 +527,11 @@ class SquadListActivity : AppCompatActivity() {
                 ""
             }
             val tags = mutableListOf<String>()
+            if ((mode == MODE_U21 || mode == MODE_RESERVES) && u21MatchFitIds.contains(p.id)) {
+                tags.add("Đội chính -> U21")
+            } else if (mode == MODE_FIRST_TEAM && u21MatchFitIds.contains(p.id)) {
+                tags.add("Sẵn sàng đá U21")
+            }
             if (playerState.isShortlisted(p.id)) tags.add("Theo dõi")
             val trf = playerState.getTransferStatus(p.id)
             if (trf != "Không rao bán") tags.add(trf)

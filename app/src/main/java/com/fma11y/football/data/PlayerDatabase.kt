@@ -72,39 +72,67 @@ object PlayerDatabase {
     }
 
     fun getSquadForClub(context: Context, clubId: Int): List<PlayerSummary> {
+        return getSquadForClubByTier(context, clubId, CareerWorldDb.TIER_FIRST)
+    }
+
+    fun getSquadForClubByTier(context: Context, clubId: Int, tier: String): List<PlayerSummary> {
+        val cleanTier = when (tier) {
+            CareerWorldDb.TIER_U21 -> CareerWorldDb.TIER_U21
+            CareerWorldDb.TIER_U18 -> CareerWorldDb.TIER_U18
+            else -> CareerWorldDb.TIER_FIRST
+        }
         val database = ensureReady(context)
-        val list = mutableListOf<PlayerSummary>()
+        val overrides = CareerWorldDb.loadSquadTierOverrides()
+        val byId = LinkedHashMap<Int, PlayerSummary>()
+
         database.rawQuery(
             "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE club_id = ? AND is_player = 1 ORDER BY ca DESC, second_name ASC",
             arrayOf(clubId.toString())
         ).use { c ->
             while (c.moveToNext()) {
+                val id = c.getInt(0)
+                val ov = overrides[id]
+                val effectiveTier = ov?.first ?: CareerWorldDb.TIER_FIRST
+                val matchFitU21 = ov?.second == true
+                val include = effectiveTier == cleanTier ||
+                    (cleanTier == CareerWorldDb.TIER_U21 && effectiveTier == CareerWorldDb.TIER_FIRST && matchFitU21)
+                if (!include) continue
                 val common = c.getString(3)
                 val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
                 val posBlob = c.getBlob(12)
-                list.add(
-                    PlayerSummary(
-                        id = c.getInt(0),
-                        displayName = full,
-                        birthYear = c.getInt(4),
-                        nationId = c.getInt(5),
-                        clubId = c.getInt(6),
-                        squadNumber = c.getInt(7),
-                        ca = c.getInt(8),
-                        pa = c.getInt(9),
-                        wage = c.getInt(10),
-                        value = c.getInt(11),
-                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
-                    )
+                byId[id] = PlayerSummary(
+                    id = id,
+                    displayName = full,
+                    birthYear = c.getInt(4),
+                    nationId = c.getInt(5),
+                    clubId = c.getInt(6),
+                    squadNumber = c.getInt(7),
+                    ca = c.getInt(8),
+                    pa = c.getInt(9),
+                    wage = c.getInt(10),
+                    value = c.getInt(11),
+                    positionLabelVi = PositionFormatter.formatPosition(posBlob)
                 )
             }
         }
-        val gen = CareerWorldDb.getGeneratedSquadForClub(clubId)
-        if (gen.isNotEmpty()) {
-            list.addAll(gen)
-            list.sortWith(compareByDescending<PlayerSummary> { it.ca }.thenBy { it.displayName })
+
+        val genTier = CareerWorldDb.getGeneratedSquadForClub(clubId, cleanTier)
+        for (p in genTier) {
+            byId[p.id] = p
         }
-        AppLogger.metric("DB", "squad_club_$clubId", "${list.size} players")
+        if (cleanTier == CareerWorldDb.TIER_U21) {
+            val genFirst = CareerWorldDb.getGeneratedSquadForClub(clubId, CareerWorldDb.TIER_FIRST)
+            for (p in genFirst) {
+                if (overrides[p.id]?.second == true) {
+                    byId[p.id] = p
+                }
+            }
+        }
+
+        val list = byId.values.sortedWith(
+            compareByDescending<PlayerSummary> { it.ca }.thenBy { it.displayName }
+        )
+        AppLogger.metric("DB", "squad_club_${clubId}_$cleanTier", "${list.size} players")
         return list
     }
 

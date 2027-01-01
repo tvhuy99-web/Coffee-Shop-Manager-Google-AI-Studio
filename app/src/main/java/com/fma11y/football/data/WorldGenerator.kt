@@ -1,9 +1,9 @@
 package com.fma11y.football.data
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
 import android.os.SystemClock
+import com.fma11y.football.model.PositionFormatter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -15,8 +15,37 @@ import kotlin.random.Random
 data class BootstrapSummary(
     val addedClubs: Int,
     val addedPlayers: Int,
+    val addedU21Players: Int,
+    val addedU18Players: Int,
     val addedStaff: Int,
     val elapsedMs: Long
+)
+
+data class YouthProspect(
+    val firstName: String,
+    val secondName: String,
+    val birthYear: Int,
+    val nationId: Int,
+    val positionLabelVi: String,
+    val bucket: Int,
+    val ca: Int,
+    val pa: Int,
+    val wage: Int,
+    val value: Int,
+    val personalityVi: String,
+    val potentialGrade: String,
+    val posBlob: ByteArray,
+    val attrBlob: ByteArray,
+    val persBlob: ByteArray
+) {
+    val displayName: String get() = "$firstName $secondName".trim()
+}
+
+data class YouthIntakeBatch(
+    val seasonYear: Int,
+    val clubId: Int,
+    val previewSummaryVi: String,
+    val prospects: List<YouthProspect>
 )
 
 object WorldGenerator {
@@ -109,6 +138,7 @@ object WorldGenerator {
         context: Context,
         careerId: String,
         seasonYear: Int,
+        loadedNationCodes: Set<String> = emptySet(),
         onProgress: ((String) -> Unit)? = null
     ): BootstrapSummary {
         val startMs = SystemClock.elapsedRealtime()
@@ -117,6 +147,8 @@ object WorldGenerator {
             return BootstrapSummary(
                 addedClubs = CareerWorldDb.getMeta(context, careerId, "gen_clubs").toIntOrNull() ?: 0,
                 addedPlayers = CareerWorldDb.getMeta(context, careerId, "gen_players").toIntOrNull() ?: 0,
+                addedU21Players = CareerWorldDb.getMeta(context, careerId, "gen_u21").toIntOrNull() ?: 0,
+                addedU18Players = CareerWorldDb.getMeta(context, careerId, "gen_u18").toIntOrNull() ?: 0,
                 addedStaff = CareerWorldDb.getMeta(context, careerId, "gen_staff").toIntOrNull() ?: 0,
                 elapsedMs = SystemClock.elapsedRealtime() - startMs
             )
@@ -128,6 +160,8 @@ object WorldGenerator {
         val careerDb = CareerWorldDb.getWritableDb(context, careerId)
         val rulesJson = JSONObject(readAssetText(context, "data/generation_rules.json"))
         val bootCfg = rulesJson.getJSONObject("bootstrap")
+        val youthCfg = rulesJson.optJSONObject("youthSquads")
+
         val minDivClubs = bootCfg.optInt("minDivisionClubs", 10)
         val minSquadSize = bootCfg.optInt("minSquadSize", 22)
         val quotaObj = bootCfg.optJSONObject("positionMinQuotas")
@@ -143,6 +177,24 @@ object WorldGenerator {
         val cMaxY = bootCfg.optInt("contractYearsMax", 4)
         var nextClubId = bootCfg.optInt("genClubIdStart", 100000)
         var nextPersonId = bootCfg.optInt("genPersonIdStart", 1000000)
+
+        val u21Min = youthCfg?.optInt("u21MinPlayers", 15) ?: 15
+        val u21Max = youthCfg?.optInt("u21MaxPlayers", 20) ?: 20
+        val u21AgeMin = youthCfg?.optInt("u21AgeMin", 18) ?: 18
+        val u21AgeMax = youthCfg?.optInt("u21AgeMax", 21) ?: 21
+        val u21CaOffset = youthCfg?.optInt("u21CaOffset", -18) ?: -18
+
+        val u18Min = youthCfg?.optInt("u18MinPlayers", 15) ?: 15
+        val u18Max = youthCfg?.optInt("u18MaxPlayers", 20) ?: 20
+        val u18AgeMin = youthCfg?.optInt("u18AgeMin", 15) ?: 15
+        val u18AgeMax = youthCfg?.optInt("u18AgeMax", 18) ?: 18
+        val u18CaOffset = youthCfg?.optInt("u18CaOffset", -36) ?: -36
+        val wonderkidChance = youthCfg?.optDouble("wonderkidChance", 0.025) ?: 0.025
+        val yq = youthCfg?.optJSONObject("positionMinQuotasYouth")
+        val yMinGk = yq?.optInt("gk", 2) ?: 2
+        val yMinDef = yq?.optInt("def", 4) ?: 4
+        val yMinMid = yq?.optInt("mid", 4) ?: 4
+        val yMinFwd = yq?.optInt("fwd", 3) ?: 3
 
         val suffixesArr = rulesJson.optJSONArray("clubSuffixes")
         val suffixes = mutableListOf<String>()
@@ -167,29 +219,42 @@ object WorldGenerator {
             }
         }
 
+        val effectiveLoadedCodes = loadedNationCodes
+            .map { it.uppercase(Locale.US) }
+            .filter { it.isNotBlank() }
+            .toSet()
+            .ifEmpty { setOf("ENG", "ESP", "ITA", "GER", "FRA", "VIE") }
+
         val rng = Random(careerId.hashCode().toLong() * 31337L + seasonYear.toLong())
         val namePool = loadNamePool(context)
         val citiesByNat = loadCitiesByNation(context)
 
         val existingClubIds = HashSet<Int>()
         val clubToNationId = HashMap<Int, Int>()
+        val clubToNationCode = HashMap<Int, String>()
         val clubToRep = HashMap<Int, Int>()
+        val clubToTraining = HashMap<Int, Int>()
+
         WorldCatalog.clubs.forEach { c ->
             val cid = c.id.removePrefix("c_").toIntOrNull() ?: return@forEach
             existingClubIds.add(cid)
             val div = WorldCatalog.divisionById(c.divisionId)
-            val nat = nationsByCode[div?.nationCode?.uppercase(Locale.US).orEmpty()]
+            val nc = div?.nationCode?.uppercase(Locale.US).orEmpty()
+            clubToNationCode[cid] = nc
+            val nat = nationsByCode[nc]
             if (nat != null) clubToNationId[cid] = nat.id
         }
 
         val unusedRealClubsByNat = HashMap<Int, MutableList<Triple<Int, String, Int>>>()
-        baseDb.rawQuery("SELECT id, name, nation_id, reputation FROM clubs_detail ORDER BY reputation DESC", null).use { c ->
+        baseDb.rawQuery("SELECT id, name, nation_id, reputation, training FROM clubs_detail ORDER BY reputation DESC", null).use { c ->
             while (c.moveToNext()) {
                 val cid = c.getInt(0)
                 val name = c.getString(1)
                 val natId = c.getInt(2)
                 val rep = c.getInt(3)
+                val trn = c.getInt(4)
                 clubToRep[cid] = rep
+                clubToTraining[cid] = trn
                 if (cid !in existingClubIds && natId >= 0 && name.isNotBlank()) {
                     val bucket = unusedRealClubsByNat.getOrPut(natId) { mutableListOf() }
                     if (bucket.size < 40) bucket.add(Triple(cid, name, rep))
@@ -205,9 +270,7 @@ object WorldGenerator {
                 if (c.getInt(1) == 1) {
                     val arr = playerPosCounts.getOrPut(cid) { IntArray(5) }
                     arr[4]++
-                    val blob = c.getBlob(3)
-                    val bucket = classifyPosBucket(blob)
-                    arr[bucket]++
+                    arr[classifyPosBucket(c.getBlob(3))]++
                 }
                 if (c.getInt(2) == 1) {
                     staffCounts[cid] = (staffCounts[cid] ?: 0) + 1
@@ -217,6 +280,8 @@ object WorldGenerator {
 
         var addedClubs = 0
         var addedPlayers = 0
+        var addedU21 = 0
+        var addedU18 = 0
         var addedStaff = 0
         val allTargetClubIds = ArrayList<Int>(WorldCatalog.clubs.size + 128)
         WorldCatalog.clubs.forEach { c ->
@@ -225,7 +290,7 @@ object WorldGenerator {
 
         careerDb.beginTransaction()
         try {
-            onProgress?.invoke("Bước 1/3: Bổ sung câu lạc bộ cho các giải đấu còn thiếu...")
+            onProgress?.invoke("Bước 1/4: Bổ sung câu lạc bộ cho các giải đấu còn thiếu...")
             val insertClubStmt = careerDb.compileStatement(
                 "INSERT OR REPLACE INTO gen_clubs(id, division_id, nation_code, name, budget_m, reputation, stadium_name, training) VALUES(?,?,?,?,?,?,?,?)"
             )
@@ -279,15 +344,17 @@ object WorldGenerator {
                     insertClubStmt.executeInsert()
 
                     clubToNationId[clubId] = natId
+                    clubToNationCode[clubId] = nc
                     clubToRep[clubId] = rep
+                    clubToTraining[clubId] = training
                     allTargetClubIds.add(clubId)
                     addedClubs++
                 }
             }
 
-            onProgress?.invoke("Bước 2/3: Bổ sung cầu thủ cho các câu lạc bộ thiếu đội hình...")
+            onProgress?.invoke("Bước 2/4: Bổ sung cầu thủ Đội chính cho các câu lạc bộ thiếu người...")
             val insertPersonStmt = careerDb.compileStatement(
-                "INSERT OR REPLACE INTO gen_people(id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, is_player, is_staff, wage, value, squad_number, ca, pa, rep, pos_blob, attr_blob, pers_blob, contract_end) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                "INSERT OR REPLACE INTO gen_people(id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, is_player, is_staff, wage, value, squad_number, ca, pa, rep, pos_blob, attr_blob, pers_blob, contract_end, squad_tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
             )
 
             for (cid in allTargetClubIds) {
@@ -313,10 +380,6 @@ object WorldGenerator {
                     val wage = estimateWage(ca, nat?.leagueStandard ?: 10)
                     val marketValue = estimateValue(ca, age, nat?.leagueStandard ?: 10)
                     val contractEndYear = seasonYear + cMinY + rng.nextInt((cMaxY - cMinY + 1).coerceAtLeast(1))
-                    val contractEnd = "$contractEndYear-06-30"
-                    val posBlob = generatePosBlob(bucket, rng)
-                    val attrBlob = generateAttrBlob(bucket, ca, rng)
-                    val persBlob = generatePersBlob(rng)
 
                     bindPersonInsert(
                         stmt = insertPersonStmt,
@@ -335,10 +398,11 @@ object WorldGenerator {
                         ca = ca,
                         pa = pa,
                         rep = (ca * 0.9).roundToInt().coerceIn(20, 180),
-                        posBlob = posBlob,
-                        attrBlob = attrBlob,
-                        persBlob = persBlob,
-                        contractEnd = contractEnd
+                        posBlob = generatePosBlob(bucket, rng),
+                        attrBlob = generateAttrBlob(bucket, ca, rng),
+                        persBlob = generatePersBlob(rng),
+                        contractEnd = "$contractEndYear-06-30",
+                        squadTier = CareerWorldDb.TIER_FIRST
                     )
                     insertPersonStmt.executeInsert()
                     shirtNum++
@@ -346,8 +410,104 @@ object WorldGenerator {
                 }
             }
 
-            onProgress?.invoke("Bước 3/3: Bổ sung ban huấn luyện cốt lõi cho các câu lạc bộ...")
-            val coreRoles = listOf("manager", "assistant", "physio", "scout")
+            onProgress?.invoke("Bước 3/4: Khởi tạo đội hình U21 và U18 (15–20 cầu thủ/đội) cho các giải đã chọn...")
+            val youthEligibleClubs = allTargetClubIds.filter { cid ->
+                val nc = clubToNationCode[cid].orEmpty()
+                nc in effectiveLoadedCodes
+            }
+            for (cid in youthEligibleClubs) {
+                val natId = clubToNationId[cid] ?: 61
+                val nat = nationsById[natId]
+                val rep = clubToRep[cid] ?: 2000
+                val training = clubToTraining[cid] ?: 10
+                val baseCa = reputationToCa(rep, nat?.leagueStandard ?: 10)
+                val devBonus = ((nat?.development ?: 2) - 2) * 6 + ((training - 10) * 1.5).roundToInt()
+
+                val u21Count = u21Min + rng.nextInt((u21Max - u21Min + 1).coerceAtLeast(1))
+                val u21Buckets = buildNeededPositionBuckets(IntArray(5), u21Count, yMinGk, yMinDef, yMinMid, yMinFwd, rng)
+                var u21Num = 40
+                for (bucket in u21Buckets) {
+                    val (fn, sn) = namePool.pick(natId, rng)
+                    val age = u21AgeMin + rng.nextInt((u21AgeMax - u21AgeMin + 1).coerceAtLeast(1))
+                    val ca = (baseCa + u21CaOffset + rng.nextInt(-10, 11)).coerceIn(30, 140)
+                    val isWonderkid = rng.nextDouble() < wonderkidChance
+                    val pa = if (isWonderkid) {
+                        (145 + devBonus + rng.nextInt(10, 38)).coerceIn(ca + 15, 195)
+                    } else {
+                        (ca + 12 + devBonus / 2 + rng.nextInt(5, 28)).coerceIn(ca + 5, 175)
+                    }
+                    bindPersonInsert(
+                        stmt = insertPersonStmt,
+                        id = nextPersonId++,
+                        firstName = fn,
+                        secondName = sn,
+                        birthYear = seasonYear - age,
+                        nationId = natId,
+                        clubId = cid,
+                        job = "player",
+                        isPlayer = 1,
+                        isStaff = 0,
+                        wage = (estimateWage(ca, nat?.leagueStandard ?: 10) * 0.45).roundToInt().coerceAtLeast(100),
+                        value = estimateValue(ca, age, nat?.leagueStandard ?: 10),
+                        squadNumber = u21Num.coerceIn(1, 99),
+                        ca = ca,
+                        pa = pa,
+                        rep = (ca * 0.75).roundToInt().coerceIn(15, 150),
+                        posBlob = generatePosBlob(bucket, rng),
+                        attrBlob = generateAttrBlob(bucket, ca, rng),
+                        persBlob = generatePersBlob(rng),
+                        contractEnd = "${seasonYear + 2 + rng.nextInt(3)}-06-30",
+                        squadTier = CareerWorldDb.TIER_U21
+                    )
+                    insertPersonStmt.executeInsert()
+                    u21Num++
+                    addedU21++
+                }
+
+                val u18Count = u18Min + rng.nextInt((u18Max - u18Min + 1).coerceAtLeast(1))
+                val u18Buckets = buildNeededPositionBuckets(IntArray(5), u18Count, yMinGk, yMinDef, yMinMid, yMinFwd, rng)
+                var u18Num = 70
+                for (bucket in u18Buckets) {
+                    val (fn, sn) = namePool.pick(natId, rng)
+                    val age = u18AgeMin + rng.nextInt((u18AgeMax - u18AgeMin + 1).coerceAtLeast(1))
+                    val ca = (baseCa + u18CaOffset + rng.nextInt(-10, 11)).coerceIn(20, 118)
+                    val isWonderkid = rng.nextDouble() < wonderkidChance
+                    val pa = if (isWonderkid) {
+                        (148 + devBonus + rng.nextInt(12, 42)).coerceIn(ca + 25, 198)
+                    } else {
+                        (ca + 22 + devBonus / 2 + rng.nextInt(8, 35)).coerceIn(ca + 10, 175)
+                    }
+                    bindPersonInsert(
+                        stmt = insertPersonStmt,
+                        id = nextPersonId++,
+                        firstName = fn,
+                        secondName = sn,
+                        birthYear = seasonYear - age,
+                        nationId = natId,
+                        clubId = cid,
+                        job = "player",
+                        isPlayer = 1,
+                        isStaff = 0,
+                        wage = (estimateWage(ca, nat?.leagueStandard ?: 10) * 0.25).roundToInt().coerceAtLeast(60),
+                        value = (estimateValue(ca, age, nat?.leagueStandard ?: 10) * 0.7).roundToInt().coerceAtLeast(10_000),
+                        squadNumber = u18Num.coerceIn(1, 99),
+                        ca = ca,
+                        pa = pa,
+                        rep = (ca * 0.65).roundToInt().coerceIn(10, 130),
+                        posBlob = generatePosBlob(bucket, rng),
+                        attrBlob = generateAttrBlob(bucket, ca, rng),
+                        persBlob = generatePersBlob(rng),
+                        contractEnd = "${seasonYear + 2 + rng.nextInt(3)}-06-30",
+                        squadTier = CareerWorldDb.TIER_U18
+                    )
+                    insertPersonStmt.executeInsert()
+                    u18Num++
+                    addedU18++
+                }
+            }
+
+            onProgress?.invoke("Bước 4/4: Bổ sung ban huấn luyện và Trưởng học viện cho các câu lạc bộ...")
+            val coreRoles = listOf("manager", "assistant", "hoyd", "physio", "scout")
             for (cid in allTargetClubIds) {
                 val existingStaff = staffCounts[cid] ?: 0
                 if (existingStaff >= coreRoles.size) continue
@@ -360,17 +520,15 @@ object WorldGenerator {
                 for (role in rolesToAdd) {
                     val (fn, sn) = namePool.pick(natId, rng)
                     val age = 34 + rng.nextInt(25)
-                    val birthYear = seasonYear - age
                     val ca = (baseCa + rng.nextInt(-10, 11)).coerceIn(45, 165)
                     val wage = (estimateWage(ca, nat?.leagueStandard ?: 10) * 0.65).roundToInt().coerceAtLeast(150)
-                    val contractEnd = "${seasonYear + 2 + rng.nextInt(3)}-06-30"
 
                     bindPersonInsert(
                         stmt = insertPersonStmt,
                         id = nextPersonId++,
                         firstName = fn,
                         secondName = sn,
-                        birthYear = birthYear,
+                        birthYear = seasonYear - age,
                         nationId = natId,
                         clubId = cid,
                         job = role,
@@ -385,7 +543,8 @@ object WorldGenerator {
                         posBlob = ByteArray(12),
                         attrBlob = ByteArray(42),
                         persBlob = generatePersBlob(rng),
-                        contractEnd = contractEnd
+                        contractEnd = "${seasonYear + 2 + rng.nextInt(3)}-06-30",
+                        squadTier = CareerWorldDb.TIER_FIRST
                     )
                     insertPersonStmt.executeInsert()
                     addedStaff++
@@ -396,7 +555,10 @@ object WorldGenerator {
             CareerWorldDb.setMeta(careerDb, "season_year", seasonYear.toString())
             CareerWorldDb.setMeta(careerDb, "gen_clubs", addedClubs.toString())
             CareerWorldDb.setMeta(careerDb, "gen_players", addedPlayers.toString())
+            CareerWorldDb.setMeta(careerDb, "gen_u21", addedU21.toString())
+            CareerWorldDb.setMeta(careerDb, "gen_u18", addedU18.toString())
             CareerWorldDb.setMeta(careerDb, "gen_staff", addedStaff.toString())
+            CareerWorldDb.setMeta(careerDb, "loaded_nations", effectiveLoadedCodes.joinToString(","))
             careerDb.setTransactionSuccessful()
         } finally {
             careerDb.endTransaction()
@@ -408,11 +570,153 @@ object WorldGenerator {
             "WORLD_GEN",
             "bootstrap_complete",
             "clubs" to addedClubs,
-            "players" to addedPlayers,
+            "first" to addedPlayers,
+            "u21" to addedU21,
+            "u18" to addedU18,
             "staff" to addedStaff,
             "ms" to elapsed
         )
-        return BootstrapSummary(addedClubs, addedPlayers, addedStaff, elapsed)
+        return BootstrapSummary(addedClubs, addedPlayers, addedU21, addedU18, addedStaff, elapsed)
+    }
+
+    fun generateYouthIntakeBatch(
+        context: Context,
+        careerId: String,
+        clubId: Int,
+        seasonYear: Int
+    ): YouthIntakeBatch {
+        WorldCatalog.ensureLoaded(context)
+        val baseDb = PlayerDatabase.ensureReady(context)
+        val club = WorldCatalog.clubById("c_$clubId")
+        val div = club?.let { WorldCatalog.divisionById(it.divisionId) }
+        val nationCode = div?.nationCode?.uppercase(Locale.US).orEmpty()
+
+        var natId = 61
+        var dev = 2
+        var leagueStd = 10
+        baseDb.rawQuery("SELECT id, development, league_standard FROM nations_meta WHERE code = ? LIMIT 1", arrayOf(nationCode)).use { c ->
+            if (c.moveToFirst()) {
+                natId = c.getInt(0)
+                dev = c.getInt(1)
+                leagueStd = c.getInt(2)
+            }
+        }
+
+        var rep = 2500
+        var training = 10
+        baseDb.rawQuery("SELECT reputation, training FROM clubs_detail WHERE id = ? LIMIT 1", arrayOf(clubId.toString())).use { c ->
+            if (c.moveToFirst()) {
+                rep = c.getInt(0)
+                training = c.getInt(1)
+            }
+        }
+
+        val namePool = loadNamePool(context)
+        val rng = Random(careerId.hashCode().toLong() * 4099L + clubId.toLong() * 97L + seasonYear.toLong())
+        val count = 6 + rng.nextInt(3)
+        val baseCa = reputationToCa(rep, leagueStd)
+        val devBonus = (dev - 2) * 6 + ((training - 10) * 1.5).roundToInt()
+
+        val personalities = listOf("Chuyên nghiệp", "Quyết tâm cao", "Tham vọng", "Cân bằng", "Điềm tĩnh", "Kiên cường")
+        val buckets = buildNeededPositionBuckets(IntArray(5), count, 1, 2, 2, 1, rng)
+        val prospects = mutableListOf<YouthProspect>()
+
+        for (bucket in buckets) {
+            val (fn, sn) = namePool.pick(natId, rng)
+            val age = 15 + rng.nextInt(2)
+            val ca = (baseCa - 36 + rng.nextInt(-8, 12)).coerceIn(22, 110)
+            val isWonderkid = rng.nextDouble() < 0.08
+            val pa = if (isWonderkid) {
+                (152 + devBonus + rng.nextInt(10, 40)).coerceIn(ca + 30, 198)
+            } else {
+                (ca + 25 + devBonus / 2 + rng.nextInt(10, 40)).coerceIn(ca + 15, 178)
+            }
+            val posBlob = generatePosBlob(bucket, rng)
+            val attrBlob = generateAttrBlob(bucket, ca, rng)
+            val persBlob = generatePersBlob(rng)
+            val grade = when {
+                pa >= 155 -> "Hạng A (Thần đồng)"
+                pa >= 130 -> "Hạng B (Rất hứa hẹn)"
+                pa >= 105 -> "Hạng C (Khá)"
+                else -> "Hạng D (Cần rèn thêm)"
+            }
+            prospects.add(
+                YouthProspect(
+                    firstName = fn,
+                    secondName = sn,
+                    birthYear = seasonYear - age,
+                    nationId = natId,
+                    positionLabelVi = PositionFormatter.formatPosition(posBlob),
+                    bucket = bucket,
+                    ca = ca,
+                    pa = pa,
+                    wage = (estimateWage(ca, leagueStd) * 0.2).roundToInt().coerceAtLeast(50),
+                    value = (estimateValue(ca, age, leagueStd) * 0.6).roundToInt().coerceAtLeast(10_000),
+                    personalityVi = personalities[rng.nextInt(personalities.size)],
+                    potentialGrade = grade,
+                    posBlob = posBlob,
+                    attrBlob = attrBlob,
+                    persBlob = persBlob
+                )
+            )
+        }
+
+        val topPa = prospects.maxOfOrNull { it.pa } ?: 100
+        val preview = when {
+            topPa >= 155 -> "Thế hệ vàng! Trưởng học viện đánh giá có ít nhất 1 tài năng đặc biệt (Hạng A) đủ sức lên Đội chính."
+            topPa >= 130 -> "Lứa cầu thủ khá hứa hẹn (Hạng B) với nền tảng thể chất và tư duy tốt ở nhiều tuyến."
+            else -> "Lứa cầu thủ ở mức trung bình (Hạng C), có vài gương mặt tiềm năng cần thêm thời gian ở U18."
+        }
+        return YouthIntakeBatch(seasonYear, clubId, preview, prospects.sortedByDescending { it.pa })
+    }
+
+    fun signYouthProspectsToU18(
+        context: Context,
+        careerId: String,
+        clubId: Int,
+        seasonYear: Int,
+        selected: List<YouthProspect>
+    ): Int {
+        if (selected.isEmpty()) return 0
+        val careerDb = CareerWorldDb.getWritableDb(context, careerId)
+        var nextId = CareerWorldDb.getNextGeneratedPersonId(careerDb)
+        careerDb.beginTransaction()
+        try {
+            val stmt = careerDb.compileStatement(
+                "INSERT OR REPLACE INTO gen_people(id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, is_player, is_staff, wage, value, squad_number, ca, pa, rep, pos_blob, attr_blob, pers_blob, contract_end, squad_tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            )
+            selected.forEachIndexed { idx, p ->
+                bindPersonInsert(
+                    stmt = stmt,
+                    id = nextId++,
+                    firstName = p.firstName,
+                    secondName = p.secondName,
+                    birthYear = p.birthYear,
+                    nationId = p.nationId,
+                    clubId = clubId,
+                    job = "player",
+                    isPlayer = 1,
+                    isStaff = 0,
+                    wage = p.wage,
+                    value = p.value,
+                    squadNumber = (80 + idx).coerceIn(1, 99),
+                    ca = p.ca,
+                    pa = p.pa,
+                    rep = (p.ca * 0.6).roundToInt().coerceIn(10, 120),
+                    posBlob = p.posBlob,
+                    attrBlob = p.attrBlob,
+                    persBlob = p.persBlob,
+                    contractEnd = "${seasonYear + 3}-06-30",
+                    squadTier = CareerWorldDb.TIER_U18
+                )
+                stmt.executeInsert()
+            }
+            CareerWorldDb.setMeta(careerDb, "youth_intake_done_$seasonYear", "1")
+            careerDb.setTransactionSuccessful()
+        } finally {
+            careerDb.endTransaction()
+        }
+        return selected.size
     }
 
     fun runAnnualSeasonRollover(
@@ -435,6 +739,7 @@ object WorldGenerator {
         val retireMaxGk = rollCfg.optInt("retirementMaxAgeGk", 42)
         val toStaffChance = rollCfg.optDouble("exPlayerToStaffChance", 0.18)
         val toStaffMinRep = rollCfg.optInt("exPlayerToStaffMinRep", 110)
+        val u18PromoteAge = rollCfg.optInt("u18PromoteAge", 19)
 
         val rng = Random(careerId.hashCode().toLong() * 97L + nextYear.toLong() * 7919L)
         var retiredCount = 0
@@ -445,7 +750,7 @@ object WorldGenerator {
         try {
             val updates = ArrayList<Array<Any>>()
             careerDb.rawQuery(
-                "SELECT id, birth_year, club_id, ca, pa, rep, pos_blob, contract_end FROM gen_people WHERE is_player = 1",
+                "SELECT id, birth_year, club_id, ca, pa, rep, pos_blob, contract_end, squad_tier FROM gen_people WHERE is_player = 1",
                 null
             ).use { c ->
                 while (c.moveToNext()) {
@@ -457,6 +762,7 @@ object WorldGenerator {
                     val rep = c.getInt(5)
                     val isGk = classifyPosBucket(c.getBlob(6)) == 0
                     val contractEnd = c.getString(7) ?: ""
+                    var tier = c.getString(8) ?: CareerWorldDb.TIER_FIRST
                     val age = nextYear - birthYear
 
                     val minRet = if (isGk) retireMinGk else retireMinOut
@@ -472,17 +778,21 @@ object WorldGenerator {
                         if (rep >= toStaffMinRep && rng.nextDouble() < toStaffChance) {
                             becameStaffCount++
                             val newRole = listOf("manager", "assistant", "scout")[rng.nextInt(3)]
-                            updates.add(arrayOf(clubId, ca, newRole, 0, 1, id))
+                            updates.add(arrayOf(clubId, ca, newRole, 0, 1, CareerWorldDb.TIER_FIRST, id))
                         } else {
-                            updates.add(arrayOf(-1, ca, "retired", 0, 0, id))
+                            updates.add(arrayOf(-1, ca, "retired", 0, 0, CareerWorldDb.TIER_FIRST, id))
                         }
                         continue
                     }
 
                     if (age <= growthMaxAge && ca < pa) {
-                        ca = (ca + rng.nextInt(1, 5)).coerceAtMost(pa)
+                        ca = (ca + rng.nextInt(2, 6)).coerceAtMost(pa)
                     } else if (age > primeMaxAge) {
                         ca = (ca - rng.nextInt(1, 4)).coerceAtLeast(30)
+                    }
+
+                    if (tier == CareerWorldDb.TIER_U18 && age >= u18PromoteAge) {
+                        tier = CareerWorldDb.TIER_U21
                     }
 
                     val endYr = contractEnd.take(4).toIntOrNull() ?: (nextYear + 1)
@@ -490,12 +800,12 @@ object WorldGenerator {
                         clubId = -1
                         expiredContracts++
                     }
-                    updates.add(arrayOf(clubId, ca, "player", 1, 0, id))
+                    updates.add(arrayOf(clubId, ca, "player", 1, 0, tier, id))
                 }
             }
 
             val stmt = careerDb.compileStatement(
-                "UPDATE gen_people SET club_id = ?, ca = ?, job = ?, is_player = ?, is_staff = ? WHERE id = ?"
+                "UPDATE gen_people SET club_id = ?, ca = ?, job = ?, is_player = ?, is_staff = ?, squad_tier = ? WHERE id = ?"
             )
             for (u in updates) {
                 stmt.clearBindings()
@@ -504,7 +814,8 @@ object WorldGenerator {
                 stmt.bindString(3, u[2] as String)
                 stmt.bindLong(4, (u[3] as Int).toLong())
                 stmt.bindLong(5, (u[4] as Int).toLong())
-                stmt.bindLong(6, (u[5] as Int).toLong())
+                stmt.bindString(6, u[5] as String)
+                stmt.bindLong(7, (u[6] as Int).toLong())
                 stmt.executeUpdateDelete()
             }
 
@@ -618,22 +929,19 @@ object WorldGenerator {
             0 -> b[0] = 20
             1 -> {
                 b[2] = 20
-                val side = rng.nextInt(4)
-                when (side) {
+                when (rng.nextInt(4)) {
                     0 -> b[8] = 20
                     1 -> b[9] = 20
                     else -> b[10] = 20
                 }
             }
             2 -> {
-                val role = rng.nextInt(3)
-                when (role) {
+                when (rng.nextInt(3)) {
                     0 -> b[3] = 20
                     1 -> b[4] = 20
                     else -> b[5] = 20
                 }
-                val side = rng.nextInt(4)
-                when (side) {
+                when (rng.nextInt(4)) {
                     0 -> b[8] = 20
                     1 -> b[9] = 20
                     else -> b[10] = 20
@@ -689,7 +997,8 @@ object WorldGenerator {
         posBlob: ByteArray,
         attrBlob: ByteArray,
         persBlob: ByteArray,
-        contractEnd: String
+        contractEnd: String,
+        squadTier: String
     ) {
         stmt.clearBindings()
         stmt.bindLong(1, id.toLong())
@@ -712,5 +1021,6 @@ object WorldGenerator {
         stmt.bindBlob(18, attrBlob)
         stmt.bindBlob(19, persBlob)
         stmt.bindString(20, contractEnd)
+        stmt.bindString(21, squadTier)
     }
 }

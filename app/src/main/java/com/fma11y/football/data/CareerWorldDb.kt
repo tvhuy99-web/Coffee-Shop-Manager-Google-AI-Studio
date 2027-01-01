@@ -9,7 +9,7 @@ import com.fma11y.football.model.PlayerSummary
 import com.fma11y.football.model.PositionFormatter
 import com.fma11y.football.model.StaffSummary
 
-class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 1) {
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -49,11 +49,13 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
                 pos_blob BLOB,
                 attr_blob BLOB,
                 pers_blob BLOB,
-                contract_end TEXT DEFAULT ''
+                contract_end TEXT DEFAULT '',
+                squad_tier TEXT DEFAULT 'FIRST'
             )
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_gen_people_club ON gen_people(club_id, is_player, is_staff)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_gen_people_tier ON gen_people(club_id, squad_tier, is_player)")
 
         db.execSQL(
             """
@@ -76,6 +78,16 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
 
         db.execSQL(
             """
+            CREATE TABLE IF NOT EXISTS squad_tier_overrides (
+                person_id INTEGER PRIMARY KEY,
+                squad_tier TEXT NOT NULL DEFAULT 'FIRST',
+                u21_match_fit INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
             CREATE TABLE IF NOT EXISTS meta (
                 k TEXT PRIMARY KEY,
                 v TEXT NOT NULL
@@ -85,6 +97,21 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            runCatching {
+                db.execSQL("ALTER TABLE gen_people ADD COLUMN squad_tier TEXT DEFAULT 'FIRST'")
+            }
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_gen_people_tier ON gen_people(club_id, squad_tier, is_player)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS squad_tier_overrides (
+                    person_id INTEGER PRIMARY KEY,
+                    squad_tier TEXT NOT NULL DEFAULT 'FIRST',
+                    u21_match_fit INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent()
+            )
+        }
     }
 }
 
@@ -103,6 +130,10 @@ data class PersonOverrideRow(
 )
 
 object CareerWorldDb {
+    const val TIER_FIRST = "FIRST"
+    const val TIER_U21 = "U21"
+    const val TIER_U18 = "U18"
+
     @Volatile
     private var activeCareerId: String = ""
 
@@ -155,6 +186,58 @@ object CareerWorldDb {
         db.execSQL("INSERT OR REPLACE INTO meta(k, v) VALUES(?, ?)", arrayOf(key, value))
     }
 
+    fun getNextGeneratedPersonId(db: SQLiteDatabase): Int {
+        db.rawQuery("SELECT MAX(id) FROM gen_people", null).use { c ->
+            val maxId = if (c.moveToFirst() && !c.isNull(0)) c.getInt(0) else 999999
+            return (maxId + 1).coerceAtLeast(1_000_000)
+        }
+    }
+
+    fun loadSquadTierOverrides(): Map<Int, Pair<String, Boolean>> {
+        val db = getReadableDbIfActive() ?: return emptyMap()
+        val out = HashMap<Int, Pair<String, Boolean>>()
+        db.rawQuery("SELECT person_id, squad_tier, u21_match_fit FROM squad_tier_overrides", null).use { c ->
+            while (c.moveToNext()) {
+                out[c.getInt(0)] = (c.getString(1) ?: TIER_FIRST) to (c.getInt(2) == 1)
+            }
+        }
+        return out
+    }
+
+    fun setPlayerSquadTier(context: Context, careerId: String, personId: Int, tier: String) {
+        val db = getWritableDb(context, careerId)
+        val cleanTier = when (tier) {
+            TIER_U21 -> TIER_U21
+            TIER_U18 -> TIER_U18
+            else -> TIER_FIRST
+        }
+        val currentFit = isPlayerAvailableForU21(personId)
+        val keepFit = if (cleanTier == TIER_FIRST && currentFit) 1 else 0
+        db.execSQL(
+            "INSERT OR REPLACE INTO squad_tier_overrides(person_id, squad_tier, u21_match_fit) VALUES(?, ?, ?)",
+            arrayOf(personId, cleanTier, keepFit)
+        )
+        if (personId >= 1_000_000) {
+            db.execSQL("UPDATE gen_people SET squad_tier = ? WHERE id = ?", arrayOf(cleanTier, personId))
+        }
+    }
+
+    fun isPlayerAvailableForU21(personId: Int): Boolean {
+        val db = getReadableDbIfActive() ?: return false
+        db.rawQuery("SELECT u21_match_fit FROM squad_tier_overrides WHERE person_id = ? LIMIT 1", arrayOf(personId.toString())).use { c ->
+            return c.moveToFirst() && c.getInt(0) == 1
+        }
+    }
+
+    fun setPlayerAvailableForU21(context: Context, careerId: String, personId: Int, available: Boolean) {
+        val db = getWritableDb(context, careerId)
+        val existingTier = loadSquadTierOverrides()[personId]?.first ?: TIER_FIRST
+        db.execSQL(
+            "INSERT OR REPLACE INTO squad_tier_overrides(person_id, squad_tier, u21_match_fit) VALUES(?, ?, ?)",
+            arrayOf(personId, existingTier, if (available) 1 else 0)
+        )
+    }
+
     fun loadGeneratedClubs(context: Context, careerId: String): List<ClubInfo> {
         setActiveCareer(context, careerId)
         val db = getReadableDbIfActive() ?: return emptyList()
@@ -180,40 +263,16 @@ object CareerWorldDb {
         return out
     }
 
-    fun loadOverridesMap(): Map<Int, PersonOverrideRow> {
-        val db = getReadableDbIfActive() ?: return emptyMap()
-        val map = HashMap<Int, PersonOverrideRow>()
-        db.rawQuery(
-            "SELECT person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff FROM people_overrides",
-            null
-        ).use { c ->
-            while (c.moveToNext()) {
-                val row = PersonOverrideRow(
-                    personId = c.getInt(0),
-                    clubId = c.getInt(1),
-                    ca = c.getInt(2),
-                    pa = c.getInt(3),
-                    wage = c.getInt(4),
-                    value = c.getInt(5),
-                    contractEnd = c.getString(6) ?: "",
-                    retired = c.getInt(7) == 1,
-                    job = c.getString(8) ?: "player",
-                    isPlayer = c.getInt(9) == 1,
-                    isStaff = c.getInt(10) == 1
-                )
-                map[row.personId] = row
-            }
-        }
-        return map
-    }
-
-    fun getGeneratedSquadForClub(clubId: Int): List<PlayerSummary> {
+    fun getGeneratedSquadForClub(clubId: Int, tierFilter: String? = null): List<PlayerSummary> {
         val db = getReadableDbIfActive() ?: return emptyList()
         val out = mutableListOf<PlayerSummary>()
-        db.rawQuery(
-            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM gen_people WHERE club_id = ? AND is_player = 1 ORDER BY ca DESC, second_name ASC",
-            arrayOf(clubId.toString())
-        ).use { c ->
+        val sql = if (tierFilter != null) {
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM gen_people WHERE club_id = ? AND is_player = 1 AND squad_tier = ? ORDER BY ca DESC, second_name ASC"
+        } else {
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM gen_people WHERE club_id = ? AND is_player = 1 ORDER BY ca DESC, second_name ASC"
+        }
+        val args = if (tierFilter != null) arrayOf(clubId.toString(), tierFilter) else arrayOf(clubId.toString())
+        db.rawQuery(sql, args).use { c ->
             while (c.moveToNext()) {
                 val common = c.getString(3) ?: ""
                 val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
