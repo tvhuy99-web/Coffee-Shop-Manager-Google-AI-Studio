@@ -1,0 +1,184 @@
+{"_": "Each country's own national papers and football magazines (press.js prPaper, EXTRAS.national_papers; docs/extras.md): name, kind (sports: a sports paper, daily; daily: another daily; magazine; sunday: read on Sundays only), the first and last year it is named (a paper that lives on online keeps its name). own: how a language writes it (eng: without its article, after the sentence's own). as: another name of a nation in some database.",
+"as": {"Serbia": "Yugoslavia"},
+"nations": {
+  "Argentina": [
+    {"name": "Olé", "kind": "sports", "from": 1996},
+    {"name": "Clarín", "kind": "daily", "from": 1945},
+    {"name": "Crónica", "kind": "daily", "from": 1963},
+    {"name": "El Gráfico", "kind": "magazine", "from": 1919, "to": 2017}],
+  "Australia": [
+    {"name": "Sun News-Pictorial", "kind": "daily", "from": 1922, "to": 1990},
+    {"name": "Herald Sun", "kind": "daily", "from": 1991},
+    {"name": "Sydney Morning Herald", "kind": "daily", "from": 1831},
+    {"name": "Soccer World", "kind": "magazine", "from": 1957, "to": 1982},
+    {"name": "Soccer Action", "kind": "magazine", "from": 1976, "to": 1987},
+    {"name": "Australian Soccer Weekly", "kind": "magazine", "from": 1980, "to": 1991}],
+  "Austria": [
+    {"name": "Kronen Zeitung", "kind": "daily", "from": 1959},
+    {"name": "Kurier", "kind": "daily", "from": 1954},
+    {"name": "Sport-Woche", "kind": "magazine", "from": 1999, "to": 2015}],
+  "Belgium": [
+    {"name": "Het Nieuwsblad", "kind": "daily", "from": 1929},
+    {"name": "Het Laatste Nieuws", "kind": "daily", "from": 1888},
+    {"name": "La Dernière Heure", "kind": "daily", "from": 1906, "own": {"eng": "Dernière Heure"}},
+    {"name": "Sport Magazine", "kind": "magazine", "from": 1980, "to": 2000},
+    {"name": "Sport/Foot Magazine", "kind": "magazine", "from": 2001}],
+  "Brazil": [
+    {"name": "Jornal dos Sports", "kind": "sports", "from": 1931, "to": 2010},
+    {"name": "A Gazeta Esportiva", "kind": "sports", "from": 1947, "to": 2001},
+    {"name": "Lance!", "kind": "sports", "from": 1997},
+    {"name": "O Globo", "kind": "daily", "from": 1925},
+    {"name": "Placar", "kind": "magazine", "from": 1970}],
+  "Chile": [
+    {"name": "La Tercera", "kind": "daily", "from": 1950},
+    {"name": "El Mercurio", "kind": "daily", "from": 1900},
+    {"name": "La Cuarta", "kind": "daily", "from": 1984},
+    {"name": "Estadio", "kind": "magazine", "from": 1941, "to": 1982},
+    {"name": "Deporte Total", "kind": "magazine", "from": 1981, "to": 1989}],
+  "Croatia": [
+    {"name": "Sportske novosti", "kind": "sports", "from": 1962},
+    {"name": "Vecernji list", "kind": "daily", "from": 1959, "own": {"cro": "Večernji list", "ser": "Večernji list"}},
+    {"name": "Jutarnji list", "kind": "daily", "from": 1998}],
+  "Czech Republic": [
+    {"name": "Ceskoslovenský sport", "kind": "sports", "from": 1953, "to": 1992},
+    {"name": "Sport", "kind": "sports", "from": 1993},
+    {"name": "Mladá fronta", "kind": "daily", "from": 1945, "to": 1989},
+    {"name": "Mladá fronta DNES", "kind": "daily", "from": 1990},
+    {"name": "Stadion", "kind": "magazine", "from": 1953, "to": 2002},
+    {"name": "Gól", "kind": "magazine", "from": 1969, "to": 2013}],
+  "Denmark": [
+    {"name": "Ekstra Bladet", "kind": "daily", "from": 1904},
+    {"name": "B.T.", "kind": "daily", "from": 1916},
+    {"name": "Politiken", "kind": "daily", "from": 1884},
+    {"name": "Tipsbladet", "kind": "magazine", "from": 1948}],
+  "East Germany": [
+    {"name": "Deutsches Sportecho", "kind": "sports", "from": 1947, "to": 1991},
+    {"name": "Neues Deutschland", "kind": "daily", "from": 1946},
+    {"name": "Junge Welt", "kind": "daily", "from": 1947},
+    {"name": "Die neue Fußballwoche", "kind": "magazine", "from": 1949, "to": 1991, "own": {"eng": "Fußballwoche"}}],
+  "England": [
+    {"name": "Guardian", "kind": "daily", "from": 1821},
+    {"name": "Daily Telegraph", "kind": "daily", "from": 1855},
+    {"name": "Daily Star", "kind": "daily", "from": 1978},
+    {"name": "Observer", "kind": "sunday", "from": 1791},
+    {"name": "People", "kind": "sunday", "from": 1881},
+    {"name": "Sunday Mirror", "kind": "sunday", "from": 1963},
+    {"name": "Sunday Telegraph", "kind": "sunday", "from": 1961}],
+  "Finland": [
+    {"name": "Helsingin Sanomat", "kind": "daily", "from": 1904},
+    {"name": "Ilta-Sanomat", "kind": "daily", "from": 1932},
+    {"name": "Iltalehti", "kind": "daily", "from": 1980},
+    {"name": "Urheilulehti", "kind": "magazine", "from": 1898}],
+  "France": [
+    {"name": "L'Équipe", "kind": "sports", "from": 1946},
+    {"name": "Le Parisien libéré", "kind": "daily", "from": 1944, "to": 1985},
+    {"name": "Le Parisien", "kind": "daily", "from": 1986},
+    {"name": "France Football", "kind": "magazine", "from": 1946}],
+  "Germany": [
+    {"name": "Bild", "kind": "daily", "from": 1952},
+    {"name": "Süddeutsche Zeitung", "kind": "daily", "from": 1945},
+    {"name": "Kicker", "kind": "magazine", "from": 1920},
+    {"name": "Sport Bild", "kind": "magazine", "from": 1988}],
+  "Greece": [
+    {"name": "Fos ton Spor", "kind": "sports", "from": 1956, "own": {"gre": "Φως των Σπορ"}},
+    {"name": "Athlitiki Icho", "kind": "sports", "from": 1945, "to": 2007, "own": {"gre": "Αθλητική Ηχώ"}},
+    {"name": "Sportime", "kind": "sports", "from": 1994},
+    {"name": "SportDay", "kind": "sports", "from": 2003}],
+  "Holland": [
+    {"name": "De Telegraaf", "kind": "daily", "from": 1893, "own": {"eng": "Telegraaf"}},
+    {"name": "Algemeen Dagblad", "kind": "daily", "from": 1946},
+    {"name": "Voetbal International", "kind": "magazine", "from": 1965}],
+  "Italy": [
+    {"name": "La Gazzetta dello Sport", "kind": "sports", "from": 1896, "own": {"eng": "Gazzetta dello Sport"}},
+    {"name": "Corriere dello Sport", "kind": "sports", "from": 1924},
+    {"name": "Tuttosport", "kind": "sports", "from": 1945},
+    {"name": "Guerin Sportivo", "kind": "magazine", "from": 1912}],
+  "Japan": [
+    {"name": "Nikkan Sports", "kind": "sports", "from": 1946},
+    {"name": "Sports Nippon", "kind": "sports", "from": 1949},
+    {"name": "Sports Hochi", "kind": "sports", "from": 1949},
+    {"name": "Sankei Sports", "kind": "sports", "from": 1955},
+    {"name": "Soccer Magazine", "kind": "magazine", "from": 1966}],
+  "Mexico": [
+    {"name": "Esto", "kind": "sports", "from": 1941},
+    {"name": "La Afición", "kind": "sports", "from": 1933, "to": 1999},
+    {"name": "Ovaciones", "kind": "daily", "from": 1951},
+    {"name": "Récord", "kind": "sports", "from": 2002}],
+  "Northern Ireland": [
+    {"name": "Belfast Telegraph", "kind": "daily", "from": 1870},
+    {"name": "News Letter", "kind": "daily", "from": 1737},
+    {"name": "Irish News", "kind": "daily", "from": 1891}],
+  "Norway": [
+    {"name": "VG", "kind": "daily", "from": 1945},
+    {"name": "Dagbladet", "kind": "daily", "from": 1869},
+    {"name": "Aftenposten", "kind": "daily", "from": 1860}],
+  "Poland": [
+    {"name": "Przeglad Sportowy", "kind": "sports", "from": 1921, "own": {"pol": "Przegląd Sportowy"}},
+    {"name": "Sport", "kind": "sports", "from": 1945},
+    {"name": "Tempo", "kind": "sports", "from": 1948, "to": 2005},
+    {"name": "Pilka Nozna", "kind": "magazine", "from": 1956, "own": {"pol": "Piłka Nożna"}}],
+  "Portugal": [
+    {"name": "A Bola", "kind": "sports", "from": 1945},
+    {"name": "Record", "kind": "sports", "from": 1949},
+    {"name": "O Jogo", "kind": "sports", "from": 1985},
+    {"name": "Gazeta dos Desportos", "kind": "sports", "from": 1981, "to": 1995}],
+  "Republic of Ireland": [
+    {"name": "Irish Independent", "kind": "daily", "from": 1905},
+    {"name": "Irish Press", "kind": "daily", "from": 1931, "to": 1995},
+    {"name": "Irish Times", "kind": "daily", "from": 1859},
+    {"name": "Evening Herald", "kind": "daily", "from": 1891, "to": 2012}],
+  "Romania": [
+    {"name": "Sportul Popular", "kind": "sports", "from": 1945, "to": 1966},
+    {"name": "Sportul", "kind": "sports", "from": 1967, "to": 1989},
+    {"name": "Gazeta Sporturilor", "kind": "sports", "from": 1990},
+    {"name": "ProSport", "kind": "sports", "from": 1997}],
+  "Russia": [
+    {"name": "Sovetsky Sport", "kind": "sports", "from": 1946},
+    {"name": "Sport-Express", "kind": "sports", "from": 1991},
+    {"name": "Futbol", "kind": "magazine", "from": 1960, "to": 2019}],
+  "Scotland": [
+    {"name": "Glasgow Herald", "kind": "daily", "from": 1783, "to": 1991},
+    {"name": "Herald", "kind": "daily", "from": 1992},
+    {"name": "Daily Record", "kind": "daily", "from": 1895},
+    {"name": "Scotsman", "kind": "daily", "from": 1817},
+    {"name": "Sunday Mail", "kind": "sunday", "from": 1919}],
+  "South Korea": [
+    {"name": "Ilgan Sports", "kind": "sports", "from": 1969},
+    {"name": "Sports Seoul", "kind": "sports", "from": 1985},
+    {"name": "Sports Chosun", "kind": "sports", "from": 1990},
+    {"name": "Chosun Ilbo", "kind": "daily", "from": 1920},
+    {"name": "Best Eleven", "kind": "magazine", "from": 1996}],
+  "Spain": [
+    {"name": "Marca", "kind": "sports", "from": 1938},
+    {"name": "AS", "kind": "sports", "from": 1967},
+    {"name": "El Mundo Deportivo", "kind": "sports", "from": 1906, "to": 1999},
+    {"name": "Mundo Deportivo", "kind": "sports", "from": 2000},
+    {"name": "Sport", "kind": "sports", "from": 1979},
+    {"name": "Don Balón", "kind": "magazine", "from": 1975, "to": 2011}],
+  "Sweden": [
+    {"name": "Aftonbladet", "kind": "daily", "from": 1830},
+    {"name": "Expressen", "kind": "daily", "from": 1944},
+    {"name": "Dagens Nyheter", "kind": "daily", "from": 1864}],
+  "Switzerland": [
+    {"name": "Sport", "kind": "sports", "from": 1920, "to": 1999},
+    {"name": "Blick", "kind": "daily", "from": 1959},
+    {"name": "Le Matin", "kind": "daily", "from": 1893}],
+  "Turkey": [
+    {"name": "Hürriyet", "kind": "daily", "from": 1948},
+    {"name": "Milliyet", "kind": "daily", "from": 1950},
+    {"name": "Fotospor", "kind": "sports", "from": 1989, "to": 2011},
+    {"name": "Fotomaç", "kind": "sports", "from": 1991},
+    {"name": "Fanatik", "kind": "sports", "from": 1995}],
+  "United States": [
+    {"name": "New York Times", "kind": "daily", "from": 1851},
+    {"name": "USA Today", "kind": "daily", "from": 1982},
+    {"name": "Soccer America", "kind": "magazine", "from": 1971}],
+  "Wales": [
+    {"name": "Western Mail", "kind": "daily", "from": 1869},
+    {"name": "Wales on Sunday", "kind": "sunday", "from": 1989}],
+  "Yugoslavia": [
+    {"name": "Sport", "kind": "sports", "from": 1952, "to": 2016},
+    {"name": "Sportski zurnal", "kind": "sports", "from": 1990, "own": {"cro": "Sportski žurnal", "ser": "Sportski žurnal"}},
+    {"name": "Vecernje novosti", "kind": "daily", "from": 1953, "own": {"cro": "Večernje novosti", "ser": "Večernje novosti"}},
+    {"name": "Politika", "kind": "daily", "from": 1904},
+    {"name": "Tempo", "kind": "magazine", "from": 1966, "to": 2004}]}}

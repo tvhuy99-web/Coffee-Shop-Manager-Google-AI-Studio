@@ -16,7 +16,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
+import com.fma11y.football.data.CalendarDataRepository
 import com.fma11y.football.data.CareerStore
+import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.NewsGenerator
 import com.fma11y.football.data.NewsStore
@@ -26,6 +28,9 @@ import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.data.WorldCatalog
 import com.fma11y.football.model.CareerInboxState
 import com.fma11y.football.model.CareerNewsItem
+import com.fma11y.football.model.LeagueFixture
+import com.fma11y.football.model.LeagueSeasonState
+import com.fma11y.football.model.LeagueTableMode
 import com.fma11y.football.model.NewsCategory
 import com.fma11y.football.model.PlayerFormatters
 import com.fma11y.football.model.SavedCareerSummary
@@ -37,8 +42,10 @@ class GameMainActivity : AppCompatActivity() {
 
     private lateinit var careerStore: CareerStore
     private lateinit var newsStore: NewsStore
+    private lateinit var leagueEngine: LeagueEngine
     private lateinit var inboxState: CareerInboxState
     private var career: SavedCareerSummary? = null
+    private var userSeasonState: LeagueSeasonState? = null
 
     private lateinit var screenHeading: TextView
     private lateinit var statusCard: TextView
@@ -62,7 +69,10 @@ class GameMainActivity : AppCompatActivity() {
 
         val startYear = career?.season?.substringBefore("/")?.toIntOrNull() ?: 2026
         newsStore = NewsStore(this, career?.id ?: "")
+        leagueEngine = LeagueEngine(this, career?.id ?: "")
         inboxState = newsStore.load(startYear)
+        ensureUserLeagueSeason()
+
         if (inboxState.items.isEmpty()) {
             career?.let {
                 NewsGenerator.generateInitialCareerNews(this, it, resolveUserClubId(), inboxState)
@@ -133,13 +143,46 @@ class GameMainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ensureUserLeagueSeason()
         val c = career ?: return
-        val latest = MatchHistoryStore(this, c.id).getLatest() ?: return
-        val added = NewsGenerator.generatePostMatchNews(this, c, resolveUserClubId(), inboxState, latest)
-        if (added.isNotEmpty()) {
-            newsStore.save(inboxState)
+        val clubId = resolveUserClubId()
+        val latest = MatchHistoryStore(this, c.id).getLatest()
+        var dirty = false
+        if (latest != null) {
+            userSeasonState?.let { st ->
+                if (leagueEngine.recordUserMatchAndSimulateRound(st, clubId, latest)) {
+                    dirty = true
+                }
+            }
+            val added = NewsGenerator.generatePostMatchNews(this, c, clubId, inboxState, latest)
+            if (added.isNotEmpty()) {
+                newsStore.save(inboxState)
+                dirty = true
+            }
+        }
+        if (dirty) {
             refreshInboxState()
         }
+    }
+
+    private fun resolveUserDivisionId(): String {
+        val clubId = resolveUserClubId()
+        return WorldCatalog.clubById("c_$clubId")?.divisionId
+            ?: WorldCatalog.divisions.firstOrNull()?.id.orEmpty()
+    }
+
+    private fun currentSeasonStartYear(): Int {
+        return if (inboxState.currentMonth >= 7) inboxState.currentYear else (inboxState.currentYear - 1).coerceAtLeast(2026)
+    }
+
+    private fun ensureUserLeagueSeason() {
+        val divId = resolveUserDivisionId()
+        if (divId.isBlank()) return
+        userSeasonState = leagueEngine.loadOrCreateDivision(divId, currentSeasonStartYear())
+    }
+
+    private fun currentEpochDay(): Int {
+        return NewsStore.toEpochDay(inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay)
     }
 
     private fun buildInboxTab(): LinearLayout {
@@ -199,6 +242,33 @@ class GameMainActivity : AppCompatActivity() {
             putExtra(SquadListActivity.EXTRA_CAREER_ID, c?.id ?: "")
             putExtra(SquadListActivity.EXTRA_CLUB_ID, clubId)
             putExtra(SquadListActivity.EXTRA_CLUB_NAME, WorldCatalog.clubNameByIntId(clubId))
+        }
+        startActivity(intent)
+    }
+
+    private fun openLeagueTable() {
+        val intent = Intent(this, LeagueTableActivity::class.java).apply {
+            putExtra(LeagueTableActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(LeagueTableActivity.EXTRA_DIVISION_ID, resolveUserDivisionId())
+            putExtra(LeagueTableActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(LeagueTableActivity.EXTRA_SEASON_YEAR, currentSeasonStartYear())
+            putExtra(LeagueTableActivity.EXTRA_CURRENT_EPOCH_DAY, currentEpochDay())
+        }
+        startActivity(intent)
+    }
+
+    private fun openFixtures() {
+        val clubId = resolveUserClubId()
+        if (clubId <= 0) {
+            TalkBackHelpers.announce(screenHeading, "Bạn chưa dẫn dắt câu lạc bộ nào.")
+            return
+        }
+        val intent = Intent(this, FixturesActivity::class.java).apply {
+            putExtra(FixturesActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(FixturesActivity.EXTRA_DIVISION_ID, resolveUserDivisionId())
+            putExtra(FixturesActivity.EXTRA_CLUB_ID, clubId)
+            putExtra(FixturesActivity.EXTRA_SEASON_YEAR, currentSeasonStartYear())
+            putExtra(FixturesActivity.EXTRA_CURRENT_EPOCH_DAY, currentEpochDay())
         }
         startActivity(intent)
     }
@@ -276,10 +346,26 @@ class GameMainActivity : AppCompatActivity() {
         return oppId to oppName
     }
 
+    private fun launchFixtureMatch(fx: LeagueFixture) {
+        val intent = Intent(this, LiveMatchActivity::class.java).apply {
+            putExtra(LiveMatchActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, fx.homeClubId)
+            putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, fx.homeName)
+            putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, fx.awayClubId)
+            putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_NAME, fx.awayName)
+        }
+        startActivity(intent)
+    }
+
     private fun openNextMatch() {
         val clubId = resolveUserClubId()
         if (clubId <= 0) {
             TalkBackHelpers.announce(screenHeading, "Bạn chưa dẫn dắt câu lạc bộ nào.")
+            return
+        }
+        val scheduled = userSeasonState?.let { leagueEngine.getNextFixtureForClub(it, clubId) }
+        if (scheduled != null) {
+            launchFixtureMatch(scheduled)
             return
         }
         val (oppId, oppName) = pickOpponentClub(clubId)
@@ -323,13 +409,18 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         layout.addView(
-            TalkBackHelpers.makeActionButton(this, getString(R.string.game_last_match), R.color.bg_surface) {
-                openLastMatchReport()
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_fixtures), R.color.bg_surface) {
+                openFixtures()
             }
         )
         layout.addView(
-            TalkBackHelpers.makeActionButton(this, getString(R.string.game_fixtures), R.color.bg_surface) {
-                showPendingFeatureDialog(getString(R.string.game_fixtures))
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_leagues_table), R.color.bg_surface) {
+                openLeagueTable()
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, getString(R.string.game_last_match), R.color.bg_surface) {
+                openLastMatchReport()
             }
         )
         return layout
@@ -395,7 +486,7 @@ class GameMainActivity : AppCompatActivity() {
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_leagues_table), R.color.bg_surface) {
-                showPendingFeatureDialog(getString(R.string.game_leagues_table))
+                openLeagueTable()
             }
         )
         layout.addView(
@@ -422,6 +513,7 @@ class GameMainActivity : AppCompatActivity() {
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_save), R.color.bg_button_primary) {
                 newsStore.save(inboxState)
+                userSeasonState?.let { leagueEngine.saveDivision(it) }
                 career?.let { careerStore.saveCareer(it.copy(createdAtMillis = System.currentTimeMillis())) }
                 TalkBackHelpers.announce(screenHeading, getString(R.string.game_saved_notice))
                 AlertDialog.Builder(this)
@@ -524,6 +616,7 @@ class GameMainActivity : AppCompatActivity() {
 
     private fun refreshInboxState() {
         val c = career
+        val clubId = resolveUserClubId()
         val dateText = NewsStore.formatDateVi(
             inboxState.currentYear,
             inboxState.currentMonth,
@@ -535,17 +628,45 @@ class GameMainActivity : AppCompatActivity() {
         val unreadCount = inboxState.unreadCount()
         val importantUnread = inboxState.items.count { it.isImportantUnread() }
 
-        val summary = "$dateText\nĐội: $role\n" +
+        val st = userSeasonState
+        val matchdayFx = if (st != null && clubId > 0) leagueEngine.getMatchdayFixture(st, clubId, currentEpochDay()) else null
+        val nextFx = if (st != null && clubId > 0) leagueEngine.getNextFixtureForClub(st, clubId) else null
+
+        val rankLine = if (st != null && clubId > 0) {
+            val divInfo = WorldCatalog.divisionById(st.divisionId)
+            val rules = CalendarDataRepository.getLeagueRules(this, st.divisionId, st.divisionName, divInfo?.tier ?: 1, st.clubIds.size)
+            val rows = leagueEngine.computeStandings(st, rules, LeagueTableMode.OVERALL)
+            val myRow = rows.firstOrNull { it.clubId == clubId }
+            if (myRow != null) "Hạng ${myRow.position}/${rows.size} (${myRow.pts} đ)" else "Chưa xếp hạng"
+        } else {
+            "Chưa xếp hạng"
+        }
+
+        val nextLine = if (nextFx != null) {
+            val isH = nextFx.homeClubId == clubId
+            val opp = if (isH) nextFx.awayName else nextFx.homeName
+            "Vòng ${nextFx.round}: vs $opp (${if (isH) "Nhà" else "Khách"}, ${nextFx.dateLabelVi})"
+        } else {
+            "Đã xong lịch mùa giải"
+        }
+
+        val summary = "$dateText\nĐội: $role • $rankLine\nTrận tới: $nextLine\n" +
             "BLĐ: ${inboxState.boardConfidence}% • CĐV: ${inboxState.fanConfidence}% • Phòng thay đồ: ${inboxState.lockerMorale}%\n" +
-            "Cần trả lời: $pendingCount • Chưa đọc: $unreadCount • Tổng tin: ${inboxState.items.size}"
+            "Cần trả lời: $pendingCount • Chưa đọc: $unreadCount"
         statusCard.text = "Trạng thái sự nghiệp\n$summary"
-        statusCard.contentDescription = "Trạng thái sự nghiệp. $dateText. Đội $role. Niềm tin ban lãnh đạo ${inboxState.boardConfidence} phần trăm, cổ động viên ${inboxState.fanConfidence} phần trăm, tinh thần phòng thay đồ ${inboxState.lockerMorale} phần trăm. Cần trả lời $pendingCount tin, chưa đọc $unreadCount tin."
+        statusCard.contentDescription = "Trạng thái sự nghiệp. $dateText. Đội $role. $rankLine. Trận kế tiếp $nextLine. Niềm tin ban lãnh đạo ${inboxState.boardConfidence} phần trăm, cổ động viên ${inboxState.fanConfidence} phần trăm. Cần trả lời $pendingCount tin, chưa đọc $unreadCount tin."
 
         when {
             pendingCount > 0 -> {
                 val label = "Cần trả lời ngay ($pendingCount tin)"
                 continueActionButton.text = label
                 continueActionButton.contentDescription = "$label. Phải xử lý trước khi qua ngày."
+                continueActionButton.setBackgroundColor(ContextCompat.getColor(this, R.color.bg_button_danger))
+            }
+            matchdayFx != null -> {
+                val label = "Vào trận Vòng ${matchdayFx.round}: ${matchdayFx.homeName} gặp ${matchdayFx.awayName}"
+                continueActionButton.text = label
+                continueActionButton.contentDescription = "Hôm nay là ngày thi đấu. $label."
                 continueActionButton.setBackgroundColor(ContextCompat.getColor(this, R.color.bg_button_danger))
             }
             importantUnread > 0 -> {
@@ -586,10 +707,7 @@ class GameMainActivity : AppCompatActivity() {
             }
             val answeredTag = if (item.chosenOptionId != null) " • Đã xử lý" else ""
             val rowText = "$badge ${item.title}\n${item.sender} • ${item.category.labelVi} • ${item.dateLabelVi}$answeredTag"
-            val bgColor = when {
-                item.isMustRespondPending() -> R.color.bg_button
-                else -> R.color.bg_surface
-            }
+            val bgColor = if (item.isMustRespondPending()) R.color.bg_button else R.color.bg_surface
             val btn = TalkBackHelpers.makeActionButton(this, rowText, bgColor) {
                 openNewsDialog(item)
             }
@@ -610,6 +728,12 @@ class GameMainActivity : AppCompatActivity() {
             openNewsDialog(nextMustRespond)
             return
         }
+        val clubId = resolveUserClubId()
+        val matchdayFx = userSeasonState?.let { leagueEngine.getMatchdayFixture(it, clubId, currentEpochDay()) }
+        if (matchdayFx != null) {
+            launchFixtureMatch(matchdayFx)
+            return
+        }
         val nextImportantUnread = inboxState.items.firstOrNull { it.isImportantUnread() }
         if (nextImportantUnread != null) {
             openNewsDialog(nextImportantUnread)
@@ -617,8 +741,12 @@ class GameMainActivity : AppCompatActivity() {
         }
 
         NewsStore.advanceOneDay(inboxState)
+        ensureUserLeagueSeason()
+        val epoch = currentEpochDay()
+        userSeasonState?.let { leagueEngine.simulatePastFixtures(it, clubId, epoch) }
+
         val added = career?.let {
-            NewsGenerator.generateDailyNews(this, it, resolveUserClubId(), inboxState)
+            NewsGenerator.generateDailyNews(this, it, clubId, inboxState)
         } ?: emptyList()
         newsStore.save(inboxState)
         refreshInboxState()
@@ -629,11 +757,12 @@ class GameMainActivity : AppCompatActivity() {
             inboxState.currentDay,
             inboxState.currentSlice
         )
+        val newMatchday = userSeasonState?.let { leagueEngine.getMatchdayFixture(it, clubId, epoch) }
         val pending = inboxState.pendingMustRespondCount()
-        val announcement = if (pending > 0) {
-            "Đã sang $dateText. Có ${added.size} tin mới, trong đó $pending tin cần trả lời ngay."
-        } else {
-            "Đã sang $dateText. Có ${added.size} tin mới."
+        val announcement = when {
+            newMatchday != null -> "Đã sang $dateText. Hôm nay là ngày thi đấu Vòng ${newMatchday.round}: ${newMatchday.homeName} gặp ${newMatchday.awayName}."
+            pending > 0 -> "Đã sang $dateText. Có ${added.size} tin mới, trong đó $pending tin cần trả lời ngay."
+            else -> "Đã sang $dateText. Có ${added.size} tin mới."
         }
         TalkBackHelpers.announce(continueActionButton, announcement)
     }

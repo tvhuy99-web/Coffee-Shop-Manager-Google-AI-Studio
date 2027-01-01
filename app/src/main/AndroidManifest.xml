@@ -35,11 +35,13 @@
         <activity android:name=".ui.ExtraLeaguesActivity" android:exported="false" />
         <activity android:name=".ui.NewGameTeamActivity" android:exported="false" />
         <activity android:name=".ui.NewGameConfirmActivity" android:exported="false" />
-            <activity android:name=".ui.GameMainActivity" android:exported="false" />
+        <activity android:name=".ui.GameMainActivity" android:exported="false" />
         <activity android:name=".ui.SquadListActivity" android:exported="false" />
         <activity android:name=".ui.PlayerProfileActivity" android:exported="false" />
         <activity android:name=".ui.TacticsActivity" android:exported="false" />
         <activity android:name=".ui.LiveMatchActivity" android:exported="false" />
+        <activity android:name=".ui.LeagueTableActivity" android:exported="false" />
+        <activity android:name=".ui.FixturesActivity" android:exported="false" />
         <activity android:name=".ui.QuickTestActivity" android:exported="false" />
         <activity android:name=".ui.LogActivity" android:exported="false" />
     </application>
