@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:label="@string/app_name"
+        android:supportsRtl="false"
+        android:theme="@style/Theme.FmA11y">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".ui.SettingsActivity" android:exported="false" />
+        <activity android:name=".ui.TtsSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.AudioSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.DataSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.MatchSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.GameplaySettingsActivity" android:exported="false" />
+        <activity android:name=".ui.SystemSettingsActivity" android:exported="false" />
+
+        <activity android:name=".ui.NewGameProfileActivity" android:exported="false" />
+        <activity android:name=".ui.NewGameSeasonActivity" android:exported="false" />
+        <activity android:name=".ui.ExtraLeaguesActivity" android:exported="false" />
+        <activity android:name=".ui.NewGameTeamActivity" android:exported="false" />
+        <activity android:name=".ui.NewGameConfirmActivity" android:exported="false" />
+            <activity android:name=".ui.GameMainActivity" android:exported="false" />
+        <activity android:name=".ui.SquadListActivity" android:exported="false" />
+        <activity android:name=".ui.PlayerProfileActivity" android:exported="false" />
+        <activity android:name=".ui.TacticsActivity" android:exported="false" />
+        <activity android:name=".ui.LiveMatchActivity" android:exported="false" />
+        <activity android:name=".ui.QuickTestActivity" android:exported="false" />
+    </application>
+</manifest>

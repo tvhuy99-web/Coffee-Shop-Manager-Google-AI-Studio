@@ -1,0 +1,76 @@
+package com.fma11y.football.data
+
+import android.content.Context
+import com.fma11y.football.model.SavedCareerSummary
+import org.json.JSONArray
+import org.json.JSONObject
+
+class CareerStore(context: Context) {
+    private val prefs = context.getSharedPreferences("fm_a11y_careers", Context.MODE_PRIVATE)
+    private val settingsStore = SettingsStore(context)
+
+    fun loadAll(): List<SavedCareerSummary> {
+        val raw = prefs.getString("careers_json", "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+        val list = mutableListOf<SavedCareerSummary>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            list.add(
+                SavedCareerSummary(
+                    id = obj.optString("id"),
+                    saveName = obj.optString("saveName"),
+                    managerFullName = obj.optString("managerFullName"),
+                    managerNationality = obj.optString("managerNationality"),
+                    season = obj.optString("season"),
+                    roleSummary = obj.optString("roleSummary"),
+                    leaguesSummary = obj.optString("leaguesSummary"),
+                    databaseSizeLabel = obj.optString("databaseSizeLabel"),
+                    useRealPlayers = obj.optBoolean("useRealPlayers", true),
+                    attributeMasking = obj.optBoolean("attributeMasking", true),
+                    createdAtMillis = obj.optLong("createdAtMillis", 0L),
+                    clubId = obj.optInt("clubId", -1)
+                )
+            )
+        }
+        return list.sortedByDescending { it.createdAtMillis }
+    }
+
+    fun saveCareer(item: SavedCareerSummary) {
+        val current = loadAll().filterNot { it.id == item.id }.toMutableList()
+        current.add(0, item)
+        writeAll(current)
+        val data = settingsStore.loadData()
+        settingsStore.saveData(data.copy(lastSaveLabel = "${item.saveName} (${item.season})"))
+    }
+
+    fun deleteCareer(id: String) {
+        val remaining = loadAll().filterNot { it.id == id }
+        writeAll(remaining)
+        val data = settingsStore.loadData()
+        val nextLabel = remaining.firstOrNull()?.let { "${it.saveName} (${it.season})" } ?: ""
+        settingsStore.saveData(data.copy(lastSaveLabel = nextLabel))
+    }
+
+    private fun writeAll(items: List<SavedCareerSummary>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("saveName", item.saveName)
+                    put("managerFullName", item.managerFullName)
+                    put("managerNationality", item.managerNationality)
+                    put("season", item.season)
+                    put("roleSummary", item.roleSummary)
+                    put("leaguesSummary", item.leaguesSummary)
+                    put("databaseSizeLabel", item.databaseSizeLabel)
+                    put("useRealPlayers", item.useRealPlayers)
+                    put("attributeMasking", item.attributeMasking)
+                    put("createdAtMillis", item.createdAtMillis)
+                    put("clubId", item.clubId)
+                }
+            )
+        }
+        prefs.edit().putString("careers_json", arr.toString()).apply()
+    }
+}

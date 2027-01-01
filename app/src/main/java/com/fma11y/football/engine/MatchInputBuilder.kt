@@ -1,0 +1,794 @@
+package com.fma11y.football.engine
+
+import android.content.Context
+import com.fma11y.football.data.PlayerDatabase
+import com.fma11y.football.data.TacticsRepository
+import com.fma11y.football.data.TacticsStore
+import com.fma11y.football.data.WorldExtraRepository
+import com.fma11y.football.model.CmSlotSpec
+import com.fma11y.football.model.CmTacticPreset
+import com.fma11y.football.model.CmTeamInstructions
+import com.fma11y.football.model.LivePlayerState
+import com.fma11y.football.model.MatchEventMetadata
+import com.fma11y.football.model.MatchEventPayload
+import com.fma11y.football.model.PlayerDetail
+import com.fma11y.football.model.PlayerSummary
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.random.Random
+
+data class PreparedMatchBundle(
+    val matchId: String,
+    val seed: Long,
+    val homeClubId: Int,
+    val awayClubId: Int,
+    val homeClubName: String,
+    val awayClubName: String,
+    val refereeName: String,
+    val stadiumName: String,
+    val attendance: Int,
+    val weatherCode: String,
+    val weatherVi: String,
+    val homePreset: CmTacticPreset,
+    val awayPreset: CmTacticPreset,
+    val homeInstructions: CmTeamInstructions,
+    val awayInstructions: CmTeamInstructions,
+    val homePlayers: MutableList<LivePlayerState>,
+    val awayPlayers: MutableList<LivePlayerState>,
+    val matchInputJson: String
+)
+
+object MatchInputBuilder {
+    private val attrKeys = arrayOf(
+        "acceleration", "aggression", "agility", "anticipation", "balance", "bravery",
+        "consistency", "corners", "crossing", "decisions", "dirtiness", "dribbling",
+        "finishing", "flair", "free_kicks", "handling", "heading", "important_matches",
+        "injury_proneness", "jumping", "influence", "left_foot", "long_shots", "marking",
+        "off_the_ball", "natural_fitness", "one_on_ones", "pace", "passing", "penalties",
+        "positioning", "reflexes", "right_foot", "stamina", "strength", "tackling",
+        "teamwork", "technique", "throw_ins", "versatility", "creativity", "work_rate"
+    )
+
+    private val persKeys = arrayOf(
+        "adaptability", "ambition", "determination", "loyalty",
+        "pressure", "professionalism", "sportsmanship", "temperament"
+    )
+
+    fun prepareMatch(
+        context: Context,
+        careerId: String,
+        homeClubId: Int,
+        homeClubName: String,
+        awayClubId: Int,
+        awayClubName: String,
+        homePresetOverride: String? = null,
+        awayPresetOverride: String? = null,
+        homeInstructionsOverride: CmTeamInstructions? = null,
+        awayInstructionsOverride: CmTeamInstructions? = null,
+        knockoutRules: Boolean = false,
+        fixedSeed: Long? = null,
+        fastBatchMode: Boolean = false
+    ): PreparedMatchBundle {
+        val seed = fixedSeed ?: System.currentTimeMillis()
+        val rng = Random(seed)
+        val matchId = "m_${homeClubId}_${awayClubId}_${(seed and 0x7FFFFFFFL) % 1000000L}"
+
+        val savedHomeTactic = if (careerId.isNotBlank() && homePresetOverride == null) {
+            TacticsStore(context, careerId).load()
+        } else {
+            null
+        }
+        val homePreset = TacticsRepository.findByName(
+            context,
+            homePresetOverride ?: savedHomeTactic?.presetName ?: "442_default"
+        )
+        val homeInstructions = homeInstructionsOverride ?: savedHomeTactic?.instructions ?: homePreset.instructions
+
+        val allPresets = TacticsRepository.loadAll(context)
+        val awayPreset = if (awayPresetOverride != null) {
+            TacticsRepository.findByName(context, awayPresetOverride)
+        } else if (allPresets.isNotEmpty()) {
+            allPresets.firstOrNull { it.name == "442_default" || it.name == "433_default" }
+                ?: allPresets[rng.nextInt(allPresets.size)]
+        } else {
+            homePreset
+        }
+        val awayInstructions = awayInstructionsOverride ?: awayPreset.instructions
+
+        val homeSquad = PlayerDatabase.getSquadForClub(context, homeClubId)
+        val awaySquad = PlayerDatabase.getSquadForClub(context, awayClubId)
+
+        val homeIdsPair = if (homePresetOverride != null) {
+            TacticsRepository.autoPickLineup(homePreset, homeSquad, 7)
+        } else {
+            resolveLineupIds(homePreset, homeSquad, savedHomeTactic?.starterPlayerIds, savedHomeTactic?.subPlayerIds)
+        }
+        val awayIdsPair = TacticsRepository.autoPickLineup(awayPreset, awaySquad, 7)
+
+        val usedIds = HashSet<String>()
+        val homeBuilt = buildTeamSnapshot(
+            context = context,
+            sidePrefix = "h",
+            teamId = "c_$homeClubId",
+            teamName = homeClubName,
+            preset = homePreset,
+            instructions = homeInstructions,
+            squad = homeSquad,
+            starterIds = homeIdsPair.first,
+            subIds = homeIdsPair.second,
+            captainId = savedHomeTactic?.captainPlayerId ?: -1,
+            penaltyId = savedHomeTactic?.penaltyTakerId ?: -1,
+            freeKickId = savedHomeTactic?.freeKickTakerId ?: -1,
+            cornerId = savedHomeTactic?.cornerTakerId ?: -1,
+            usedEngineIds = usedIds
+        )
+
+        val awayBuilt = buildTeamSnapshot(
+            context = context,
+            sidePrefix = "a",
+            teamId = "c_$awayClubId",
+            teamName = awayClubName,
+            preset = awayPreset,
+            instructions = awayInstructions,
+            squad = awaySquad,
+            starterIds = awayIdsPair.first,
+            subIds = awayIdsPair.second,
+            captainId = -1,
+            penaltyId = -1,
+            freeKickId = -1,
+            cornerId = -1,
+            usedEngineIds = usedIds
+        )
+
+        val officials = WorldExtraRepository.loadOfficials(context)
+        val refereeName = if (officials.isNotEmpty()) {
+            officials[rng.nextInt(officials.size)].name
+        } else {
+            "Trọng tài chính"
+        }
+
+        val stadiums = WorldExtraRepository.loadStadiums(context)
+        val stadium = stadiums[homeClubId] ?: stadiums.values.firstOrNull()
+        val stadiumName = stadium?.name ?: "Sân vận động $homeClubName"
+        val maxCap = (stadium?.capacity ?: 28000).coerceIn(3000, 95000)
+        val attendance = (maxCap * (65 + rng.nextInt(33)) / 100).coerceAtLeast(1200)
+
+        val weatherPool = listOf(
+            "CLEAR" to "Trời quang, nắng nhẹ",
+            "CLOUDY" to "Nhiều mây, mát mẻ",
+            "RAIN" to "Mưa nhẹ, mặt sân ướt",
+            "WINDY" to "Có gió khá mạnh"
+        )
+        val (weatherCode, weatherVi) = weatherPool[rng.nextInt(weatherPool.size)]
+
+        val protocolVersion = NativeMatchBridge.safeProtocolVersion().let { if (it > 0) it else 4 }
+        val inputObj = JSONObject().apply {
+            put("protocolVersion", protocolVersion)
+            put("matchId", matchId)
+            put("seed", seed)
+            put("neutralGround", false)
+            put("competitionContext", "Giải vô địch quốc gia 2026/27")
+            put("rulesMode", if (knockoutRules) "KNOCKOUT" else "STANDARD")
+            put("simulationMode", if (fastBatchMode) "FAST_BATCH" else "FULL_EVENT")
+            put("aiHomeManager", false)
+            put("aiAwayManager", true)
+            put("matchEnvironment", JSONObject().apply {
+                put("weather", weatherCode)
+                put("pitchQuality", "GOOD")
+                put("windStrength", if (weatherCode == "WINDY") 55 else 18)
+                put("homeCrowdIntensity", 68)
+                put("matchImportance", 55)
+            })
+            put("refereeProfile", JSONObject().apply {
+                put("strictness", 45 + rng.nextInt(25))
+                put("cardThreshold", 45 + rng.nextInt(20))
+                put("advantageTendency", 50 + rng.nextInt(20))
+            })
+            put("homeTeam", homeBuilt.first)
+            put("awayTeam", awayBuilt.first)
+        }
+
+        return PreparedMatchBundle(
+            matchId = matchId,
+            seed = seed,
+            homeClubId = homeClubId,
+            awayClubId = awayClubId,
+            homeClubName = homeClubName,
+            awayClubName = awayClubName,
+            refereeName = refereeName,
+            stadiumName = stadiumName,
+            attendance = attendance,
+            weatherCode = weatherCode,
+            weatherVi = weatherVi,
+            homePreset = homePreset,
+            awayPreset = awayPreset,
+            homeInstructions = homeInstructions,
+            awayInstructions = awayInstructions,
+            homePlayers = homeBuilt.second,
+            awayPlayers = awayBuilt.second,
+            matchInputJson = inputObj.toString()
+        )
+    }
+
+    private fun resolveLineupIds(
+        preset: CmTacticPreset,
+        squad: List<PlayerSummary>,
+        savedStarters: List<Int>?,
+        savedSubs: List<Int>?
+    ): Pair<List<Int>, List<Int>> {
+        val squadIds = squad.map { it.id }.toSet()
+        val validStarters = savedStarters.orEmpty().filter { it in squadIds }.distinct()
+        if (validStarters.size == 11) {
+            val validSubs = savedSubs.orEmpty().filter { it in squadIds && it !in validStarters }.distinct().take(7)
+            return validStarters to validSubs
+        }
+        return TacticsRepository.autoPickLineup(preset, squad, 7)
+    }
+
+    private fun buildTeamSnapshot(
+        context: Context,
+        sidePrefix: String,
+        teamId: String,
+        teamName: String,
+        preset: CmTacticPreset,
+        instructions: CmTeamInstructions,
+        squad: List<PlayerSummary>,
+        starterIds: List<Int>,
+        subIds: List<Int>,
+        captainId: Int,
+        penaltyId: Int,
+        freeKickId: Int,
+        cornerId: Int,
+        usedEngineIds: MutableSet<String>
+    ): Pair<JSONObject, MutableList<LivePlayerState>> {
+        val byId = squad.associateBy { it.id }
+        val chosenStarters = mutableListOf<PlayerSummary>()
+        starterIds.forEach { id -> byId[id]?.let { chosenStarters.add(it) } }
+        val starterSet = chosenStarters.map { it.id }.toMutableSet()
+
+        if (chosenStarters.size < 11) {
+            for (p in squad) {
+                if (chosenStarters.size >= 11) break
+                if (starterSet.add(p.id)) chosenStarters.add(p)
+            }
+        }
+        var synthIdx = 1
+        while (chosenStarters.size < 11) {
+            val fakeId = -(sidePrefix.hashCode() and 0x7FFF) - synthIdx
+            chosenStarters.add(
+                PlayerSummary(
+                    id = fakeId,
+                    displayName = "Cầu thủ trẻ $synthIdx ($teamName)",
+                    birthYear = 2006,
+                    nationId = 0,
+                    clubId = 0,
+                    squadNumber = 40 + synthIdx,
+                    ca = 85,
+                    pa = 110,
+                    wage = 500,
+                    value = 50000,
+                    positionLabelVi = if (chosenStarters.isEmpty()) "TM" else "TV"
+                )
+            )
+            synthIdx++
+        }
+
+        val chosenSubs = mutableListOf<PlayerSummary>()
+        val subSet = HashSet<Int>(starterSet)
+        subIds.forEach { id ->
+            val p = byId[id]
+            if (p != null && subSet.add(p.id)) chosenSubs.add(p)
+        }
+        if (chosenSubs.size < 7) {
+            for (p in squad) {
+                if (chosenSubs.size >= 7) break
+                if (subSet.add(p.id)) chosenSubs.add(p)
+            }
+        }
+
+        val livePlayers = mutableListOf<LivePlayerState>()
+        val lineupJson = JSONArray()
+        val benchJson = JSONArray()
+        val assignmentsJson = JSONArray()
+        val tacticalSlotsJson = JSONArray()
+        val slotInstructionsJson = JSONArray()
+
+        val slotIdByPlayerId = mutableMapOf<Int, String>()
+        var gkEngineId = ""
+
+        for (idx in 0 until 11) {
+            val player = chosenStarters[idx]
+            val slotSpec = preset.slots.getOrNull(idx) ?: CmSlotSpec(idx, if (idx == 0) 1 else 16, 16, 0L, 0L, 2)
+            val slotId = "slot_$idx"
+            val engId = uniqueEngineId(sidePrefix, player.id, usedEngineIds)
+            if (idx == 0) gkEngineId = engId
+            slotIdByPlayerId[player.id] = slotId
+
+            val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
+            lineupJson.put(buildPlayerSnapshotJson(engId, player, detail, slotSpec))
+            assignmentsJson.put(JSONObject().apply {
+                put("playerId", engId)
+                put("slotId", slotId)
+            })
+            tacticalSlotsJson.put(buildTacticalSlotJson(slotId, slotSpec, idx))
+            slotInstructionsJson.put(buildSlotInstructionJson(slotId, slotSpec))
+
+            livePlayers.add(
+                LivePlayerState(
+                    playerId = player.id,
+                    enginePlayerId = engId,
+                    displayName = player.displayName,
+                    positionVi = slotSpec.roleLabelVi(),
+                    slotIndex = idx,
+                    ca = player.ca,
+                    fitnessPct = 96 + (player.id.and(3)),
+                    rating = 6.5,
+                    onPitch = true
+                )
+            )
+        }
+
+        chosenSubs.forEach { player ->
+            val engId = uniqueEngineId(sidePrefix, player.id, usedEngineIds)
+            val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
+            benchJson.put(buildPlayerSnapshotJson(engId, player, detail, null))
+            livePlayers.add(
+                LivePlayerState(
+                    playerId = player.id,
+                    enginePlayerId = engId,
+                    displayName = player.displayName,
+                    positionVi = player.positionLabelVi,
+                    slotIndex = -1,
+                    ca = player.ca,
+                    fitnessPct = 100,
+                    rating = 6.5,
+                    onPitch = false
+                )
+            )
+        }
+
+        val teamInstructionsJson = convertTeamInstructionsToV4Json(preset, instructions)
+        val setPiecePlan = JSONObject().apply {
+            val penSlot = slotIdByPlayerId[penaltyId] ?: "slot_10"
+            val fkSlot = slotIdByPlayerId[freeKickId] ?: "slot_7"
+            val corSlot = slotIdByPlayerId[cornerId] ?: "slot_6"
+            val capSlot = slotIdByPlayerId[captainId] ?: "slot_4"
+            put("penaltyTakerSlotIds", JSONArray(listOf(penSlot, "slot_9", "slot_8")))
+            put("cornerTakerSlotIds", JSONArray(listOf(corSlot, "slot_7")))
+            put("closeFreeKickTakerSlotIds", JSONArray(listOf(fkSlot, "slot_9")))
+            put("farFreeKickTakerSlotIds", JSONArray(listOf(fkSlot, "slot_6")))
+            put("captainSlotIds", JSONArray(listOf(capSlot, "slot_0")))
+        }
+
+        val teamJson = JSONObject().apply {
+            put("teamId", teamId)
+            put("displayName", teamName)
+            put("shapeId", preset.name)
+            put("designatedGoalkeeperId", gkEngineId)
+            put("lineup", lineupJson)
+            put("bench", benchJson)
+            put("assignments", assignmentsJson)
+            put("tacticalSlots", tacticalSlotsJson)
+            put("teamInstructions", teamInstructionsJson)
+            put("slotInstructions", slotInstructionsJson)
+            put("setPiecePlan", setPiecePlan)
+            put("collectiveState", JSONObject().apply {
+                put("cohesion", 65)
+                put("systemFamiliarity", 70)
+                put("confidence", 65)
+            })
+        }
+        return teamJson to livePlayers
+    }
+
+    private fun uniqueEngineId(prefix: String, playerId: Int, used: MutableSet<String>): String {
+        var candidate = "${prefix}_p_$playerId"
+        var n = 1
+        while (!used.add(candidate)) {
+            candidate = "${prefix}_p_${playerId}_$n"
+            n++
+        }
+        return candidate
+    }
+
+    private fun buildPlayerSnapshotJson(
+        enginePlayerId: String,
+        summary: PlayerSummary,
+        detail: PlayerDetail?,
+        slotSpec: CmSlotSpec?
+    ): JSONObject {
+        val attrBlob = detail?.attributes ?: ByteArray(0)
+        val persBlob = detail?.personality ?: ByteArray(0)
+        val (attrsJson, prefFoot, weakFoot) = convertPlayerAttributes(attrBlob, persBlob, summary.ca)
+        val age = (2026 - summary.birthYear).coerceIn(16, 44)
+        val primaryPos = when {
+            slotSpec != null && (slotSpec.posCode and 127) == 1 -> "GK"
+            summary.positionLabelVi.startsWith("TM") -> "GK"
+            summary.positionLabelVi.startsWith("HV") -> "DEF"
+            summary.positionLabelVi.startsWith("TĐ") -> "FWD"
+            else -> "MID"
+        }
+        return JSONObject().apply {
+            put("playerId", enginePlayerId)
+            put("displayName", summary.displayName)
+            put("attributes", attrsJson)
+            put("condition", 96)
+            put("morale", 70)
+            put("form", 65)
+            put("age", age)
+            put("injured", false)
+            put("eligible", true)
+            put("primaryPosition", primaryPos)
+            put("secondaryPosition", "")
+            put("preferredFoot", prefFoot)
+            put("weakFoot", weakFoot.coerceIn(1, 5))
+            put("heightCm", 180)
+        }
+    }
+
+    private fun convertPlayerAttributes(
+        attrBlob: ByteArray,
+        persBlob: ByteArray,
+        ca: Int
+    ): Triple<JSONObject, String, Int> {
+        val defaultVal = ((ca.coerceIn(40, 190) - 20) / 10).coerceIn(6, 16)
+        fun a(i: Int): Int {
+            val v = if (i < attrBlob.size) (attrBlob[i].toInt() and 0xFF) else 0
+            return if (v == 0) defaultVal else v.coerceIn(1, 20)
+        }
+        fun p(i: Int): Int {
+            val v = if (i < persBlob.size) (persBlob[i].toInt() and 0xFF) else 0
+            return if (v == 0) 11 else v.coerceIn(1, 20)
+        }
+
+        if (NativeMatchBridge.isAvailable()) {
+            val cmJson = JSONObject()
+            for (i in attrKeys.indices) cmJson.put(attrKeys[i], a(i))
+            for (i in persKeys.indices) cmJson.put(persKeys[i], p(i))
+            val converted = runCatching { NativeMatchBridge.nativeConvertCm0102AttributesJson(cmJson.toString()) }.getOrNull()
+            if (converted != null) {
+                val obj = runCatching { JSONObject(converted) }.getOrNull()
+                if (obj?.optBoolean("ok", false) == true) {
+                    val attrs = obj.optJSONObject("attributes")
+                    if (attrs != null) {
+                        val foot = obj.optString("preferred_foot", "RIGHT")
+                        val wf = obj.optInt("weak_foot", 3).coerceIn(1, 5)
+                        return Triple(attrs, foot, wf)
+                    }
+                }
+            }
+        }
+
+        val left = a(21)
+        val right = a(32)
+        val prefFoot = when {
+            left >= 15 && right >= 15 -> "EITHER"
+            left > right -> "LEFT"
+            else -> "RIGHT"
+        }
+        val weaker = minOf(left, right)
+        val weakFoot = ((weaker + 3) / 4).coerceIn(1, 5)
+        val fallbackAttrs = JSONObject().apply {
+            put("technical", JSONObject().apply {
+                put("finishing", a(12))
+                put("passing", a(28))
+                put("dribbling", a(11))
+                put("technique", a(37))
+                put("first_touch", ((a(37) + a(28)) / 2).coerceIn(1, 20))
+                put("crossing", a(8))
+                put("heading", a(16))
+                put("long_shots", a(22))
+                put("tackling", a(35))
+                put("marking", a(23))
+                put("free_kicks", a(14))
+                put("penalties", a(29))
+                put("corners", a(7))
+            })
+            put("mental", JSONObject().apply {
+                put("decisions", a(9))
+                put("vision", a(40))
+                put("composure", ((a(9) + p(4)) / 2).coerceIn(1, 20))
+                put("anticipation", a(3))
+                put("off_the_ball", a(24))
+                put("positioning", a(30))
+                put("concentration", ((a(6) + a(9)) / 2).coerceIn(1, 20))
+                put("teamwork", a(36))
+                put("work_rate", a(41))
+                put("determination", p(2))
+                put("aggression", a(1))
+                put("bravery", a(5))
+                put("flair", a(13))
+                put("leadership", a(20))
+            })
+            put("physical", JSONObject().apply {
+                put("pace", a(27))
+                put("acceleration", a(0))
+                put("stamina", a(33))
+                put("strength", a(34))
+                put("agility", a(2))
+                put("balance", a(4))
+                put("jumping_reach", a(19))
+                put("natural_fitness", a(25))
+            })
+            put("goalkeeping", JSONObject().apply {
+                put("reflexes", a(31))
+                put("handling", a(15))
+                put("one_on_ones", a(26))
+                put("command_of_area", ((a(15) + a(20)) / 2).coerceIn(1, 20))
+                put("aerial_reach", ((a(19) + a(15)) / 2).coerceIn(1, 20))
+                put("communication", a(20))
+                put("kicking", ((a(28) + a(34)) / 2).coerceIn(1, 20))
+                put("throwing", ((a(38) + a(15)) / 2).coerceIn(1, 20))
+                put("rushing_out", ((a(0) + a(5)) / 2).coerceIn(1, 20))
+                put("punching_tendency", ((a(5) + a(1)) / 2).coerceIn(1, 20))
+                put("eccentricity", a(13))
+            })
+            put("hidden", JSONObject().apply {
+                put("consistency", a(6))
+                put("important_matches", a(17))
+                put("injury_proneness", a(18))
+                put("adaptability", p(0))
+                put("ambition", p(1))
+                put("loyalty", p(3))
+                put("pressure", p(4))
+                put("professionalism", p(5))
+                put("sportsmanship", p(6))
+                put("temperament", p(7))
+            })
+        }
+        return Triple(fallbackAttrs, prefFoot, weakFoot)
+    }
+
+    fun convertTeamInstructionsToV4Json(
+        preset: CmTacticPreset,
+        instructions: CmTeamInstructions
+    ): JSONObject {
+        if (NativeMatchBridge.isAvailable()) {
+            val raw = runCatching {
+                NativeMatchBridge.nativeConvertCm0102TacticsJson(preset.toRustJsonString(instructions))
+            }.getOrNull()
+            if (raw != null) {
+                val obj = runCatching { JSONObject(raw) }.getOrNull()
+                if (obj?.optBoolean("ok", false) == true) {
+                    val v4 = obj.optJSONObject("team_instructions_v4")
+                    if (v4 != null) return v4
+                }
+            }
+        }
+        val (baseLine, baseRisk, baseTempo, baseTw) = when (instructions.mentality.key) {
+            "defensive" -> listOf(34, 32, 42, 35)
+            "attacking" -> listOf(72, 72, 66, 5)
+            else -> listOf(52, 50, 52, 15)
+        }
+        val (passTempo, passWidth, passBuild) = when (instructions.passing.key) {
+            "short" -> listOf(-8, 44, 40)
+            "direct" -> listOf(12, 60, 64)
+            "long_ball" -> listOf(16, 66, 74)
+            else -> listOf(0, 54, 52)
+        }
+        val aggression = when (instructions.tackling.key) {
+            "easy" -> 30
+            "hard" -> 78
+            else -> 52
+        }
+        val pressing = if (instructions.pressing) 78 else 42
+        val lineHeight = (baseLine + (if (instructions.offsideTrap) 14 else 0) - (if (instructions.menBehindBall) 10 else 0)).coerceIn(20, 90)
+        val tempo = (baseTempo + passTempo + (if (instructions.counterAttack) 10 else 0)).coerceIn(20, 95)
+        val transRisk = (baseRisk + (if (instructions.counterAttack) 16 else 0)).coerceIn(15, 95)
+        val buildRisk = ((baseRisk + passBuild) / 2).coerceIn(15, 95)
+        val conc = if (instructions.menBehindBall || instructions.mentality.key == "defensive") 68 else 54
+
+        return JSONObject().apply {
+            put("pressingIntensity", pressing)
+            put("tempo", tempo)
+            put("lineHeight", lineHeight)
+            put("width", passWidth.coerceIn(25, 85))
+            put("timeWasting", baseTw.coerceIn(0, 90))
+            put("offsideTrap", instructions.offsideTrap)
+            put("aggression", aggression)
+            put("transitionRisk", transRisk)
+            put("buildUpRisk", buildRisk)
+            put("concentration", conc)
+        }
+    }
+
+    private fun buildTacticalSlotJson(slotId: String, spec: CmSlotSpec, idx: Int): JSONObject {
+        val role = spec.posCode and 127
+        val baseX = when (role) {
+            1 -> 6
+            2 -> 18
+            4 -> 26
+            8 -> 38
+            16 -> 52
+            32 -> 68
+            64 -> 82
+            else -> 50
+        }
+        val baseY = when {
+            role == 1 -> 50
+            (spec.posCode and 2048) != 0 -> 18
+            (spec.posCode and 128) != 0 -> 82
+            (spec.posCode and 256) != 0 -> 36
+            (spec.posCode and 1024) != 0 -> 64
+            else -> (24 + ((idx * 17) % 52))
+        }
+        val inX = (baseX + if (spec.isForwardRuns()) 10 else 4).coerceIn(5, 95)
+        return JSONObject().apply {
+            put("slotId", slotId)
+            put("outX", baseX.coerceIn(5, 95))
+            put("outY", baseY.coerceIn(10, 90))
+            put("inX", inX)
+            put("inY", baseY.coerceIn(10, 90))
+        }
+    }
+
+    private fun buildSlotInstructionJson(slotId: String, spec: CmSlotSpec): JSONObject {
+        return JSONObject().apply {
+            put("slotId", slotId)
+            put("forwardMovement", if (spec.isForwardRuns()) 75 else 45)
+            put("passingRisk", 50)
+            put("crossingTendency", if ((spec.posCode and 2176) != 0) 70 else 35)
+            put("dribblingTendency", if (spec.isFreeRole()) 72 else 48)
+            put("defensiveAggression", if (spec.isPressing()) 72 else 48)
+            put("supportDistance", 50)
+            put("roaming", if (spec.isFreeRole()) 78 else 40)
+            put("shootingTendency", if ((spec.posCode and 96) != 0) 68 else 42)
+        }
+    }
+
+    fun buildFallbackEventsForMinute(
+        minute: Int,
+        period: Int,
+        seqStart: Int,
+        homePlayers: List<LivePlayerState>,
+        awayPlayers: List<LivePlayerState>,
+        rng: Random
+    ): List<MatchEventPayload> {
+        val list = mutableListOf<MatchEventPayload>()
+        var seq = seqStart
+        val sec = minute * 60
+        val pElapsed = if (period == 1) sec else (minute - 45).coerceAtLeast(1) * 60
+        val homeActive = homePlayers.filter { it.onPitch && !it.sentOff }
+        val awayActive = awayPlayers.filter { it.onPitch && !it.sentOff }
+        val isHome = rng.nextBoolean()
+        val side = if (isHome) "HOME" else "AWAY"
+        val atkTeam = if (isHome) homeActive else awayActive
+        val defTeam = if (isHome) awayActive else homeActive
+        val actor = atkTeam.drop(1).randomOrNull(rng)?.displayName ?: atkTeam.firstOrNull()?.displayName ?: "Tiền đạo"
+        val target = atkTeam.drop(1).randomOrNull(rng)?.displayName ?: "Đồng đội"
+        val gk = defTeam.firstOrNull()?.displayName ?: "Thủ môn"
+
+        val roll = rng.nextInt(100)
+        when {
+            roll < 4 -> {
+                list.add(
+                    MatchEventPayload(
+                        sequence = seq++,
+                        gameSecond = sec,
+                        period = period,
+                        periodElapsedSecond = pElapsed,
+                        kind = "GOAL",
+                        highlightTier = "KEY",
+                        side = side,
+                        actor = actor,
+                        target = target,
+                        metadata = MatchEventMetadata(inBox = true, goalkeeper = gk)
+                    )
+                )
+            }
+            roll < 13 -> {
+                list.add(
+                    MatchEventPayload(
+                        sequence = seq++,
+                        gameSecond = sec,
+                        period = period,
+                        periodElapsedSecond = pElapsed,
+                        kind = "SAVE",
+                        highlightTier = "KEY",
+                        side = if (isHome) "AWAY" else "HOME",
+                        actor = gk,
+                        target = actor,
+                        metadata = MatchEventMetadata(goalkeeper = gk, oneVsOne = roll < 7)
+                    )
+                )
+            }
+            roll < 22 -> {
+                list.add(
+                    MatchEventPayload(
+                        sequence = seq++,
+                        gameSecond = sec,
+                        period = period,
+                        periodElapsedSecond = pElapsed,
+                        kind = "SHOT_OFF_TARGET",
+                        highlightTier = "EXTENDED",
+                        side = side,
+                        actor = actor,
+                        target = "",
+                        metadata = MatchEventMetadata(outcome = if (roll == 15) "POST" else "CLOSE")
+                    )
+                )
+            }
+            roll < 28 -> {
+                list.add(
+                    MatchEventPayload(
+                        sequence = seq++,
+                        gameSecond = sec,
+                        period = period,
+                        periodElapsedSecond = pElapsed,
+                        kind = "CORNER",
+                        highlightTier = "EXTENDED",
+                        side = side,
+                        actor = actor,
+                        target = target,
+                        metadata = MatchEventMetadata()
+                    )
+                )
+            }
+            roll < 35 -> {
+                list.add(
+                    MatchEventPayload(
+                        sequence = seq++,
+                        gameSecond = sec,
+                        period = period,
+                        periodElapsedSecond = pElapsed,
+                        kind = "FOUL",
+                        highlightTier = "NONE",
+                        side = side,
+                        actor = actor,
+                        target = target,
+                        metadata = MatchEventMetadata()
+                    )
+                )
+                if (roll == 30) {
+                    list.add(
+                        MatchEventPayload(
+                            sequence = seq++,
+                            gameSecond = sec + 5,
+                            period = period,
+                            periodElapsedSecond = pElapsed + 5,
+                            kind = "YELLOW_CARD",
+                            highlightTier = "KEY",
+                            side = side,
+                            actor = actor,
+                            target = "",
+                            metadata = MatchEventMetadata()
+                        )
+                    )
+                }
+            }
+            roll == 36 -> {
+                list.add(
+                    MatchEventPayload(
+                        sequence = seq++,
+                        gameSecond = sec,
+                        period = period,
+                        periodElapsedSecond = pElapsed,
+                        kind = "INJURY",
+                        highlightTier = "KEY",
+                        side = side,
+                        actor = actor,
+                        target = "",
+                        metadata = MatchEventMetadata(injuryKind = "MUSCLE", cause = "MINOR")
+                    )
+                )
+            }
+            roll < 62 -> {
+                list.add(
+                    MatchEventPayload(
+                        sequence = seq++,
+                        gameSecond = sec,
+                        period = period,
+                        periodElapsedSecond = pElapsed,
+                        kind = "PASS_COMPLETED",
+                        highlightTier = "NONE",
+                        side = side,
+                        actor = actor,
+                        target = target,
+                        metadata = MatchEventMetadata()
+                    )
+                )
+            }
+        }
+        return list
+    }
+}

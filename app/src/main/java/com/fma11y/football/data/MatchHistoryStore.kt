@@ -1,0 +1,34 @@
+package com.fma11y.football.data
+
+import android.content.Context
+import com.fma11y.football.model.SavedMatchReport
+import org.json.JSONArray
+
+class MatchHistoryStore(context: Context, careerId: String) {
+    private val safeCareer = careerId.ifBlank { "default" }
+    private val prefs = context.getSharedPreferences("fm_a11y_matches_$safeCareer", Context.MODE_PRIVATE)
+
+    fun loadAll(): List<SavedMatchReport> {
+        val raw = prefs.getString("reports", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<SavedMatchReport>()
+            for (i in 0 until arr.length()) {
+                SavedMatchReport.fromJson(arr.optJSONObject(i))?.let { list.add(it) }
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    fun getLatest(): SavedMatchReport? = loadAll().firstOrNull()
+
+    fun count(): Int = loadAll().size
+
+    fun saveReport(report: SavedMatchReport) {
+        val updated = mutableListOf(report)
+        updated.addAll(loadAll().filterNot { it.matchId == report.matchId }.take(49))
+        val arr = JSONArray()
+        updated.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString("reports", arr.toString()).apply()
+    }
+}

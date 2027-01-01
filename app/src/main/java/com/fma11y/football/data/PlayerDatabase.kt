@@ -1,0 +1,261 @@
+package com.fma11y.football.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import com.fma11y.football.model.PlayerDbStats
+import com.fma11y.football.model.PlayerDetail
+import com.fma11y.football.model.PlayerSummary
+import com.fma11y.football.model.PositionFormatter
+import com.fma11y.football.model.StaffSummary
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.GZIPInputStream
+
+object PlayerDatabase {
+    private const val DB_FILE_NAME = "fm2026.db"
+    private const val ASSET_GZ_PATH = "data/2026/fm2026.db.gz"
+    private const val DB_SCHEMA_VERSION = 1
+
+    @Volatile
+    private var db: SQLiteDatabase? = null
+
+    fun ensureReady(context: Context): SQLiteDatabase {
+        db?.let { if (it.isOpen) return it }
+        synchronized(this) {
+            db?.let { if (it.isOpen) return it }
+            val appCtx = context.applicationContext
+            val targetFile = appCtx.getDatabasePath(DB_FILE_NAME)
+            val prefs = appCtx.getSharedPreferences("fm_a11y_db_meta", Context.MODE_PRIVATE)
+            val installedVer = prefs.getInt("fm2026_ver", 0)
+
+            if (!targetFile.exists() || installedVer != DB_SCHEMA_VERSION) {
+                targetFile.parentFile?.mkdirs()
+                val tmpFile = File(targetFile.parentFile, "$DB_FILE_NAME.tmp")
+                appCtx.assets.open(ASSET_GZ_PATH).use { raw ->
+                    GZIPInputStream(raw).use { gz ->
+                        FileOutputStream(tmpFile).use { out ->
+                            gz.copyTo(out, 32768)
+                        }
+                    }
+                }
+                if (targetFile.exists()) targetFile.delete()
+                tmpFile.renameTo(targetFile)
+                prefs.edit().putInt("fm2026_ver", DB_SCHEMA_VERSION).apply()
+            }
+
+            val opened = SQLiteDatabase.openDatabase(
+                targetFile.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            )
+            db = opened
+            return opened
+        }
+    }
+
+    fun getStats(context: Context): PlayerDbStats {
+        val database = ensureReady(context)
+        val total = querySingleInt(database, "SELECT COUNT(*) FROM people")
+        val players = querySingleInt(database, "SELECT COUNT(*) FROM people WHERE is_player = 1")
+        val staff = querySingleInt(database, "SELECT COUNT(*) FROM people WHERE is_staff = 1")
+        return PlayerDbStats(total, players, staff)
+    }
+
+    fun getSquadForClub(context: Context, clubId: Int): List<PlayerSummary> {
+        val database = ensureReady(context)
+        val list = mutableListOf<PlayerSummary>()
+        database.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE club_id = ? AND is_player = 1 ORDER BY ca DESC, second_name ASC",
+            arrayOf(clubId.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val common = c.getString(3)
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                val posBlob = c.getBlob(12)
+                list.add(
+                    PlayerSummary(
+                        id = c.getInt(0),
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        squadNumber = c.getInt(7),
+                        ca = c.getInt(8),
+                        pa = c.getInt(9),
+                        wage = c.getInt(10),
+                        value = c.getInt(11),
+                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun getStaffForClub(context: Context, clubId: Int): List<StaffSummary> {
+        val database = ensureReady(context)
+        val list = mutableListOf<StaffSummary>()
+        database.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, wage FROM people WHERE club_id = ? AND is_staff = 1 ORDER BY ca DESC, second_name ASC",
+            arrayOf(clubId.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val common = c.getString(3)
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                list.add(
+                    StaffSummary(
+                        id = c.getInt(0),
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        jobVi = PositionFormatter.formatJobVi(c.getString(7)),
+                        ca = c.getInt(8),
+                        wage = c.getInt(9)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun getPlayerDetail(context: Context, personId: Int): PlayerDetail? {
+        val database = ensureReady(context)
+        database.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob, attr_blob, pers_blob FROM people WHERE id = ? LIMIT 1",
+            arrayOf(personId.toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            val common = c.getString(3)
+            val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+            val pos = c.getBlob(12) ?: ByteArray(0)
+            val attr = c.getBlob(13) ?: ByteArray(0)
+            val pers = c.getBlob(14) ?: ByteArray(0)
+            val summary = PlayerSummary(
+                id = c.getInt(0),
+                displayName = full,
+                birthYear = c.getInt(4),
+                nationId = c.getInt(5),
+                clubId = c.getInt(6),
+                squadNumber = c.getInt(7),
+                ca = c.getInt(8),
+                pa = c.getInt(9),
+                wage = c.getInt(10),
+                value = c.getInt(11),
+                positionLabelVi = PositionFormatter.formatPosition(pos)
+            )
+            return PlayerDetail(summary, pos, attr, pers)
+        }
+    }
+
+    fun searchPlayers(context: Context, query: String, limit: Int = 50): List<PlayerSummary> {
+        val clean = query.trim()
+        if (clean.isEmpty()) return emptyList()
+        val database = ensureReady(context)
+        val like = "%$clean%"
+        val list = mutableListOf<PlayerSummary>()
+        database.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE is_player = 1 AND (first_name LIKE ? OR second_name LIKE ? OR common_name LIKE ?) ORDER BY ca DESC LIMIT ?",
+            arrayOf(like, like, like, limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val common = c.getString(3)
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                val posBlob = c.getBlob(12)
+                list.add(
+                    PlayerSummary(
+                        id = c.getInt(0),
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        squadNumber = c.getInt(7),
+                        ca = c.getInt(8),
+                        pa = c.getInt(9),
+                        wage = c.getInt(10),
+                        value = c.getInt(11),
+                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun findSimilarPlayers(context: Context, ref: PlayerDetail, limit: Int = 30): List<PlayerSummary> {
+        val database = ensureReady(context)
+        val minCa = (ref.summary.ca - 18).coerceAtLeast(1)
+        val maxCa = (ref.summary.ca + 18).coerceAtMost(200)
+        val refPos = ref.summary.positionLabelVi.substringBefore(" ")
+        val list = mutableListOf<PlayerSummary>()
+        database.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE is_player = 1 AND id != ? AND ca BETWEEN ? AND ? ORDER BY ABS(ca - ?) ASC LIMIT 180",
+            arrayOf(ref.summary.id.toString(), minCa.toString(), maxCa.toString(), ref.summary.ca.toString())
+        ).use { c ->
+            while (c.moveToNext() && list.size < limit) {
+                val posBlob = c.getBlob(12)
+                val posLabel = PositionFormatter.formatPosition(posBlob)
+                if (!posLabel.startsWith(refPos)) continue
+                val common = c.getString(3)
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                list.add(
+                    PlayerSummary(
+                        id = c.getInt(0),
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        squadNumber = c.getInt(7),
+                        ca = c.getInt(8),
+                        pa = c.getInt(9),
+                        wage = c.getInt(10),
+                        value = c.getInt(11),
+                        positionLabelVi = posLabel
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun getPlayersByIds(context: Context, ids: Collection<Int>): List<PlayerSummary> {
+        if (ids.isEmpty()) return emptyList()
+        val database = ensureReady(context)
+        val cleanIds = ids.distinct().take(100)
+        val placeholders = cleanIds.joinToString(",") { "?" }
+        val args = cleanIds.map { it.toString() }.toTypedArray()
+        val list = mutableListOf<PlayerSummary>()
+        database.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE id IN ($placeholders) ORDER BY ca DESC",
+            args
+        ).use { c ->
+            while (c.moveToNext()) {
+                val common = c.getString(3)
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                val posBlob = c.getBlob(12)
+                list.add(
+                    PlayerSummary(
+                        id = c.getInt(0),
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        squadNumber = c.getInt(7),
+                        ca = c.getInt(8),
+                        pa = c.getInt(9),
+                        wage = c.getInt(10),
+                        value = c.getInt(11),
+                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun querySingleInt(database: SQLiteDatabase, sql: String): Int {
+        database.rawQuery(sql, null).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+}

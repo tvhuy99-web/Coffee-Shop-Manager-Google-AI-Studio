@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_primary">#111318</color>
+    <color name="bg_surface">#1C2029</color>
+    <color name="bg_button">#262C38</color>
+    <color name="bg_button_primary">#1F5E9C</color>
+    <color name="bg_button_danger">#7A2323</color>
+    <color name="text_primary">#F4F6FA</color>
+    <color name="text_secondary">#B8C0CC</color>
+    <color name="divider">#2E3545</color>
+</resources>

@@ -1,0 +1,978 @@
+{
+  "MATCH_STARTED": {
+    "priority": 2,
+    "soundGroup": "whistle",
+    "waitOnSound": true,
+    "variants": [
+      "Trọng tài thổi còi bắt đầu trận đấu giữa {home} và {away}.",
+      "Tiếng còi khai cuộc đã vang lên, trận đấu giữa {home} và {away} chính thức bắt đầu.",
+      "Cuộc đối đầu giữa {home} và {away} đã bắt đầu trong bầu không khí sôi động trên khán đài.",
+      "Trận đấu đã khởi tranh, hai đội {home} và {away} nhập cuộc đầy quyết tâm."
+    ]
+  },
+  "KICKOFF": {
+    "priority": 1,
+    "soundGroup": "whistle",
+    "waitOnSound": true,
+    "variants": [
+      "{team} giao bóng trước, {actor} chạm bóng đầu tiên.",
+      "Bóng lăn trở lại sau tiếng còi, {team} là đội cầm bóng giao trước.",
+      "{actor} thực hiện cú giao bóng ở vòng tròn trung tâm cho {team}.",
+      "{team} bắt đầu đợt lên bóng mới từ vạch giữa sân."
+    ]
+  },
+  "POSSESSION_STARTED": {
+    "priority": 0,
+    "soundGroup": "murmur",
+    "waitOnSound": false,
+    "variants": [
+      "{team} kiểm soát lại thế trận và triển khai bóng từ phần sân nhà.",
+      "{actor} nhận bóng, giúp {team} tổ chức lại nhịp độ tấn công.",
+      "Quyền kiểm soát bóng thuộc về {team}, các cầu thủ đang dâng đội hình lên cao.",
+      "{team} bình tĩnh luân chuyển bóng tìm khoảng trống trước hàng thủ {opponent}."
+    ]
+  },
+  "TACTICAL_PHASE_CHANGED": {
+    "priority": 0,
+    "soundGroup": "",
+    "waitOnSound": false,
+    "variants": [
+      "{team} chủ động thay đổi nhịp độ chơi bóng, đẩy cao đội hình áp sát.",
+      "Thế trận đang chuyển trạng thái nhanh, {team} điều chỉnh cự ly đội hình.",
+      "{team} chuyển sang cách tiếp cận chặt chẽ hơn để kiểm soát khu vực giữa sân.",
+      "Các cầu thủ {team} dâng cao pressing nhằm bóp nghẹt không gian của {opponent}."
+    ]
+  },
+  "TRANSITION_STARTED": {
+    "priority": 0,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "{team} chuyển trạng thái tấn công rất nhanh, {actor} bứt tốc lên phía trước.",
+      "Cơ hội phản công mở ra cho {team}, {actor} kéo bóng xộc thẳng vào khoảng trống.",
+      "{team} lập tức dâng cao sau khi đoạt lại bóng, khán đài bắt đầu hò reo thúc giục.",
+      "Pha chuyển trạng thái sắc bén của {team}, hàng thủ {opponent} phải vội vã lùi về."
+    ]
+  },
+  "TRANSITION_COUNTER": {
+    "priority": 1,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "Phản công cực nhanh cho {team}! {actor} dẫn bóng băng lên trong sự hò reo của khán đài.",
+      "Đòn hồi mã thương sắc lẹm của {team}, {actor} mở tốc độ xé toang tuyến giữa {opponent}.",
+      "{team} phản công chớp nhoáng, hàng thủ {opponent} đang ở thế thiếu người!",
+      "Tình huống phản công nguy hiểm, {actor} kéo bóng rất nhanh hướng về khung thành {opponent}."
+    ]
+  },
+  "TRANSITION_ENDED": {
+    "priority": 0,
+    "soundGroup": "",
+    "waitOnSound": false,
+    "variants": [
+      "Nhịp phản công của {team} chậm lại khi hàng thủ {opponent} kịp lùi về bọc lót.",
+      "Pha chuyển trạng thái khép lại, hai đội trở lại thế giằng co ở khu trung tuyến.",
+      "{opponent} kịp thời ổn định lại cự ly đội hình, hóa giải đợt lên bóng nhanh.",
+      "Tốc độ pha bóng giảm xuống, {team} phải chuyển sang phối hợp chậm."
+    ]
+  },
+  "PASS_COMPLETED": {
+    "priority": 0,
+    "soundGroup": "kick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} chuyền bóng chính xác cho {target}.",
+      "Đường chuyền gọn gàng của {actor} tìm đúng vị trí của {target}.",
+      "{actor} phối hợp một chạm ăn ý với {target}.",
+      "{actor} đẩy bóng sang cho {target} tiếp tục triển khai đợt tấn công.",
+      "Pha ban bật nhịp nhàng, {actor} mở bóng thuận lợi cho {target}.",
+      "{actor} quan sát rất nhanh rồi chuyền sệt cho {target}."
+    ]
+  },
+  "PASS_COMPLETED_LONG": {
+    "priority": 0,
+    "soundGroup": "longkick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} phất đường chuyền dài vượt tuyến chuẩn xác cho {target}.",
+      "Cú mở cánh rất thoáng của {actor}, bóng tìm đến đúng đà băng lên của {target}.",
+      "{actor} tung đường chuyền dài đổi hướng tấn công đầy ý đồ cho {target}.",
+      "Một pha chuyền vượt tuyến đẹp mắt của {actor}, {target} khống chế gọn gàng."
+    ]
+  },
+  "PASS_COMPLETED_ESCAPE_PRESSURE": {
+    "priority": 0,
+    "soundGroup": "applause",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} xử lý bình tĩnh thoát pressing rồi chuyền chính xác cho {target}.",
+      "Dưới sức ép lớn, {actor} vẫn xoay xở khéo léo đưa bóng ra ngoài cho {target}.",
+      "Pha thoát áp sát ấn tượng của {actor}, mở ra khoảng trống thênh thang cho {target}.",
+      "{actor} giữ được cái đầu lạnh, tỉa bóng thoát vây thành công cho {target}."
+    ]
+  },
+  "PASS_COMPLETED_OVERLOAD": {
+    "priority": 0,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "{team} áp đảo quân số bên phần sân đối phương, {actor} đẩy bóng thoáng cho {target}.",
+      "Hàng công {team} dâng lên đông đảo, {actor} tìm thấy {target} ở vị trí trống trải.",
+      "{actor} tận dụng lợi thế hơn người để chuyền nhanh cho {target}.",
+      "Pha phối hợp tam giác mượt mà của {team}, bóng đến chân {target}."
+    ]
+  },
+  "PASS_FAILED": {
+    "priority": 0,
+    "soundGroup": "murmur",
+    "waitOnSound": false,
+    "variants": [
+      "Đường chuyền của {actor} đi hơi mạnh và không tới được địa chỉ.",
+      "{actor} chuyền bóng thiếu chính xác, để mất quyền kiểm soát cho {opponent}.",
+      "Pha phối hợp không hiểu ý của {actor}, bóng trôi hết đường biên.",
+      "{actor} đẩy bóng lỗi nhịp, cơ hội lên bóng của {team} bị gián đoạn."
+    ]
+  },
+  "THROUGH_BALL": {
+    "priority": 1,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} chọc khe xé toang hàng thủ {opponent} cho {target} băng xuống!",
+      "Đường chọc khe cực kỳ tinh tế của {actor}, {target} đang mở tốc độ đón bóng!",
+      "{actor} tung đường chuyền quyết định khe giữa hai trung vệ hướng tới {target}.",
+      "Một pha chọc khe đầy nhãn quan chiến thuật của {actor}, đặt {target} vào thế thuận lợi!",
+      "{actor} tỉa bóng thông minh ra sau lưng hàng phòng ngự cho {target}.",
+      "Khán đài ồ lên phấn khích với đường chọc khe sắc lẹm của {actor} dành cho {target}!"
+    ]
+  },
+  "FIRST_TOUCH": {
+    "priority": 0,
+    "soundGroup": "",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} đỡ bước một gọn gàng, kiểm soát hoàn toàn trái bóng.",
+      "Pha chạm bóng đầu tiên rất mượt của {actor} giúp loại bỏ góc áp sát.",
+      "{actor} khống chế bóng dính chân ngay ở nhịp chạm đầu tiên.",
+      "Bước một khéo léo của {actor} mở ra hướng xử lý rất thoáng."
+    ]
+  },
+  "CARRY": {
+    "priority": 0,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} tự tin dẫn bóng tiến thẳng về phía phần sân của {opponent}.",
+      "{actor} kéo bóng đầy tốc độ qua khu vực giữa sân.",
+      "{actor} cầm bóng đột phá, buộc các hậu vệ {opponent} phải lùi sâu.",
+      "{actor} đi bóng dũng mãnh mở ra khoảng trống cho đồng đội di chuyển."
+    ]
+  },
+  "CARRY_TIME_WASTING": {
+    "priority": 0,
+    "soundGroup": "jeers",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} chủ động giữ bóng sát cột cờ góc để câu giờ, khán đài {opponent} la ó dữ dội.",
+      "{actor} che chắn bóng khôn ngoan nhằm kéo dài thời gian cho {team}.",
+      "{team} đang làm giảm tối đa nhịp độ trận đấu, {actor} giữ bóng rất chắc chân.",
+      "Tiếng huýt sáo vang lên khi {actor} chậm rãi giữ bóng ở khu vực biên."
+    ]
+  },
+  "DRIBBLE_WON": {
+    "priority": 1,
+    "soundGroup": "cheer",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} đảo chân kỹ thuật vượt qua {target} một cách ngoạn mục!",
+      "Pha qua người đẳng cấp của {actor}, bỏ lại {target} ở phía sau!",
+      "{actor} bứt tốc loại bỏ sự đeo bám của {target}, khán đài vỗ tay tán thưởng.",
+      "Kỹ năng xử lý bóng quá khéo của {actor}, {target} hoàn toàn bị đánh bại.",
+      "{actor} ngoặt bóng gọn gàng vượt qua {target} để tiến sát vòng cấm."
+    ]
+  },
+  "DRIBBLE_LOST": {
+    "priority": 0,
+    "soundGroup": "murmur",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} nỗ lực đi bóng nhưng không vượt qua được chốt chặn {target}.",
+      "Pha đột phá của {actor} bị {target} bắt bài và hóa giải dễ dàng.",
+      "{actor} đẩy bóng hơi dài và để {target} kịp thời áp sát đoạt lại.",
+      "{target} đứng vị trí tốt, chặn đứng ý đồ đi bóng của {actor}."
+    ]
+  },
+  "CROSS": {
+    "priority": 1,
+    "soundGroup": "longkick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} tạt bóng cuộn rất khó chịu vào trong vòng cấm {opponent}!",
+      "Từ hành lang biên, {actor} treo bóng bổng hướng về phía cột xa.",
+      "{actor} căng ngang tầm thấp cực kỳ nguy hiểm cắt ngang khung thành!",
+      "Quả tạt chuẩn xác của {actor} tạo ra tình huống sóng gió trong khu vực 16 mét 50.",
+      "{actor} mở tốc độ xuống đáy biên rồi tạt ngược vào trung lộ.",
+      "Đường treo bóng đầy cảm giác của {actor} hướng thẳng đến vị trí đồng đội trong vòng cấm."
+    ]
+  },
+  "TACKLE_WON": {
+    "priority": 1,
+    "soundGroup": "applause",
+    "waitOnSound": false,
+    "variants": [
+      "Cú xoạc bóng cực kỳ chuẩn xác của {actor}, đoạt gọn bóng trong chân {target}!",
+      "{actor} vào bóng dứt khoát và sạch sẽ, cắt đứt pha lên bóng của {target}.",
+      "Tình huống truy cản xuất sắc của {actor}, giành lại quyền kiểm soát cho {team}.",
+      "{actor} áp sát rất nhanh và lấy bóng thành công trước mũi giày {target}.",
+      "Khán đài vỗ tay khen ngợi pha tắc bóng đầy quyết đoán của {actor}."
+    ]
+  },
+  "INTERCEPTION": {
+    "priority": 0,
+    "soundGroup": "kick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} đọc tình huống rất tốt, băng lên cắt gọn đường chuyền của {opponent}.",
+      "Pha cắt bóng thông minh của {actor}, ngăn chặn sớm đợt lên bóng nguy hiểm.",
+      "{actor} chủ động bắt bài và chặn đứng hướng chuyền của đối thủ.",
+      "Khả năng chọn vị trí tốt giúp {actor} dễ dàng đánh chặn pha phối hợp vừa rồi."
+    ]
+  },
+  "BLOCK": {
+    "priority": 1,
+    "soundGroup": "applause",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} lăn xả chắn bóng cực kỳ dũng cảm, cứu nguy cho khung thành {team}!",
+      "Cú sút đã bị {actor} kịp thời giơ chân cản phá ngay trong vòng cấm.",
+      "{actor} che chắn góc sút quá tốt, bóng đập người bật ngược ra ngoài.",
+      "Pha ngăn chặn kịp thời của {actor} giúp thủ môn {team} không phải trổ tài.",
+      "Sự lăn xả của {actor} đã chặn đứng cú dứt điểm rất căng từ đối phương."
+    ]
+  },
+  "CLEARANCE": {
+    "priority": 0,
+    "soundGroup": "longkick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} phá bóng dứt khoát giải nguy cho khung thành {team}.",
+      "{actor} chọn phương án an toàn, phá mạnh bóng lên phía trên.",
+      "Bóng được {actor} phá ra xa khỏi khu vực nguy hiểm.",
+      "{actor} kịp thời bọc lót và giải vây sau tình huống lộn xộn trước cầu môn."
+    ]
+  },
+  "AERIAL_DUEL": {
+    "priority": 0,
+    "soundGroup": "header",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} bật cao tranh chấp bóng bổng quyết liệt cùng {target}.",
+      "Pha không chiến nảy lửa trên không, {actor} là người chạm đầu vào bóng trước.",
+      "{actor} chọn điểm rơi tốt hơn {target} trong tình huống tranh chấp bóng bổng.",
+      "Cả {actor} và {target} cùng bật cao, bóng bật ra sau pha đánh đầu tranh chấp."
+    ]
+  },
+  "LOOSE_BALL": {
+    "priority": 0,
+    "soundGroup": "murmur",
+    "waitOnSound": false,
+    "variants": [
+      "Bóng bật ra tự do ở khu vực giữa sân, cầu thủ hai đội lao vào tranh chấp.",
+      "Trái bóng đang trôi tự do sau pha va chạm, chưa đội nào kiểm soát hẳn.",
+      "Tình huống bóng hai khá lộn xộn trước khu vực trung lộ.",
+      "Bóng văng ra ngoài vùng tranh chấp, cả hai bên cùng tăng tốc giành lại."
+    ]
+  },
+  "SECOND_BALL_WON": {
+    "priority": 0,
+    "soundGroup": "kick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} phản ứng nhanh nhất, đoạt gọn bóng hai cho {team}.",
+      "{actor} kịp thời băng vào thu hồi bóng bật ra, duy trì sức ép cho {team}.",
+      "Pha chọn vị trí nhạy bén giúp {actor} kiểm soát thành công tình huống bóng hai.",
+      "{team} tiếp tục cầm bóng sau khi {actor} giành chiến thắng ở pha tranh chấp bóng hai."
+    ]
+  },
+  "TURNOVER": {
+    "priority": 0,
+    "soundGroup": "murmur",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} để mất bóng khá đáng tiếc ở khu vực nhạy cảm.",
+      "Quyền kiểm soát đổi chiều sau pha xử lý lỗi của {actor}.",
+      "{team} đánh mất quyền kiểm soát bóng, {opponent} lập tức tổ chức lên bóng.",
+      "{actor} bị vây ráp chặt và không thể giữ được trái bóng."
+    ]
+  },
+  "SHOT": {
+    "priority": 1,
+    "soundGroup": "kick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} tung cú dứt điểm ngay hướng về khung thành {opponent}!",
+      "Cơ hội cho {actor}! Cú sút được thực hiện rất nhanh!",
+      "{actor} vung chân dứt điểm đầy uy lực!",
+      "{actor} quyết định dứt điểm sau nhịp khống chế gọn gàng.",
+      "Pha ra chân bất ngờ của {actor} về phía cầu môn {opponent}!",
+      "{actor} không chần chừ mà tung ngay cú sút hướng vào khung gỗ."
+    ]
+  },
+  "SHOT_ONE_VS_ONE": {
+    "priority": 1,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "Đối mặt thủ môn! {actor} băng xuống chạm trán trực tiếp với {gk}!",
+      "Cơ hội mười mươi cho {actor} trong pha đối mặt một chọi một!",
+      "{actor} thoát xuống trống trải đối mặt {gk} và tung cú dứt điểm!",
+      "Khán đài nín thở khi {actor} đối mặt thủ môn {opponent} và vung chân!",
+      "Pha băng xuống như mũi tên của {actor}, anh dứt điểm trong thế đối mặt!"
+    ]
+  },
+  "SHOT_LONG_RANGE": {
+    "priority": 1,
+    "soundGroup": "longkick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} tung cú nã đại bác từ cự ly {distance}!",
+      "Một pha sút xa táo bạo của {actor} từ khoảng cách {distance}!",
+      "{actor} thấy khoảng trống và lập tức vung chân sút xa từ ngoài vòng cấm!",
+      "Cú dứt điểm từ tuyến hai cực căng của {actor}, bóng đi như kẻ chỉ!",
+      "Từ cự ly {distance}, {actor} thử vận may bằng một cú sút đầy uy lực!"
+    ]
+  },
+  "SHOT_FINESSE": {
+    "priority": 1,
+    "soundGroup": "kick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} cứa lòng kỹ thuật hướng thẳng vào góc xa khung thành!",
+      "Pha đặt lòng đầy tinh tế của {actor}, bóng vẽ nên một đường cong đẹp mắt!",
+      "{actor} chọn giải pháp cứa lòng hiểm hóc về phía cột xa.",
+      "Cú đặt lòng gọn gàng của {actor} nhắm vào góc cao cầu môn {opponent}!"
+    ]
+  },
+  "SHOT_REBOUND": {
+    "priority": 1,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} băng vào đá bồi cực nhanh sau khi bóng bật ra!",
+      "Cú đá bồi tức thì của {actor} ngay trước cầu môn!",
+      "{actor} chớp thời cơ cực nhạy, tung cú sút bồi trong vòng cấm!",
+      "Bóng bật ra đúng tầm chân và {actor} lập tức sút bồi!"
+    ]
+  },
+  "SHOT_FREE_KICK": {
+    "priority": 1,
+    "soundGroup": "kick",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} lấy đà rồi tung cú đá phạt hàng rào đầy hiểm hóc!",
+      "Cú sút phạt trực tiếp của {actor}, bóng bay vòng qua hàng rào!",
+      "{actor} thực hiện quả đá phạt trực tiếp hướng thẳng về góc cao khung thành!",
+      "Khán đài hồi hộp theo dõi cú đá phạt kỹ thuật của {actor}!"
+    ]
+  },
+  "SHOT_ON_TARGET": {
+    "priority": 1,
+    "soundGroup": "ooh",
+    "waitOnSound": false,
+    "variants": [
+      "Cú sút đi trúng đích rất hiểm hóc, thủ môn {opponent} phải tập trung tối đa!",
+      "Bóng đi thẳng vào khung thành, một pha dứt điểm chất lượng của {actor}!",
+      "Pha dứt điểm trúng cầu môn đầy sức nặng từ {actor}!",
+      "Bóng hướng thẳng vào góc hiểm sau cú ra chân của {actor}!"
+    ]
+  },
+  "SHOT_OFF_TARGET": {
+    "priority": 1,
+    "soundGroup": "miss",
+    "waitOnSound": true,
+    "variants": [
+      "Đáng tiếc! Cú sút của {actor} đi chệch cột dọc trong gang tấc!",
+      "Không vào! Bóng đi vọt xà ngang sau pha dứt điểm của {actor}.",
+      "{actor} dứt điểm thiếu chính xác, bỏ lỡ cơ hội ghi bàn cho {team}.",
+      "Tiếng ồ tiếc nuối vang khắp khán đài, cú sút của {actor} đi ra ngoài!",
+      "Bóng đi chệch khung thành khá xa, {actor} tỏ ra rất thất vọng.",
+      "Cơ hội trôi qua đáng tiếc khi pha ra chân của {actor} không đi trúng đích."
+    ]
+  },
+  "SHOT_OFF_TARGET_CLOSE": {
+    "priority": 1,
+    "soundGroup": "ooh",
+    "waitOnSound": true,
+    "variants": [
+      "Suýt chút nữa đã có bàn thắng! Cú sút của {actor} sạt mép ngoài cột dọc!",
+      "Rất nguy hiểm! Bóng chỉ đi cao hơn xà ngang trong gang tấc sau cú sút của {actor}!",
+      "Cả khán đài bật dậy rồi lại ôm đầu tiếc nuối, pha dứt điểm của {actor} quá sát cầu môn!",
+      "{actor} chỉ thiếu một chút may mắn nữa thôi, bóng lướt qua cột dọc cực kỳ sát sao!"
+    ]
+  },
+  "SHOT_OFF_TARGET_POST": {
+    "priority": 1,
+    "soundGroup": "post",
+    "waitOnSound": true,
+    "variants": [
+      "Bóng đập trúng cột dọc bật ra! Quá đen đủi cho {actor} và {team}!",
+      "Xà ngang đã cứu thua cho {opponent}! Cú dứt điểm của {actor} làm rung chuyển khung gỗ!",
+      "Tiếng bóng dội khung gỗ vang lên chói tai! {actor} không thể tin nổi bóng lại không vào!",
+      "Khung gỗ đã từ chối siêu phẩm của {actor}, khán đài ồ lên đầy tiếc nuối!"
+    ]
+  },
+  "HEADER": {
+    "priority": 1,
+    "soundGroup": "header",
+    "waitOnSound": false,
+    "variants": [
+      "{actor} bật cao đánh đầu rất căng hướng về phía cầu môn!",
+      "Pha lắc đầu kỹ thuật của {actor} sau đường treo bóng vào vòng cấm!",
+      "{actor} chiếm lĩnh không trung và tung cú đánh đầu đầy uy lực!",
+      "Cú đánh đầu cận thành của {actor} khiến hàng thủ {opponent} chao đảo!",
+      "{actor} băng cắt đánh đầu cực nhanh ở cột gần!"
+    ]
+  },
+  "GOAL": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "VÀO RỒI! Phút {minute}, {actor} ghi bàn cho {team}! Tỷ số lúc này là {score}!",
+      "BÀN THẮNG! {actor} dứt điểm chuẩn xác làm tung lưới {opponent} ở phút {minute}! Tỷ số {score}!",
+      "VÀO! Khán đài như nổ tung sau pha lập công của {actor} cho {team}! Tỷ số được cập nhật thành {score}!",
+      "TUYỆT VỜI! Phút {minute}, {actor} không bỏ lỡ cơ hội, đưa bóng vào lưới {opponent}! {score}!",
+      "VÀO RỒI! Cú dứt điểm lạnh lùng của {actor} mang về bàn thắng cho {team} ở phút {minute}! Tỷ số {score}!",
+      "LƯỚI ĐÃ RUNG! {actor} tỏa sáng đúng lúc ở phút {minute}, nâng tỷ số thành {score}!",
+      "VÀO! Một pha dứt điểm không thể cản phá của {actor}! {team} ăn mừng cuồng nhiệt, tỷ số {score}!",
+      "BÀN THẮNG CHO {team}! Phút {minute}, {actor} lập công trong tiếng hò reo vang dội, tỷ số là {score}!"
+    ]
+  },
+  "GOAL_ONE_VS_ONE": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "VÀO RỒI! Phút {minute}, {actor} bình tĩnh hạ gục thủ môn trong pha đối mặt! Tỷ số là {score}!",
+      "BÀN THẮNG! Đối mặt thủ môn và {actor} dứt điểm quá lạnh lùng cho {team}! {score}!",
+      "VÀO! {actor} đánh bại hoàn toàn thủ môn ở tình huống một chọi một phút {minute}! Tỷ số {score}!",
+      "TUYỆT ĐỈNH! Pha đối mặt mẫu mực của {actor}, bóng nằm gọn trong lưới {opponent}! Tỷ số {score}!",
+      "VÀO RỒI! Không một chút run tay, {actor} xé lưới {opponent} trong pha đối mặt phút {minute}! {score}!"
+    ]
+  },
+  "GOAL_LONG_RANGE": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "SIÊU PHẨM! Phút {minute}, {actor} nã đại bác từ cự ly {distance} tung nóc lưới {opponent}! Tỷ số {score}!",
+      "VÀO RỒI! Một cú sút xa không tưởng từ {distance} của {actor}! Khán đài vỡ òa, tỷ số {score}!",
+      "TUYỆT PHẨM SÚT XA! Phút {minute}, {actor} lập siêu phẩm ngoài vòng cấm cho {team}! {score}!",
+      "KHÔNG THỂ CẢN PHÁ! Cú sút từ cự ly {distance} của {actor} găm thẳng vào góc chết! Tỷ số {score}!",
+      "VÀO! Bàn thắng để đời của {actor} từ tuyến hai ở phút {minute}, tỷ số lúc này là {score}!"
+    ]
+  },
+  "GOAL_HEADER": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "VÀO RỒI! Phút {minute}, {actor} bật cao đánh đầu dũng mãnh tung lưới {opponent}! Tỷ số {score}!",
+      "BÀN THẮNG BẰNG ĐẦU! {actor} không chiến xuất sắc, ghi bàn cho {team} ở phút {minute}! {score}!",
+      "VÀO! Cú lắc đầu quá hiểm hóc của {actor}, thủ môn {opponent} chỉ biết chôn chân nhìn bóng! {score}!",
+      "TUYỆT VỜI! {actor} băng cắt đánh đầu chuẩn xác ở phút {minute}, tỷ số được đổi thành {score}!"
+    ]
+  },
+  "GOAL_PENALTY": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "VÀO RỒI! Trên chấm 11 mét phút {minute}, {actor} đánh lừa thủ môn ghi bàn cho {team}! Tỷ số {score}!",
+      "BÀN THẮNG TỪ CHẤM PHẠT ĐỀN! {actor} dứt điểm quyết đoán không cho thủ môn cơ hội nào! {score}!",
+      "VÀO! Phút {minute}, {actor} thực hiện thành công quả phạt đền đầy bản lĩnh! Tỷ số là {score}!",
+      "CHÍNH XÁC! Cú đá phạt đền gọn gàng của {actor} mang về bàn thắng cho {team}, tỷ số {score}!"
+    ]
+  },
+  "GOAL_FREE_KICK": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "SIÊU PHẨM ĐÁ PHẠT! Phút {minute}, {actor} vẽ đường cong tuyệt đẹp làm tung lưới {opponent}! Tỷ số {score}!",
+      "VÀO RỒI! Cú sút phạt hàng rào mẫu mực của {actor} ở phút {minute}! Khán đài bùng nổ, tỷ số {score}!",
+      "BÀN THẮNG ĐẲNG CẤP! {actor} đá phạt trực tiếp quá hiểm hóc mang về bàn thắng cho {team}! {score}!",
+      "VÀO! Quả đá phạt trực tiếp không thể cản phá của {actor} phút {minute}, tỷ số lúc này là {score}!"
+    ]
+  },
+  "GOAL_REBOUND": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "VÀO RỒI! Phút {minute}, {actor} chớp thời cơ đá bồi cực nhanh vào lưới trống! Tỷ số {score}!",
+      "BÀN THẮNG! Bóng bật ra và {actor} có mặt đúng lúc đúng chỗ để sút bồi ghi bàn cho {team}! {score}!",
+      "VÀO! Bản năng sát thủ của {actor} lên tiếng với cú đá bồi cận thành phút {minute}! Tỷ số {score}!",
+      "LƯỚI ĐÃ RUNG! {actor} băng vào đá bồi dứt khoát, tỷ số được nâng thành {score}!"
+    ]
+  },
+  "GOAL_FINESSE": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "VÀO RỒI! Phút {minute}, {actor} cứa lòng hoàn hảo vào góc xa khung thành {opponent}! Tỷ số {score}!",
+      "QUÁ ĐẸP MẮT! Pha đặt lòng kỹ thuật của {actor} đưa bóng găm thẳng vào góc lưới! {score}!",
+      "VÀO! Đường cong mỹ miều từ cú cứa lòng của {actor} ở phút {minute}! Tỷ số là {score}!",
+      "BÀN THẮNG TINH TẾ! {actor} cứa lòng nhẹ nhàng nhưng cực hiểm, tỷ số lúc này là {score}!"
+    ]
+  },
+  "GOAL_IN_BOX": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "VÀO RỒI! Phút {minute}, {actor} dứt điểm gọn gàng trong vòng cấm mang về bàn thắng cho {team}! {score}!",
+      "BÀN THẮNG! Pha xử lý sắc bén trong khu vực 16 mét 50 của {actor}! Tỷ số là {score}!",
+      "VÀO! {actor} chọn vị trí hoàn hảo trong vòng cấm và kết thúc chuẩn xác ở phút {minute}! {score}!",
+      "LƯỚI ĐÃ RUNG! Cú sút cận thành quyết đoán của {actor} giúp {team} ăn mừng, tỷ số {score}!"
+    ]
+  },
+  "OWN_GOAL": {
+    "priority": 2,
+    "soundGroup": "ooh",
+    "waitOnSound": true,
+    "variants": [
+      "PHẢN LƯỚI NHÀ! Phút {minute}, {actor} lóng ngóng đưa bóng về thẳng lưới nhà! Tỷ số lúc này là {score}!",
+      "TAI HỌA! Pha phá bóng hỏng của {actor} vô tình trở thành bàn phản lưới nhà ở phút {minute}! {score}!",
+      "BÀN THẮNG TỪ PHA ĐỐT LƯỚI NHÀ! {actor} ôm đầu thất vọng khi bóng đi vào lưới đội mình! Tỷ số {score}!",
+      "Quá đáng tiếc cho {actor}! Phút {minute}, bóng đập người anh đổi hướng đi thẳng vào lưới nhà, tỷ số {score}!"
+    ]
+  },
+  "SAVE": {
+    "priority": 1,
+    "soundGroup": "applause",
+    "waitOnSound": true,
+    "variants": [
+      "CẢN PHÁ XUẤT SẮC! {gk} bay người đẩy bóng cứu thua ngoạn mục cho {team}!",
+      "KHÔNG VÀO! Phản xạ tuyệt vời của thủ môn {gk} đã từ chối bàn thắng mười mươi!",
+      "{gk} đổ người cực nhanh, dùng đầu ngón tay đẩy bóng qua xà ngang!",
+      "Pha cứu thua xuất thần của {gk}, khán đài vỗ tay rần rần khen ngợi!",
+      "Thủ môn {gk} làm chủ tình hình và cản phá thành công cú dứt điểm hiểm hóc!",
+      "Một pha cứu thua bằng phản xạ không tưởng của {gk}!"
+    ]
+  },
+  "SAVE_ONE_VS_ONE": {
+    "priority": 1,
+    "soundGroup": "cheer",
+    "waitOnSound": true,
+    "variants": [
+      "CỨU THUA KHÔNG TƯỞNG! {gk} băng ra khép góc hoàn hảo, chiến thắng trong pha đối mặt!",
+      "QUÁ ĐẲNG CẤP! Thủ môn {gk} đọc bài chính xác và chặn đứng cú sút đối mặt một chọi một!",
+      "{gk} giữ vững tâm lý, dùng chân cản phá thành công tình huống đối mặt cực kỳ nguy hiểm!",
+      "Bàn thắng tưởng chừng đã đến nhưng {gk} đã hóa giải ngoạn mục pha đối mặt!"
+    ]
+  },
+  "SAVE_PENALTY": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "CẢN PHÁ PHẠT ĐỀN THÀNH CÔNG! {gk} đổ người đúng hướng đẩy gọn cú sút trên chấm 11 mét!",
+      "NGƯỜI HÙNG {gk}! Thủ môn đã chiến thắng tuyệt đối trên chấm phạt đền trong tiếng hò reo vỡ òa!",
+      "KHÔNG VÀO! {gk} bắt bài hoàn hảo quả phạt đền, cứu một bàn thua trông thấy!",
+      "PHA CỨU THUA ĐỂ ĐỜI! {gk} cản phá thành công quả đá 11 mét, khán đài như nổ tung!"
+    ]
+  },
+  "SAVE_LONG_RANGE": {
+    "priority": 1,
+    "soundGroup": "applause",
+    "waitOnSound": true,
+    "variants": [
+      "{gk} tung người hết cỡ đẩy vọt xà cú sút xa cực căng!",
+      "Pha bay người đẹp mắt của {gk}, hóa giải cú đại bác từ ngoài vòng cấm!",
+      "Cú sút xa rất uy lực nhưng không thể khuất phục được đôi tay chắc chắn của {gk}!",
+      "{gk} chọn vị trí chuẩn xác và cản phá gọn gàng cú dứt điểm từ tuyến hai!"
+    ]
+  },
+  "GOALKEEPER_CLAIM": {
+    "priority": 0,
+    "soundGroup": "applause",
+    "waitOnSound": false,
+    "variants": [
+      "Thủ môn {actor} băng ra bắt gọn trái bóng bổng đầy chắc chắn.",
+      "{actor} làm chủ hoàn toàn khu vực 5 mét 50, ôm gọn quả tạt của đối phương.",
+      "Pha ra vào hợp lý của thủ môn {actor}, hóa giải sức ép cho hàng phòng ngự.",
+      "{actor} bật cao bắt dính bóng, chấm dứt tình huống treo bóng nguy hiểm."
+    ]
+  },
+  "GOALKEEPER_PUNCH": {
+    "priority": 0,
+    "soundGroup": "kick",
+    "waitOnSound": false,
+    "variants": [
+      "Thủ môn {actor} lao ra đấm bóng mạnh giải nguy khỏi vòng cấm.",
+      "Trước sức ép đông người, {actor} chọn phương án an toàn đấm bóng ra xa.",
+      "{actor} băng ra quyết đoán đấm bóng giải tỏa sức ép cho khung thành.",
+      "Cú đấm bóng chắc tay của thủ môn {actor} hóa giải quả treo bóng khó chịu."
+    ]
+  },
+  "GOALKEEPER_RUSH": {
+    "priority": 1,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "Thủ môn {actor} băng ra rất nhanh ngoài vòng cấm để phá bóng trước mũi giày tiền đạo!",
+      "Pha lao ra đầy mạo hiểm nhưng chuẩn xác của thủ môn {actor}!",
+      "{actor} dâng cao như một hậu vệ quét, kịp thời cắt đường chọc khe nguy hiểm!",
+      "Quyết định băng ra kịp thời của {actor} đã thu hẹp hoàn toàn góc sút đối phương."
+    ]
+  },
+  "GOALKEEPER_DISTRIBUTION": {
+    "priority": 0,
+    "soundGroup": "longkick",
+    "waitOnSound": false,
+    "variants": [
+      "Thủ môn {actor} phát bóng mạnh lên tuyến trên phát động đợt tấn công mới.",
+      "{actor} ném bóng nhanh cho đồng đội bên hành lang cánh để phản công.",
+      "Pha triển khai bóng từ sân nhà gọn gàng của thủ môn {actor}.",
+      "{actor} quan sát kỹ rồi chuyền bóng lên phía trên cho đồng đội."
+    ]
+  },
+  "REBOUND": {
+    "priority": 1,
+    "soundGroup": "ooh",
+    "waitOnSound": false,
+    "variants": [
+      "Bóng bật ra ngay trong vòng cấm! Tình huống cực kỳ lộn xộn trước cầu môn!",
+      "Bóng dội ngược trở lại khu vực nguy hiểm, các tiền đạo đang ập vào!",
+      "Pha bóng bật ra đầy bất ngờ khiến hàng thủ {opponent} hoảng loạn!",
+      "Bóng chưa được phá dứt khoát, cơ hội vẫn còn nguyên trong vòng cấm!"
+    ]
+  },
+  "FOUL": {
+    "priority": 1,
+    "soundGroup": "whistle",
+    "waitOnSound": true,
+    "variants": [
+      "Tiếng còi vang lên! {actor} đã phạm lỗi với {target}.",
+      "Trọng tài cắt còi xác định pha phạm lỗi của {actor} đối với {target}.",
+      "{actor} kéo người khá lộ liễu với {target}, trọng tài lập tức thổi phạt.",
+      "Pha vào bóng chậm nhịp của {actor} khiến {target} ngã ra sân.",
+      "Trọng tài thổi phạt {actor} sau tình huống tranh chấp quá mức cần thiết."
+    ]
+  },
+  "FOUL_DANGEROUS": {
+    "priority": 1,
+    "soundGroup": "outcry",
+    "waitOnSound": true,
+    "variants": [
+      "Pha vào bóng rất nguy hiểm của {actor} với {target}! Khán đài phản ứng dữ dội!",
+      "Trọng tài lập tức cắt còi! {actor} có tình huống phạm lỗi thô bạo nhằm vào {target}.",
+      "{target} tỏ ra rất đau đớn sau pha xoạc bóng nguy hiểm của {actor}!",
+      "Cầu thủ hai đội lao vào tranh cãi sau pha phạm lỗi nặng tay của {actor}."
+    ]
+  },
+  "FOUL_TACTICAL": {
+    "priority": 1,
+    "soundGroup": "whistle",
+    "waitOnSound": true,
+    "variants": [
+      "{actor} chủ động phạm lỗi chiến thuật để ngăn chặn pha phản công của {target}.",
+      "Một pha kéo áo lộ liễu của {actor} nhằm bẻ gãy tình huống lên bóng nhanh của {opponent}.",
+      "Trọng tài cắt còi ngay lập tức sau pha phạm lỗi chiến thuật của {actor}.",
+      "{actor} chấp nhận phạm lỗi từ giữa sân để làm chậm đợt phản công của {target}."
+    ]
+  },
+  "FOUL_IN_BOX": {
+    "priority": 2,
+    "soundGroup": "outcry",
+    "waitOnSound": true,
+    "variants": [
+      "Phạm lỗi trong vòng cấm! {actor} đã đốn ngã {target} ngay khu vực 16 mét 50!",
+      "Tình huống va chạm cực kỳ nhạy cảm trong vòng cấm giữa {actor} và {target}!",
+      "Cả sân vận động nín thở khi {target} ngã xuống trong vòng cấm sau tác động của {actor}!",
+      "Pha truy cản quá mạo hiểm của {actor} ngay trong khu vực cấm địa!"
+    ]
+  },
+  "ADVANTAGE_PLAYED": {
+    "priority": 0,
+    "soundGroup": "",
+    "waitOnSound": false,
+    "variants": [
+      "Trọng tài phất tay cho {team} hưởng phép lợi thế, trận đấu tiếp tục diễn ra.",
+      "Có pha phạm lỗi nhưng trọng tài vẫn cho {team} chơi tiếp theo luật lợi thế.",
+      "{team} tận dụng phép lợi thế từ trọng tài để tiếp tục đẩy bóng lên phía trước.",
+      "Trọng tài ra dấu cho trận đấu tiếp diễn khi bóng vẫn trong tầm kiểm soát của {team}."
+    ]
+  },
+  "YELLOW_CARD": {
+    "priority": 2,
+    "soundGroup": "outcry",
+    "waitOnSound": true,
+    "variants": [
+      "THẺ VÀNG! Phút {minute}, trọng tài rút thẻ vàng cảnh cáo {actor} của {team}.",
+      "{actor} phải nhận thẻ vàng ở phút {minute}, anh sẽ cần chơi cẩn trọng hơn nhiều.",
+      "Trọng tài không ngần ngại rút thẻ vàng phạt {actor} sau tình huống vừa rồi.",
+      "Một tấm thẻ vàng hoàn toàn xứng đáng dành cho {actor} ở phút {minute}.",
+      "Khán đài la ó khi {actor} bị trọng tài ghi tên vào sổ phạt bằng tấm thẻ vàng."
+    ]
+  },
+  "RED_CARD": {
+    "priority": 2,
+    "soundGroup": "jeers",
+    "waitOnSound": true,
+    "variants": [
+      "THẺ ĐỎ! Phút {minute}, {actor} bị truất quyền thi đấu! {team} chỉ còn chơi thiếu người!",
+      "THẺ ĐỎ TRỰC TIẾP! Trọng tài rút thẻ đỏ đuổi {actor} khỏi sân ở phút {minute}!",
+      "TAI HỌA CHO {team}! {actor} nhận thẻ đỏ rời sân trong tiếng la ó vang dội!",
+      "Cú sốc lớn ở phút {minute}, {actor} bị truất quyền thi đấu, đẩy {team} vào thế cực khó!",
+      "{actor} lầm lũi rời sân sau tấm thẻ đỏ nghiêm khắc từ trọng tài ở phút {minute}!"
+    ]
+  },
+  "RED_CARD_TEN_MEN": {
+    "priority": 2,
+    "soundGroup": "jeers",
+    "waitOnSound": true,
+    "variants": [
+      "THẺ ĐỎ! Phút {minute}, {actor} rời sân và {team} chỉ còn 10 người trên sân!",
+      "Bất lợi cực lớn cho {team}! Sau tấm thẻ đỏ của {actor} phút {minute}, họ phải đá với 10 người!",
+      "{actor} bị truất quyền thi đấu ở phút {minute}, {team} buộc phải co cụm phòng ngự với 10 cầu thủ!",
+      "Trọng tài rút thẻ đỏ đuổi {actor}, khiến {team} rơi vào thế 10 chống 11 đầy cam go!"
+    ]
+  },
+  "OFFSIDE": {
+    "priority": 1,
+    "soundGroup": "whistle",
+    "waitOnSound": true,
+    "variants": [
+      "VIỆT VỊ! Trợ lý trọng tài phất cờ báo {actor} đã đứng dưới hàng thủ {opponent}.",
+      "Tiếng còi báo việt vị vang lên, {actor} xuất phát sớm hơn một nhịp.",
+      "Bẫy việt vị của {opponent} đã phát huy tác dụng, {actor} bị thổi phạt.",
+      "Đáng tiếc cho {team}, {actor} đã rơi vào thế việt vị trước khi nhận bóng.",
+      "Cờ việt vị đã phất lên cho pha băng xuống của {actor}."
+    ]
+  },
+  "THROW_IN": {
+    "priority": 0,
+    "soundGroup": "",
+    "waitOnSound": false,
+    "variants": [
+      "Bóng đi hết đường biên dọc, {team} được hưởng quả ném biên.",
+      "{actor} bước tới thực hiện pha ném biên cho {team}.",
+      "Quả ném biên thuộc về {team}, {actor} đang tìm đồng đội thoáng bóng.",
+      "{team} nhanh chóng thực hiện quả ném biên để giữ nhịp trận đấu."
+    ]
+  },
+  "GOAL_KICK": {
+    "priority": 0,
+    "soundGroup": "longkick",
+    "waitOnSound": false,
+    "variants": [
+      "Phát bóng lên cho {team}, thủ môn đặt bóng ở vạch 5 mét 50.",
+      "Bóng đi hết đường biên ngang, {team} được hưởng quả phát bóng lên.",
+      "{actor} thực hiện cú phát bóng lên đưa bóng trở lại cuộc chơi.",
+      "Thủ môn {team} chuẩn bị phát bóng lên triển khai lại từ tuyến dưới."
+    ]
+  },
+  "CORNER": {
+    "priority": 1,
+    "soundGroup": "urge",
+    "waitOnSound": false,
+    "variants": [
+      "PHẠT GÓC CHO {team}! {actor} bước ra cột cờ góc chuẩn bị treo bóng!",
+      "{team} được hưởng quả phạt góc, các trung vệ cao to đang dâng lên vòng cấm.",
+      "Cơ hội từ tình huống cố định! {actor} chuẩn bị thực hiện quả phạt góc cho {team}.",
+      "Khán đài hò reo cổ vũ khi {team} có được một quả đá phạt góc nguy hiểm.",
+      "{actor} đặt bóng ngay chấm phạt góc, hàng thủ {opponent} đang kèm người rất chặt."
+    ]
+  },
+  "FREE_KICK": {
+    "priority": 1,
+    "soundGroup": "whistle",
+    "waitOnSound": false,
+    "variants": [
+      "Đá phạt cho {team}! {actor} đứng trước bóng quan sát hàng rào đối phương.",
+      "{team} được hưởng quả đá phạt trực tiếp, một cơ hội đáng chú ý.",
+      "{actor} đặt bóng xuống chấm đá phạt, các đồng đội đang di chuyển tìm vị trí.",
+      "Trọng tài cho {team} hưởng quả đá phạt, hàng rào {opponent} đang được dựng lên."
+    ]
+  },
+  "PENALTY_AWARDED": {
+    "priority": 2,
+    "soundGroup": "whistle",
+    "waitOnSound": true,
+    "variants": [
+      "PHẠT ĐỀN! Phút {minute}, trọng tài chỉ tay vào chấm 11 mét cho {team}!",
+      "QUẢ PHẠT ĐỀN CHO {team}! Khán đài bùng nổ trong sự kịch tính tột độ ở phút {minute}!",
+      "PENALTY! Trọng tài quyết đoán thổi phạt đền cho {team}, các cầu thủ {opponent} phản đối dữ dội!",
+      "Cơ hội vàng mười ở phút {minute}! {team} được hưởng quả đá phạt đền 11 mét!",
+      "Trọng tài lập tức chỉ tay vào chấm phạt đền! Áp lực cực lớn đang đè nặng lên thủ môn {opponent}!"
+    ]
+  },
+  "PENALTY_KICK": {
+    "priority": 2,
+    "soundGroup": "urge",
+    "waitOnSound": true,
+    "variants": [
+      "{actor} đặt bóng lên chấm 11 mét, hít một hơi thật sâu rồi lấy đà!",
+      "Cả sân vận động nín thở khi {actor} bước lên thực hiện quả phạt đền cho {team}!",
+      "{actor} đối mặt thủ môn trên chấm phạt đền, anh bắt đầu chạy đà dứt điểm!",
+      "Khoảnh khắc cân não trên chấm 11 mét, {actor} tung cú đá quyết định!"
+    ]
+  },
+  "INJURY": {
+    "priority": 2,
+    "soundGroup": "whistle",
+    "waitOnSound": true,
+    "variants": [
+      "Trận đấu tạm dừng ở phút {minute}! {actor} của {team} đang nằm sân vì chấn thương.",
+      "Đội ngũ y tế được gọi vào sân để chăm sóc cho {actor} sau pha va chạm.",
+      "{actor} tỏ ra rất đau đớn, ban huấn luyện {team} đang lo lắng theo dõi tình hình.",
+      "Phút {minute}, {actor} dính chấn thương và cần sự trợ giúp y tế ngay lập tức."
+    ]
+  },
+  "INJURY_IMPACT": {
+    "priority": 2,
+    "soundGroup": "outcry",
+    "waitOnSound": true,
+    "variants": [
+      "Chấn thương do va chạm mạnh! Phút {minute}, {actor} nằm sân đau đớn sau pha tranh chấp quyết liệt.",
+      "Pha va chạm rất mạnh khiến {actor} không thể tự đứng dậy, nhân viên y tế phải chạy vào sân.",
+      "{actor} dính chấn thương va chạm ở phút {minute}, ban huấn luyện {team} chuẩn bị phương án thay người.",
+      "Tình huống va chạm nảy lửa khiến {actor} bị đau nặng, trận đấu phải tạm dừng."
+    ]
+  },
+  "INJURY_MUSCLE": {
+    "priority": 2,
+    "soundGroup": "murmur",
+    "waitOnSound": true,
+    "variants": [
+      "{actor} bất ngờ dừng lại ôm bắp chân! Có dấu hiệu chấn thương cơ không va chạm ở phút {minute}.",
+      "Không hề va chạm với ai nhưng {actor} đã ngồi bệt xuống sân vì căng cơ!",
+      "Phút {minute}, {actor} ra dấu xin thay người do bị đau cơ sau pha bứt tốc.",
+      "Nỗi lo lớn cho {team} khi {actor} dính chấn thương cơ và tỏ ra khó tiếp tục thi đấu."
+    ]
+  },
+  "SUBSTITUTION": {
+    "priority": 2,
+    "soundGroup": "applause",
+    "waitOnSound": false,
+    "variants": [
+      "Thay người bên phía {team} ở phút {minute}: {target} vào sân thay cho {actor}.",
+      "Phút {minute}, {team} điều chỉnh nhân sự: {actor} rời sân nhường chỗ cho {target}.",
+      "Khán đài vỗ tay khi {actor} rời sân ở phút {minute}, người vào thay là {target}.",
+      "Sự thay đổi người từ ban huấn luyện {team}: {target} được tung vào sân thế chỗ {actor}."
+    ]
+  },
+  "ADDED_TIME_ANNOUNCED": {
+    "priority": 1,
+    "soundGroup": "murmur",
+    "waitOnSound": false,
+    "variants": [
+      "Trọng tài bàn giơ bảng thông báo hiệp đấu có thêm {added} phút bù giờ.",
+      "Thời gian đá bù giờ được ấn định là {added} phút.",
+      "Sẽ có {added} phút bù giờ cho những nỗ lực cuối cùng của hai đội.",
+      "Bảng điện tử hiện lên con số {added} phút bù giờ."
+    ]
+  },
+  "HALF_TIME": {
+    "priority": 2,
+    "soundGroup": "longwhistle",
+    "waitOnSound": true,
+    "variants": [
+      "HẾT HIỆP MỘT! Trọng tài thổi còi khép lại 45 phút đầu tiên, tỷ số tạm thời là {score}.",
+      "Tiếng còi kết thúc hiệp một đã vang lên! {home} và {away} tạm rời sân với tỷ số {score}.",
+      "Hiệp một khép lại với tỷ số {score}, hai đội bước vào giờ nghỉ giải lao.",
+      "Trọng tài kết thúc hiệp một, tỷ số đang là {score}."
+    ]
+  },
+  "EXTRA_TIME_STARTED": {
+    "priority": 2,
+    "soundGroup": "whistle",
+    "waitOnSound": true,
+    "variants": [
+      "Hiệp phụ chính thức bắt đầu! Hai đội vẫn đang bất phân thắng bại với tỷ số {score}.",
+      "Tiếng còi vang lên báo hiệu thời gian thi đấu hiệp phụ bắt đầu.",
+      "Trận đấu bước vào hiệp phụ đầy căng thẳng, thể lực của các cầu thủ đang bị thử thách tối đa.",
+      "Hiệp phụ khởi tranh giữa {home} và {away}, tỷ số hiện tại là {score}."
+    ]
+  },
+  "EXTRA_TIME_HALF_TIME": {
+    "priority": 2,
+    "soundGroup": "longwhistle",
+    "waitOnSound": true,
+    "variants": [
+      "Hết hiệp phụ thứ nhất! Hai đội đổi sân nhanh, tỷ số vẫn là {score}.",
+      "Trọng tài thổi còi kết thúc hiệp phụ đầu tiên với tỷ số {score}.",
+      "15 phút hiệp phụ thứ nhất đã khép lại, chỉ còn 15 phút cuối cùng để phân định thắng thua.",
+      "Hiệp phụ thứ nhất kết thúc, tỷ số đang là {score}."
+    ]
+  },
+  "PENALTY_SHOOTOUT_STARTED": {
+    "priority": 2,
+    "soundGroup": "drums",
+    "waitOnSound": true,
+    "variants": [
+      "LOẠT SÚT LUÂN LƯU 11 MÉT! Hai đội phải bước vào màn đấu súng cân não để phân định thắng thua!",
+      "Không thể giải quyết trong 120 phút, {home} và {away} chuẩn bị bước vào loạt đá luân lưu!",
+      "Cả sân vận động rung chuyển trong tiếng trống và sự hồi hộp trước loạt sút luân lưu!",
+      "Màn đấu súng định mệnh trên chấm 11 mét chính thức bắt đầu!"
+    ]
+  },
+  "PENALTY_SHOOTOUT_KICK": {
+    "priority": 2,
+    "soundGroup": "urge",
+    "waitOnSound": true,
+    "variants": [
+      "Lượt sút luân lưu của {team}: {actor} bước lên chấm 11 mét và tung cú dứt điểm!",
+      "{actor} đại diện cho {team} thực hiện cú sút luân lưu đầy áp lực!",
+      "Khoảnh khắc nín thở, {actor} lấy đà thực hiện quả đá luân lưu!",
+      "{actor} tiến lên chấm phạt đền trong sự hồi hộp của toàn bộ khán đài!"
+    ]
+  },
+  "PENALTY_SHOOTOUT_SCORED": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "VÀO! {actor} thực hiện thành công quả đá luân lưu cho {team}!",
+      "CHÍNH XÁC! Cú sút luân lưu lạnh lùng của {actor} đã đánh bại thủ môn!",
+      "THÀNH CÔNG! {actor} hoàn thành xuất sắc nhiệm vụ trên chấm 11 mét cho {team}!",
+      "VÀO RỒI! {actor} dứt điểm quyết đoán giữ vững tâm lý cho {team}!"
+    ]
+  },
+  "PENALTY_SHOOTOUT_MISSED": {
+    "priority": 2,
+    "soundGroup": "miss",
+    "waitOnSound": true,
+    "variants": [
+      "KHÔNG VÀO! {actor} đã đá hỏng quả luân lưu cực kỳ đáng tiếc cho {team}!",
+      "HỎNG RỒI! Cú sút luân lưu của {actor} không thắng được thủ môn hoặc đi ra ngoài!",
+      "TAI HỌA CHO {team}! {actor} ôm đầu thất vọng sau cú đá 11 mét không thành công!",
+      "KHÔNG THÀNH CÔNG! Áp lực quá lớn đã khiến {actor} bỏ lỡ lượt sút luân lưu!"
+    ]
+  },
+  "PENALTY_SHOOTOUT_ENDED": {
+    "priority": 2,
+    "soundGroup": "roar",
+    "waitOnSound": true,
+    "variants": [
+      "LOẠT SÚT LUÂN LƯU KHÉP LẠI! Màn đấu súng nghẹt thở đã tìm ra đội giành chiến thắng!",
+      "KẾT THÚC LOẠT LUÂN LƯU! Cảm xúc vỡ òa trên sân vận động sau loạt đá 11 mét kịch tính!",
+      "Trận đấu đã được định đoạt sau loạt sút luân lưu đầy cảm xúc!",
+      "Tiếng hò reo vang dội, loạt đá luân lưu giữa {home} và {away} chính thức kết thúc!"
+    ]
+  },
+  "FULL_TIME": {
+    "priority": 2,
+    "soundGroup": "longwhistle",
+    "waitOnSound": true,
+    "variants": [
+      "HẾT GIỜ! Trọng tài nổi hồi còi dài mãn cuộc! Tỷ số chung cuộc giữa {home} và {away} là {score}!",
+      "TRẬN ĐẤU KẾT THÚC! Kết quả chung cuộc {home} và {away}: {score}.",
+      "Tiếng còi mãn cuộc vang lên! {home} và {away} khép lại cuộc so tài với tỷ số {score}.",
+      "MÃN CUỘC! 90 phút đầy kịch tính đã khép lại với tỷ số cuối cùng là {score}!"
+    ]
+  }
+}

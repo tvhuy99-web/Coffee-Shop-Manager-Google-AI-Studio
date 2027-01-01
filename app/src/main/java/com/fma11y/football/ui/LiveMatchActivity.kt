@@ -1,0 +1,1482 @@
+package com.fma11y.football.ui
+
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.fma11y.football.R
+import com.fma11y.football.a11y.TalkBackHelpers
+import com.fma11y.football.audio.MatchCommentaryDirector
+import com.fma11y.football.data.MatchCommentaryRepository
+import com.fma11y.football.data.MatchHistoryStore
+import com.fma11y.football.data.SettingsStore
+import com.fma11y.football.engine.MatchInputBuilder
+import com.fma11y.football.engine.NativeMatchBridge
+import com.fma11y.football.engine.PreparedMatchBundle
+import com.fma11y.football.model.CmMentality
+import com.fma11y.football.model.CmPassingStyle
+import com.fma11y.football.model.CmTacklingStyle
+import com.fma11y.football.model.CmTeamInstructions
+import com.fma11y.football.model.CommentaryLevel
+import com.fma11y.football.model.LivePlayerState
+import com.fma11y.football.model.LiveTeamStats
+import com.fma11y.football.model.LiveTimelineEvent
+import com.fma11y.football.model.MatchContext
+import com.fma11y.football.model.MatchEventPayload
+import com.fma11y.football.model.RenderedCommentary
+import com.fma11y.football.model.SavedMatchReport
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.random.Random
+
+class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener {
+    companion object {
+        const val EXTRA_CAREER_ID = "extra_career_id"
+        const val EXTRA_HOME_CLUB_ID = "extra_home_club_id"
+        const val EXTRA_HOME_CLUB_NAME = "extra_home_club_name"
+        const val EXTRA_AWAY_CLUB_ID = "extra_away_club_id"
+        const val EXTRA_AWAY_CLUB_NAME = "extra_away_club_name"
+        const val EXTRA_HOME_PRESET = "extra_home_preset"
+        const val EXTRA_AWAY_PRESET = "extra_away_preset"
+        const val EXTRA_HOME_FLAGS = "extra_home_flags"
+        const val EXTRA_AWAY_FLAGS = "extra_away_flags"
+        const val EXTRA_KNOCKOUT = "extra_knockout"
+        const val EXTRA_FIXED_SEED = "extra_fixed_seed"
+        private const val MAX_SUBS = 5
+    }
+
+    private enum class MatchPhase {
+        PRE_MATCH,
+        FIRST_HALF,
+        HALF_TIME,
+        SECOND_HALF,
+        FULL_TIME
+    }
+
+    private data class PickedSubPlayer(
+        val player: LivePlayerState,
+        val fromBench: Boolean
+    )
+
+    private lateinit var settingsStore: SettingsStore
+    private lateinit var commentaryRepo: MatchCommentaryRepository
+    private lateinit var director: MatchCommentaryDirector
+    private lateinit var bundle: PreparedMatchBundle
+    private var careerId: String = ""
+
+    private var nativeHandle: Long = 0L
+    private var usingNativeEngine: Boolean = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var simLoopRunnable: Runnable? = null
+
+    private var phase: MatchPhase = MatchPhase.PRE_MATCH
+    private var isPaused: Boolean = true
+    private var homeGoals: Int = 0
+    private var awayGoals: Int = 0
+    private var currentMinuteLabel: String = "0'"
+    private var fallbackMinute: Int = 0
+    private var fallbackSeq: Int = 1
+    private var fallbackRng: Random = Random(1L)
+    private var currentInstructions: CmTeamInstructions = CmTeamInstructions()
+    private var subsUsed: Int = 0
+    private var reportSaved: Boolean = false
+
+    private val homeStats = LiveTeamStats()
+    private val awayStats = LiveTeamStats()
+    private val timelineEvents = mutableListOf<LiveTimelineEvent>()
+    private val commentaryFeed = mutableListOf<RenderedCommentary>()
+
+    private var activeTabIndex = 0
+    private var ratingTeamIsHome = true
+    private var pickedPlayer: PickedSubPlayer? = null
+
+    private lateinit var scoreboardCard: TextView
+    private lateinit var primaryControlBtn: Button
+    private lateinit var moreOptionsBtn: Button
+    private lateinit var commentaryRecycler: RecyclerView
+    private lateinit var commentaryAdapter: CommentaryAdapter
+    private lateinit var overviewMetaCard: TextView
+    private lateinit var overviewEventsContainer: LinearLayout
+    private lateinit var statsContainer: LinearLayout
+    private lateinit var ratingsTeamToggleBtn: Button
+    private lateinit var ratingsContainer: LinearLayout
+    private lateinit var subPickingBanner: Button
+    private lateinit var subStatusCard: TextView
+    private lateinit var subBenchContainer: LinearLayout
+    private lateinit var subPitchContainer: LinearLayout
+
+    private val tabContainers = mutableListOf<View>()
+    private val tabButtons = mutableListOf<Button>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        settingsStore = SettingsStore(this)
+        val matchCfg = settingsStore.loadMatch()
+        if (matchCfg.keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        careerId = intent.getStringExtra(EXTRA_CAREER_ID) ?: ""
+        val homeId = intent.getIntExtra(EXTRA_HOME_CLUB_ID, 6049)
+        val homeName = intent.getStringExtra(EXTRA_HOME_CLUB_NAME) ?: "Đội của bạn"
+        val awayId = intent.getIntExtra(EXTRA_AWAY_CLUB_ID, 6050)
+        val awayName = intent.getStringExtra(EXTRA_AWAY_CLUB_NAME) ?: "Đội khách"
+
+        commentaryRepo = MatchCommentaryRepository(this)
+        director = MatchCommentaryDirector(this, settingsStore, this)
+        val homePresetExtra = intent.getStringExtra(EXTRA_HOME_PRESET)
+        val awayPresetExtra = intent.getStringExtra(EXTRA_AWAY_PRESET)
+        val homeFlagsExtra = intent.getLongExtra(EXTRA_HOME_FLAGS, -1L)
+        val awayFlagsExtra = intent.getLongExtra(EXTRA_AWAY_FLAGS, -1L)
+        val knockoutExtra = intent.getBooleanExtra(EXTRA_KNOCKOUT, false)
+        val fixedSeedExtra = intent.getLongExtra(EXTRA_FIXED_SEED, -1L).let { if (it > 0L) it else null }
+        bundle = MatchInputBuilder.prepareMatch(
+            context = this,
+            careerId = careerId,
+            homeClubId = homeId,
+            homeClubName = homeName,
+            awayClubId = awayId,
+            awayClubName = awayName,
+            homePresetOverride = homePresetExtra,
+            awayPresetOverride = awayPresetExtra,
+            homeInstructionsOverride = if (homeFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(homeFlagsExtra) else null,
+            awayInstructionsOverride = if (awayFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(awayFlagsExtra) else null,
+            knockoutRules = knockoutExtra,
+            fixedSeed = fixedSeedExtra
+        )
+        currentInstructions = bundle.homeInstructions
+        fallbackRng = Random(bundle.seed)
+
+        if (NativeMatchBridge.isAvailable()) {
+            nativeHandle = runCatching { NativeMatchBridge.nativeCreateSession(bundle.matchInputJson) }.getOrDefault(0L)
+            usingNativeEngine = nativeHandle > 0L
+        }
+
+        buildUi()
+        refreshScoreboard()
+        refreshOverviewTab()
+        refreshStatsTab()
+        refreshRatingsTab()
+        refreshSubstitutionTab()
+        selectTab(0, announce = false)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                confirmLeaveMatch()
+            }
+        })
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(ContextCompat.getColor(this@LiveMatchActivity, R.color.bg_primary))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        scoreboardCard = TalkBackHelpers.makeInfoCard(this, getString(R.string.live_match_title), "")
+        root.addView(scoreboardCard)
+
+        val controlsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(
+                    TalkBackHelpers.dp(this@LiveMatchActivity, 8),
+                    TalkBackHelpers.dp(this@LiveMatchActivity, 4),
+                    TalkBackHelpers.dp(this@LiveMatchActivity, 8),
+                    TalkBackHelpers.dp(this@LiveMatchActivity, 4)
+                )
+            }
+        }
+
+        primaryControlBtn = TalkBackHelpers.makeActionButton(
+            this,
+            getString(R.string.live_btn_kickoff),
+            R.color.bg_button_primary
+        ) {
+            handlePrimaryControlClick()
+        }.apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply {
+                setMargins(TalkBackHelpers.dp(this@LiveMatchActivity, 4), 0, TalkBackHelpers.dp(this@LiveMatchActivity, 4), 0)
+            }
+        }
+
+        moreOptionsBtn = TalkBackHelpers.makeActionButton(
+            this,
+            getString(R.string.player_more_options),
+            R.color.bg_button
+        ) {
+            openMoreOptionsDialog()
+        }.apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(TalkBackHelpers.dp(this@LiveMatchActivity, 4), 0, TalkBackHelpers.dp(this@LiveMatchActivity, 4), 0)
+            }
+        }
+
+        controlsRow.addView(primaryControlBtn)
+        controlsRow.addView(moreOptionsBtn)
+        root.addView(controlsRow)
+
+        val contentHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        val commTab = buildCommentaryTab()
+        val overTab = buildOverviewTab()
+        val statsTab = buildStatsTab()
+        val ratingsTab = buildRatingsTab()
+        val subTab = buildSubstitutionTab()
+
+        tabContainers.addAll(listOf(commTab, overTab, statsTab, ratingsTab, subTab))
+        tabContainers.forEach { contentHost.addView(it) }
+        root.addView(contentHost)
+
+        val divider = View(this).apply {
+            setBackgroundColor(ContextCompat.getColor(this@LiveMatchActivity, R.color.divider))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                TalkBackHelpers.dp(this@LiveMatchActivity, 1)
+            )
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        root.addView(divider)
+        root.addView(buildBottomTabBar())
+
+        setContentView(root)
+    }
+
+    private fun buildCommentaryTab(): View {
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        wrapper.addView(TalkBackHelpers.makeHeading(this, getString(R.string.live_tab_commentary), 18f))
+        commentaryAdapter = CommentaryAdapter(commentaryFeed)
+        commentaryRecycler = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@LiveMatchActivity)
+            adapter = commentaryAdapter
+            itemAnimator = null
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        wrapper.addView(commentaryRecycler)
+        return wrapper
+    }
+
+    private fun buildOverviewTab(): View {
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(TalkBackHelpers.makeHeading(this, getString(R.string.live_tab_overview), 18f))
+        overviewMetaCard = TalkBackHelpers.makeInfoCard(this, "Thông tin trận đấu", "")
+        box.addView(overviewMetaCard)
+        box.addView(TalkBackHelpers.makeHeading(this, "Diễn biến chính", 17f))
+        overviewEventsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(overviewEventsContainer)
+        scroll.addView(box)
+        return scroll
+    }
+
+    private fun buildStatsTab(): View {
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(TalkBackHelpers.makeHeading(this, getString(R.string.live_tab_stats), 18f))
+        statsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(statsContainer)
+        scroll.addView(box)
+        return scroll
+    }
+
+    private fun buildRatingsTab(): View {
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(TalkBackHelpers.makeHeading(this, getString(R.string.live_tab_ratings), 18f))
+        ratingsTeamToggleBtn = TalkBackHelpers.makeActionButton(
+            this,
+            "Đang xem: ${bundle.homeClubName} (Nhấn để đổi đội)",
+            R.color.bg_button
+        ) {
+            ratingTeamIsHome = !ratingTeamIsHome
+            refreshRatingsTab()
+            val teamName = if (ratingTeamIsHome) bundle.homeClubName else bundle.awayClubName
+            TalkBackHelpers.announce(ratingsTeamToggleBtn, "Đang xem điểm và thể lực của $teamName")
+        }
+        box.addView(ratingsTeamToggleBtn)
+        ratingsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(ratingsContainer)
+        scroll.addView(box)
+        return scroll
+    }
+
+    private fun buildSubstitutionTab(): View {
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(TalkBackHelpers.makeHeading(this, getString(R.string.live_tab_subs), 18f))
+
+        subPickingBanner = TalkBackHelpers.makeActionButton(
+            this,
+            "",
+            R.color.bg_button_primary
+        ) {
+            pickedPlayer = null
+            refreshSubstitutionTab()
+            TalkBackHelpers.announce(subStatusCard, getString(R.string.tactics_pick_cancelled))
+        }.apply {
+            visibility = View.GONE
+        }
+        box.addView(subPickingBanner)
+
+        subStatusCard = TalkBackHelpers.makeInfoCard(this, "Trạng thái thay người", "")
+        box.addView(subStatusCard)
+
+        box.addView(
+            TalkBackHelpers.makeActionButton(
+                this,
+                getString(R.string.live_tactics_button),
+                R.color.bg_button
+            ) {
+                openLiveTacticsDialog()
+            }
+        )
+
+        box.addView(TalkBackHelpers.makeHeading(this, "Cầu thủ dự bị (Nhấn để chọn thay vào)", 17f))
+        subBenchContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(subBenchContainer)
+
+        box.addView(TalkBackHelpers.makeHeading(this, "Đội hình đang thi đấu (Nhấn vào vị trí để thay hoặc đổi chỗ)", 17f))
+        subPitchContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(subPitchContainer)
+
+        scroll.addView(box)
+        return scroll
+    }
+
+    private fun buildBottomTabBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(ContextCompat.getColor(this@LiveMatchActivity, R.color.bg_surface))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val labels = listOf(
+            getString(R.string.live_tab_commentary),
+            getString(R.string.live_tab_overview),
+            getString(R.string.live_tab_stats),
+            getString(R.string.live_tab_ratings),
+            getString(R.string.live_tab_subs)
+        )
+        labels.forEachIndexed { index, label ->
+            val btn = Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 12f
+                gravity = Gravity.CENTER
+                minHeight = TalkBackHelpers.dp(this@LiveMatchActivity, 54)
+                setPadding(
+                    TalkBackHelpers.dp(this@LiveMatchActivity, 3),
+                    TalkBackHelpers.dp(this@LiveMatchActivity, 6),
+                    TalkBackHelpers.dp(this@LiveMatchActivity, 3),
+                    TalkBackHelpers.dp(this@LiveMatchActivity, 6)
+                )
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { selectTab(index, announce = true) }
+            }
+            tabButtons.add(btn)
+            bar.addView(btn)
+        }
+        return bar
+    }
+
+    private fun selectTab(index: Int, announce: Boolean) {
+        activeTabIndex = index
+        val labels = listOf(
+            getString(R.string.live_tab_commentary),
+            getString(R.string.live_tab_overview),
+            getString(R.string.live_tab_stats),
+            getString(R.string.live_tab_ratings),
+            getString(R.string.live_tab_subs)
+        )
+        tabContainers.forEachIndexed { i, v ->
+            v.visibility = if (i == index) View.VISIBLE else View.GONE
+        }
+        tabButtons.forEachIndexed { i, btn ->
+            val selected = i == index
+            btn.isSelected = selected
+            btn.setBackgroundColor(
+                ContextCompat.getColor(this, if (selected) R.color.bg_button_primary else R.color.bg_surface)
+            )
+            btn.setTextColor(
+                ContextCompat.getColor(this, if (selected) R.color.text_primary else R.color.text_secondary)
+            )
+            btn.contentDescription = "${labels[i]}, Tab ${i + 1} trên ${labels.size}"
+            ViewCompat.setStateDescription(btn, if (selected) "Đang chọn" else "Chưa chọn")
+        }
+        when (index) {
+            1 -> refreshOverviewTab()
+            2 -> refreshStatsTab()
+            3 -> refreshRatingsTab()
+            4 -> refreshSubstitutionTab()
+        }
+        if (announce) {
+            TalkBackHelpers.announce(scoreboardCard, "Đã chuyển sang ${labels[index]}")
+        }
+    }
+
+    private fun handlePrimaryControlClick() {
+        when (phase) {
+            MatchPhase.PRE_MATCH -> {
+                phase = MatchPhase.FIRST_HALF
+                isPaused = false
+                director.resume()
+                appendManualCommentary("0'", "Trọng tài ${bundle.refereeName} thổi còi bắt đầu hiệp 1 trận đấu giữa ${bundle.homeClubName} và ${bundle.awayClubName}!", "whistle", true)
+                updateControlButtonLabel()
+                scheduleNextSimulationStep(250L)
+            }
+            MatchPhase.HALF_TIME -> {
+                if (usingNativeEngine && nativeHandle > 0L) {
+                    runCatching { NativeMatchBridge.nativeStartNextPeriod(nativeHandle) }
+                }
+                phase = MatchPhase.SECOND_HALF
+                isPaused = false
+                director.resume()
+                appendManualCommentary("46'", "Hiệp 2 bắt đầu! Tỷ số hiện tại là ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}.", "whistle", true)
+                updateControlButtonLabel()
+                scheduleNextSimulationStep(250L)
+            }
+            MatchPhase.FULL_TIME -> {
+                saveReportIfNeeded()
+                finish()
+            }
+            MatchPhase.FIRST_HALF, MatchPhase.SECOND_HALF -> {
+                if (isPaused) {
+                    isPaused = false
+                    director.resume()
+                    TalkBackHelpers.announce(primaryControlBtn, "Đã tiếp tục trận đấu")
+                    scheduleNextSimulationStep(200L)
+                } else {
+                    isPaused = true
+                    cancelSimulationStep()
+                    director.pause()
+                    TalkBackHelpers.announce(primaryControlBtn, "Đã tạm dừng trận đấu")
+                }
+                updateControlButtonLabel()
+            }
+        }
+    }
+
+    private fun updateControlButtonLabel() {
+        val label = when (phase) {
+            MatchPhase.PRE_MATCH -> getString(R.string.live_btn_kickoff)
+            MatchPhase.HALF_TIME -> getString(R.string.live_btn_second_half)
+            MatchPhase.FULL_TIME -> getString(R.string.live_btn_finish)
+            MatchPhase.FIRST_HALF, MatchPhase.SECOND_HALF -> {
+                if (isPaused) getString(R.string.live_btn_resume) else getString(R.string.live_btn_pause)
+            }
+        }
+        primaryControlBtn.text = label
+        primaryControlBtn.contentDescription = label
+    }
+
+    private fun scheduleNextSimulationStep(delayMs: Long) {
+        cancelSimulationStep()
+        if (isPaused || phase == MatchPhase.PRE_MATCH || phase == MatchPhase.HALF_TIME || phase == MatchPhase.FULL_TIME) {
+            return
+        }
+        val r = Runnable { runSimulationStep() }
+        simLoopRunnable = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
+    private fun cancelSimulationStep() {
+        simLoopRunnable?.let { mainHandler.removeCallbacks(it) }
+        simLoopRunnable = null
+    }
+
+    private fun runSimulationStep() {
+        if (isPaused || phase == MatchPhase.FULL_TIME || phase == MatchPhase.HALF_TIME) return
+        if (director.pendingCount() >= 3) {
+            scheduleNextSimulationStep(450L)
+            return
+        }
+
+        if (usingNativeEngine && nativeHandle > 0L) {
+            val raw = runCatching { NativeMatchBridge.nativeAdvanceSession(nativeHandle, 18) }.getOrNull()
+            if (raw != null) {
+                val obj = runCatching { JSONObject(raw) }.getOrNull()
+                if (obj?.optBoolean("ok", false) == true) {
+                    handleNativeStepResult(obj)
+                    return
+                }
+            }
+            usingNativeEngine = false
+        }
+
+        runFallbackStep()
+    }
+
+    private fun handleNativeStepResult(obj: JSONObject) {
+        homeGoals = obj.optInt("homeGoals", homeGoals)
+        awayGoals = obj.optInt("awayGoals", awayGoals)
+        val period = obj.optInt("period", 1)
+        val gameSec = obj.optInt("gameSecond", 0)
+        val pElapsed = obj.optInt("periodElapsedSecond", 0)
+        currentMinuteLabel = formatMinute(period, gameSec, pElapsed)
+
+        val newEventsArr = obj.optJSONArray("newEvents") ?: JSONArray()
+        val renderedBatch = mutableListOf<RenderedCommentary>()
+        val level = settingsStore.loadMatch().commentaryLevel
+        val matchCtx = buildMatchContext()
+
+        for (i in 0 until newEventsArr.length()) {
+            val evObj = newEventsArr.optJSONObject(i) ?: continue
+            val payload = MatchEventPayload.fromJson(evObj)
+            applyEventToStatsAndPlayers(payload)
+            if (commentaryRepo.shouldInclude(payload, level)) {
+                commentaryRepo.render(payload, matchCtx)?.let { renderedBatch.add(it) }
+            }
+        }
+
+        if (renderedBatch.isNotEmpty()) {
+            director.enqueue(renderedBatch)
+        }
+
+        decayFitnessStep()
+        refreshScoreboard()
+        if (activeTabIndex == 1) refreshOverviewTab()
+        if (activeTabIndex == 2) refreshStatsTab()
+        if (activeTabIndex == 3) refreshRatingsTab()
+        if (activeTabIndex == 4) refreshSubstitutionTab()
+
+        val stage = obj.optString("stage", "IN_HALF")
+        val isFullTime = obj.optBoolean("isFullTime", false)
+        when {
+            isFullTime || stage == "FULL_TIME" -> enterFullTime()
+            stage == "HALF_TIME_BREAK" -> enterHalfTime()
+            else -> scheduleNextSimulationStep(if (renderedBatch.isEmpty()) 260L else 520L)
+        }
+    }
+
+    private fun runFallbackStep() {
+        fallbackMinute++
+        val period = if (phase == MatchPhase.FIRST_HALF) 1 else 2
+        currentMinuteLabel = "${fallbackMinute}'"
+
+        val events = MatchInputBuilder.buildFallbackEventsForMinute(
+            minute = fallbackMinute,
+            period = period,
+            seqStart = fallbackSeq,
+            homePlayers = bundle.homePlayers,
+            awayPlayers = bundle.awayPlayers,
+            rng = fallbackRng
+        )
+        fallbackSeq += events.size + 1
+
+        val renderedBatch = mutableListOf<RenderedCommentary>()
+        val level = settingsStore.loadMatch().commentaryLevel
+        for (ev in events) {
+            if (ev.kind == "GOAL") {
+                if (ev.side.equals("HOME", true)) homeGoals++ else awayGoals++
+            }
+            applyEventToStatsAndPlayers(ev)
+            if (commentaryRepo.shouldInclude(ev, level)) {
+                commentaryRepo.render(ev, buildMatchContext())?.let { renderedBatch.add(it) }
+            }
+        }
+        if (renderedBatch.isNotEmpty()) {
+            director.enqueue(renderedBatch)
+        }
+
+        decayFitnessStep()
+        refreshScoreboard()
+        if (activeTabIndex == 1) refreshOverviewTab()
+        if (activeTabIndex == 2) refreshStatsTab()
+        if (activeTabIndex == 3) refreshRatingsTab()
+        if (activeTabIndex == 4) refreshSubstitutionTab()
+
+        if (phase == MatchPhase.FIRST_HALF && fallbackMinute >= 45) {
+            enterHalfTime()
+        } else if (phase == MatchPhase.SECOND_HALF && fallbackMinute >= 90) {
+            enterFullTime()
+        } else {
+            scheduleNextSimulationStep(if (renderedBatch.isEmpty()) 280L else 550L)
+        }
+    }
+
+    private fun enterHalfTime() {
+        phase = MatchPhase.HALF_TIME
+        isPaused = true
+        cancelSimulationStep()
+        updateControlButtonLabel()
+        refreshScoreboard()
+        val msg = "Hết hiệp 1! Tỷ số: ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}. Bạn có thể vào tab Thay người để điều chỉnh hoặc nhấn Bắt đầu hiệp 2."
+        appendManualCommentary("HT", msg, "whistle", true)
+        TalkBackHelpers.announce(scoreboardCard, msg)
+    }
+
+    private fun enterFullTime() {
+        phase = MatchPhase.FULL_TIME
+        isPaused = true
+        cancelSimulationStep()
+        if (usingNativeEngine && nativeHandle > 0L) {
+            val finRaw = runCatching { NativeMatchBridge.nativeFinishSession(nativeHandle) }.getOrNull()
+            if (finRaw != null) {
+                applyFinalNativeSummary(finRaw)
+            }
+        }
+        updateControlButtonLabel()
+        refreshScoreboard()
+        refreshOverviewTab()
+        refreshStatsTab()
+        refreshRatingsTab()
+        saveReportIfNeeded()
+        val msg = "Hết giờ! Kết quả chung cuộc: ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}."
+        appendManualCommentary("FT", msg, "whistle", true)
+        TalkBackHelpers.announce(scoreboardCard, msg)
+    }
+
+    private fun applyFinalNativeSummary(rawJson: String) {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return
+        val summary = root.optJSONObject("summary") ?: return
+        summary.optJSONObject("home")?.let { h ->
+            homeGoals = h.optInt("goals", homeGoals)
+            homeStats.shots = h.optInt("shots", homeStats.shots)
+            homeStats.shotsOnTarget = h.optInt("shotsOnTarget", homeStats.shotsOnTarget)
+            homeStats.shotsOffTarget = h.optInt("shotsOffTarget", homeStats.shotsOffTarget)
+            homeStats.shotsBlocked = h.optInt("shotsBlocked", homeStats.shotsBlocked)
+            homeStats.saves = h.optInt("saves", homeStats.saves)
+            homeStats.corners = h.optInt("corners", homeStats.corners)
+            homeStats.fouls = h.optInt("fouls", homeStats.fouls)
+            homeStats.offsides = h.optInt("offsides", homeStats.offsides)
+            homeStats.yellowCards = h.optInt("yellowCards", homeStats.yellowCards)
+            homeStats.redCards = h.optInt("redCards", homeStats.redCards)
+            homeStats.passesAttempted = h.optInt("passesAttempted", homeStats.passesAttempted)
+            homeStats.passesCompleted = h.optInt("passesCompleted", homeStats.passesCompleted)
+            homeStats.possessionPctOverride = h.optDouble("possessionPct", 50.0)
+            homeStats.xg = h.optDouble("xg", homeStats.xg)
+        }
+        summary.optJSONObject("away")?.let { a ->
+            awayGoals = a.optInt("goals", awayGoals)
+            awayStats.shots = a.optInt("shots", awayStats.shots)
+            awayStats.shotsOnTarget = a.optInt("shotsOnTarget", awayStats.shotsOnTarget)
+            awayStats.shotsOffTarget = a.optInt("shotsOffTarget", awayStats.shotsOffTarget)
+            awayStats.shotsBlocked = a.optInt("shotsBlocked", awayStats.shotsBlocked)
+            awayStats.saves = a.optInt("saves", awayStats.saves)
+            awayStats.corners = a.optInt("corners", awayStats.corners)
+            awayStats.fouls = a.optInt("fouls", awayStats.fouls)
+            awayStats.offsides = a.optInt("offsides", awayStats.offsides)
+            awayStats.yellowCards = a.optInt("yellowCards", awayStats.yellowCards)
+            awayStats.redCards = a.optInt("redCards", awayStats.redCards)
+            awayStats.passesAttempted = a.optInt("passesAttempted", awayStats.passesAttempted)
+            awayStats.passesCompleted = a.optInt("passesCompleted", awayStats.passesCompleted)
+            awayStats.possessionPctOverride = a.optDouble("possessionPct", 50.0)
+            awayStats.xg = a.optDouble("xg", awayStats.xg)
+        }
+        val playersArr = summary.optJSONArray("players") ?: return
+        val byEng = (bundle.homePlayers + bundle.awayPlayers).associateBy { it.enginePlayerId }
+        for (i in 0 until playersArr.length()) {
+            val pObj = playersArr.optJSONObject(i) ?: continue
+            val st = byEng[pObj.optString("playerId", "")] ?: continue
+            st.rating = pObj.optDouble("rating", st.rating).coerceIn(1.0, 10.0)
+            st.fitnessPct = pObj.optInt("postMatchCondition", st.fitnessPct).coerceIn(1, 100)
+            st.goals = pObj.optInt("goals", st.goals)
+            st.assists = pObj.optInt("assists", st.assists)
+            st.yellowCards = pObj.optInt("yellowCards", st.yellowCards)
+            st.sentOff = pObj.optBoolean("sentOff", st.sentOff)
+        }
+    }
+
+    private fun applyEventToStatsAndPlayers(ev: MatchEventPayload) {
+        val isHome = ev.side.equals("HOME", ignoreCase = true)
+        val teamStats = if (isHome) homeStats else awayStats
+        val oppStats = if (isHome) awayStats else homeStats
+        val teamPlayers = if (isHome) bundle.homePlayers else bundle.awayPlayers
+        val actorState = teamPlayers.firstOrNull {
+            it.displayName.equals(ev.actor, ignoreCase = true) || it.enginePlayerId == ev.actor
+        }
+
+        teamStats.possessionTicks++
+        val minuteLabel = ev.formatMinuteLabel()
+        val teamName = if (isHome) bundle.homeClubName else bundle.awayClubName
+
+        when (ev.kind) {
+            "GOAL" -> {
+                teamStats.shots++
+                teamStats.shotsOnTarget++
+                teamStats.xg += 0.38
+                teamStats.zoneAttTicks += 2
+                oppStats.zoneDefTicks += 2
+                actorState?.let {
+                    it.goals++
+                    it.rating = (it.rating + 1.1).coerceAtMost(10.0)
+                }
+                timelineEvents.add(
+                    LiveTimelineEvent(minuteLabel, ev.side, "GOAL", "$minuteLabel' — BÀN THẮNG: ${ev.actor.ifBlank { "Cầu thủ" }} ($teamName)")
+                )
+            }
+            "OWN_GOAL" -> {
+                oppStats.zoneAttTicks += 1
+                timelineEvents.add(
+                    LiveTimelineEvent(minuteLabel, ev.side, "OWN_GOAL", "$minuteLabel' — Phản lưới nhà: ${ev.actor.ifBlank { "Cầu thủ" }} ($teamName)")
+                )
+            }
+            "SHOT" -> {
+                teamStats.shots++
+                teamStats.xg += 0.12
+                teamStats.zoneAttTicks++
+                actorState?.let { it.rating = (it.rating + 0.1).coerceAtMost(10.0) }
+            }
+            "SHOT_OFF_TARGET" -> {
+                teamStats.shots++
+                teamStats.shotsOffTarget++
+                teamStats.xg += 0.08
+                teamStats.zoneAttTicks++
+            }
+            "SHOT_BLOCKED" -> {
+                teamStats.shots++
+                teamStats.shotsBlocked++
+                teamStats.zoneAttTicks++
+                oppStats.zoneDefTicks++
+            }
+            "SAVE" -> {
+                teamStats.saves++
+                oppStats.shotsOnTarget++
+                teamStats.zoneDefTicks++
+                actorState?.let { it.rating = (it.rating + 0.35).coerceAtMost(10.0) }
+            }
+            "CORNER" -> {
+                teamStats.corners++
+                teamStats.zoneAttTicks++
+            }
+            "FOUL" -> {
+                teamStats.fouls++
+                teamStats.zoneMidTicks++
+                actorState?.let { it.rating = (it.rating - 0.1).coerceAtLeast(3.0) }
+            }
+            "OFFSIDE" -> {
+                teamStats.offsides++
+                teamStats.zoneAttTicks++
+            }
+            "YELLOW_CARD" -> {
+                teamStats.yellowCards++
+                actorState?.let {
+                    it.yellowCards++
+                    it.rating = (it.rating - 0.3).coerceAtLeast(3.0)
+                }
+                timelineEvents.add(
+                    LiveTimelineEvent(minuteLabel, ev.side, "YELLOW_CARD", "$minuteLabel' — Thẻ vàng: ${ev.actor.ifBlank { "Cầu thủ" }} ($teamName)")
+                )
+            }
+            "RED_CARD" -> {
+                teamStats.redCards++
+                actorState?.let {
+                    it.sentOff = true
+                    it.rating = (it.rating - 1.2).coerceAtLeast(2.0)
+                }
+                timelineEvents.add(
+                    LiveTimelineEvent(minuteLabel, ev.side, "RED_CARD", "$minuteLabel' — THẺ ĐỎ: ${ev.actor.ifBlank { "Cầu thủ" }} ($teamName)")
+                )
+            }
+            "INJURY" -> {
+                actorState?.let {
+                    it.injured = true
+                    it.fitnessPct = (it.fitnessPct - 18).coerceAtLeast(20)
+                }
+                timelineEvents.add(
+                    LiveTimelineEvent(minuteLabel, ev.side, "INJURY", "$minuteLabel' — Chấn thương: ${ev.actor.ifBlank { "Cầu thủ" }} ($teamName)")
+                )
+            }
+            "PASS_COMPLETED" -> {
+                teamStats.passesAttempted++
+                teamStats.passesCompleted++
+                teamStats.zoneMidTicks++
+                actorState?.let { it.rating = (it.rating + 0.03).coerceAtMost(9.5) }
+            }
+            "PASS_INTERCEPTED", "PASS_OUT" -> {
+                teamStats.passesAttempted++
+                teamStats.zoneMidTicks++
+            }
+        }
+    }
+
+    private fun decayFitnessStep() {
+        val drain = if (currentInstructions.pressing) 1 else 0
+        bundle.homePlayers.filter { it.onPitch && !it.sentOff }.forEach {
+            if (fallbackRng.nextInt(3) == 0) {
+                it.fitnessPct = (it.fitnessPct - (1 + drain)).coerceAtLeast(35)
+            }
+        }
+        bundle.awayPlayers.filter { it.onPitch && !it.sentOff }.forEach {
+            if (fallbackRng.nextInt(3) == 0) {
+                it.fitnessPct = (it.fitnessPct - 1).coerceAtLeast(35)
+            }
+        }
+    }
+
+    private fun buildMatchContext(): MatchContext {
+        val homeGk = bundle.homePlayers.firstOrNull { it.onPitch && it.slotIndex == 0 }?.displayName ?: "thủ môn đội chủ nhà"
+        val awayGk = bundle.awayPlayers.firstOrNull { it.onPitch && it.slotIndex == 0 }?.displayName ?: "thủ môn đội khách"
+        return MatchContext(
+            homeTeamName = bundle.homeClubName,
+            awayTeamName = bundle.awayClubName,
+            homeScore = homeGoals,
+            awayScore = awayGoals,
+            homeGkName = homeGk,
+            awayGkName = awayGk
+        )
+    }
+
+    private fun appendManualCommentary(minute: String, text: String, soundGroup: String, waitOnSound: Boolean) {
+        val item = RenderedCommentary(
+            sequence = fallbackSeq++,
+            minuteLabel = minute,
+            text = text,
+            priority = 2,
+            soundGroup = soundGroup,
+            waitOnSound = waitOnSound,
+            isMajorEvent = true,
+            isMinorInjury = false,
+            isStoppage = false
+        )
+        director.enqueueSingle(item)
+    }
+
+    override fun onItemStarted(item: RenderedCommentary) {
+        commentaryFeed.add(0, item)
+        commentaryAdapter.notifyItemInserted(0)
+        if (activeTabIndex == 0) {
+            commentaryRecycler.scrollToPosition(0)
+        }
+    }
+
+    override fun onMinorInjuryPause(item: RenderedCommentary) {
+        isPaused = true
+        cancelSimulationStep()
+        updateControlButtonLabel()
+        AlertDialog.Builder(this)
+            .setTitle("Cầu thủ bị chấn thương nhẹ")
+            .setMessage("${item.text}\n\nTrận đấu đã tự động tạm dừng theo cài đặt của bạn.")
+            .setPositiveButton("Mở tab Thay người") { _, _ ->
+                selectTab(4, announce = true)
+            }
+            .setNegativeButton("Tiếp tục thi đấu") { _, _ ->
+                isPaused = false
+                director.resume()
+                updateControlButtonLabel()
+                scheduleNextSimulationStep(250L)
+            }
+            .show()
+    }
+
+    override fun onQueueIdle() {
+        if (!isPaused && (phase == MatchPhase.FIRST_HALF || phase == MatchPhase.SECOND_HALF)) {
+            scheduleNextSimulationStep(180L)
+        }
+    }
+
+    private fun refreshScoreboard() {
+        val phaseVi = when (phase) {
+            MatchPhase.PRE_MATCH -> "Trước trận"
+            MatchPhase.FIRST_HALF -> if (isPaused) "Hiệp 1 (Tạm dừng)" else "Hiệp 1"
+            MatchPhase.HALF_TIME -> "Nghỉ giữa hiệp"
+            MatchPhase.SECOND_HALF -> if (isPaused) "Hiệp 2 (Tạm dừng)" else "Hiệp 2"
+            MatchPhase.FULL_TIME -> "Hết giờ"
+        }
+        val title = "${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}"
+        val detail = "Phút $currentMinuteLabel • $phaseVi • Đã thay $subsUsed/$MAX_SUBS"
+        scoreboardCard.text = "$title\n$detail"
+        scoreboardCard.contentDescription = "$title, $detail"
+    }
+
+    private fun refreshOverviewTab() {
+        val engineLabel = if (usingNativeEngine) "Lõi mô phỏng trực tiếp V4" else "Chế độ mô phỏng dự phòng"
+        val meta = "Sân vận động: ${bundle.stadiumName}. Khán giả: ${bundle.attendance}. Trọng tài: ${bundle.refereeName}. Thời tiết: ${bundle.weatherVi}. Chế độ: $engineLabel."
+        overviewMetaCard.text = "Thông tin trận đấu\n$meta"
+        overviewMetaCard.contentDescription = "Thông tin trận đấu. $meta"
+
+        overviewEventsContainer.removeAllViews()
+        if (timelineEvents.isEmpty()) {
+            overviewEventsContainer.addView(
+                TalkBackHelpers.makeInfoCard(this, "Chưa có diễn biến lớn", "Bàn thắng, thẻ phạt, chấn thương và thay người sẽ hiện tại đây.")
+            )
+        } else {
+            timelineEvents.reversed().forEach { ev ->
+                overviewEventsContainer.addView(
+                    TalkBackHelpers.makeInfoCard(this, ev.minuteLabel, ev.summaryVi)
+                )
+            }
+        }
+    }
+
+    private fun refreshStatsTab() {
+        statsContainer.removeAllViews()
+        val totalPoss = (homeStats.possessionTicks + awayStats.possessionTicks).coerceAtLeast(1)
+        val homePoss = homeStats.possessionPctOverride?.toInt() ?: ((homeStats.possessionTicks * 100) / totalPoss)
+        val awayPoss = (100 - homePoss).coerceIn(0, 100)
+
+        val rows = listOf(
+            "Kiểm soát bóng" to "$homePoss% — $awayPoss%",
+            "Tổng số cú sút" to "${homeStats.shots} — ${awayStats.shots}",
+            "Sút trúng đích" to "${homeStats.shotsOnTarget} — ${awayStats.shotsOnTarget}",
+            "Sút ra ngoài" to "${homeStats.shotsOffTarget} — ${awayStats.shotsOffTarget}",
+            "Thủ môn cứu thua" to "${homeStats.saves} — ${awayStats.saves}",
+            "Bàn thắng kỳ vọng (xG)" to String.format(Locale.US, "%.2f — %.2f", homeStats.xg, awayStats.xg),
+            "Phạt góc" to "${homeStats.corners} — ${awayStats.corners}",
+            "Phạm lỗi" to "${homeStats.fouls} — ${awayStats.fouls}",
+            "Thẻ vàng" to "${homeStats.yellowCards} — ${awayStats.yellowCards}",
+            "Thẻ đỏ" to "${homeStats.redCards} — ${awayStats.redCards}",
+            "Việt vị" to "${homeStats.offsides} — ${awayStats.offsides}"
+        )
+        val header = "${bundle.homeClubName} đối đầu ${bundle.awayClubName}"
+        val body = rows.joinToString("\n") { "${it.first}: ${it.second}" }
+        statsContainer.addView(TalkBackHelpers.makeInfoCard(this, header, body))
+
+        val (hDef, hMid, hAtt) = homeStats.zonePercentages()
+        val (aDef, aMid, aAtt) = awayStats.zonePercentages()
+        val zonesBody = "${bundle.homeClubName}: Phòng ngự $hDef%, Giữa sân $hMid%, Tấn công $hAtt%.\n${bundle.awayClubName}: Phòng ngự $aDef%, Giữa sân $aMid%, Tấn công $aAtt%."
+        statsContainer.addView(TalkBackHelpers.makeInfoCard(this, "Khu vực hoạt động", zonesBody))
+    }
+
+    private fun refreshRatingsTab() {
+        val showDecimals = settingsStore.loadGameplay().ratingDecimals
+        val teamName = if (ratingTeamIsHome) bundle.homeClubName else bundle.awayClubName
+        val players = if (ratingTeamIsHome) bundle.homePlayers else bundle.awayPlayers
+        ratingsTeamToggleBtn.text = "Đang xem: $teamName (Nhấn để đổi đội)"
+        ratingsTeamToggleBtn.contentDescription = "Đang xem điểm và thể lực của $teamName. Nhấn để đổi sang đội còn lại."
+
+        ratingsContainer.removeAllViews()
+        val ordered = players.sortedWith(compareByDescending<LivePlayerState> { it.onPitch }.thenBy { it.slotIndex })
+        ordered.forEach { p ->
+            val ratingText = if (showDecimals) String.format(Locale.US, "%.1f", p.rating) else p.rating.toInt().toString()
+            val statusParts = mutableListOf<String>()
+            statusParts.add(if (p.onPitch) "Đang đá" else if (p.subbedOff) "Đã ra sân" else "Dự bị")
+            statusParts.add("Thể lực ${p.fitnessPct}%")
+            statusParts.add("Điểm $ratingText")
+            if (p.goals > 0) statusParts.add("${p.goals} bàn")
+            if (p.yellowCards > 0) statusParts.add("${p.yellowCards} thẻ vàng")
+            if (p.sentOff) statusParts.add("Thẻ đỏ")
+            if (p.injured) statusParts.add("Chấn thương")
+
+            val label = "${p.positionVi} — ${p.displayName}\n${statusParts.joinToString(", ")}"
+            val btn = TalkBackHelpers.makeActionButton(this, label, R.color.bg_surface) {
+                if (p.playerId > 0) {
+                    val intent = Intent(this, PlayerProfileActivity::class.java).apply {
+                        putExtra(PlayerProfileActivity.EXTRA_PLAYER_ID, p.playerId)
+                        putExtra(PlayerProfileActivity.EXTRA_CAREER_ID, careerId)
+                        putExtra(PlayerProfileActivity.EXTRA_USER_CLUB_ID, bundle.homeClubId)
+                    }
+                    startActivity(intent)
+                }
+            }
+            btn.contentDescription = "${p.displayName}, vị trí ${p.positionVi}, ${statusParts.joinToString(", ")}"
+            ratingsContainer.addView(btn)
+        }
+    }
+
+    private fun refreshSubstitutionTab() {
+        val currentPick = pickedPlayer
+        if (currentPick != null) {
+            subPickingBanner.visibility = View.VISIBLE
+            val roleHint = if (currentPick.fromBench) "Dự bị — nhấn vào vị trí cầu thủ trên sân để thay vào" else "Đang thi đấu — nhấn vào vị trí khác trên sân để đổi chỗ"
+            val bannerText = "Đang chọn: ${currentPick.player.displayName} ($roleHint). Nhấn đây để hủy."
+            subPickingBanner.text = bannerText
+            subPickingBanner.contentDescription = bannerText
+        } else {
+            subPickingBanner.visibility = View.GONE
+        }
+
+        val statusBody = "Đã thay: $subsUsed / $MAX_SUBS cầu thủ. Chiến thuật hiện tại: ${currentInstructions.mentality.labelVi}, ${currentInstructions.passing.labelVi}, tranh chấp ${currentInstructions.tackling.labelVi}."
+        subStatusCard.text = "Trạng thái thay người\n$statusBody"
+        subStatusCard.contentDescription = "Trạng thái thay người. $statusBody"
+
+        subBenchContainer.removeAllViews()
+        val benchPlayers = bundle.homePlayers.filter { !it.onPitch && !it.subbedOff }
+        if (benchPlayers.isEmpty()) {
+            subBenchContainer.addView(TalkBackHelpers.makeInfoCard(this, "Dự bị", "Không còn cầu thủ dự bị khả dụng."))
+        } else {
+            benchPlayers.forEach { sub ->
+                val isSelected = currentPick?.player?.enginePlayerId == sub.enginePlayerId
+                val bg = if (isSelected) R.color.bg_button_primary else R.color.bg_surface
+                val prefix = if (isSelected) "[Đang chọn] " else ""
+                val text = "$prefix${sub.displayName} (${sub.positionVi}) — Thể lực ${sub.fitnessPct}%"
+                val btn = TalkBackHelpers.makeActionButton(this, text, bg) {
+                    if (phase == MatchPhase.FULL_TIME) {
+                        TalkBackHelpers.announce(subStatusCard, "Trận đấu đã kết thúc, không thể thay người.")
+                        return@makeActionButton
+                    }
+                    if (subsUsed >= MAX_SUBS) {
+                        TalkBackHelpers.announce(subStatusCard, "Bạn đã dùng hết $MAX_SUBS quyền thay người.")
+                        return@makeActionButton
+                    }
+                    pickedPlayer = if (isSelected) null else PickedSubPlayer(sub, fromBench = true)
+                    refreshSubstitutionTab()
+                    if (!isSelected) {
+                        TalkBackHelpers.announce(subStatusCard, "Đã chọn dự bị ${sub.displayName}. Hãy nhấn vào vị trí cầu thủ trên sân để thay vào.")
+                    } else {
+                        TalkBackHelpers.announce(subStatusCard, getString(R.string.tactics_pick_cancelled))
+                    }
+                }
+                attachProfileCustomAction(btn, sub)
+                subBenchContainer.addView(btn)
+            }
+        }
+
+        subPitchContainer.removeAllViews()
+        val onPitch = bundle.homePlayers.filter { it.onPitch }.sortedBy { it.slotIndex }
+        val showDecimals = settingsStore.loadGameplay().ratingDecimals
+        onPitch.forEach { starter ->
+            val isSelected = currentPick?.player?.enginePlayerId == starter.enginePlayerId
+            val bg = if (isSelected) R.color.bg_button_primary else R.color.bg_surface
+            val ratingText = if (showDecimals) String.format(Locale.US, "%.1f", starter.rating) else starter.rating.toInt().toString()
+            val tags = mutableListOf<String>()
+            if (isSelected) tags.add("Đang chọn")
+            if (starter.injured) tags.add("Chấn thương")
+            if (starter.sentOff) tags.add("Thẻ đỏ")
+            if (starter.yellowCards > 0) tags.add("Thẻ vàng")
+            val tagText = if (tags.isNotEmpty()) " [${tags.joinToString(", ")}]" else ""
+            val slotRole = bundle.homePreset.slots.getOrNull(starter.slotIndex)?.roleLabelVi() ?: starter.positionVi
+            val label = "${starter.slotIndex + 1}. $slotRole — ${starter.displayName}$tagText\nThể lực ${starter.fitnessPct}% • Điểm $ratingText"
+
+            val btn = TalkBackHelpers.makeActionButton(this, label, bg) {
+                handleOnPitchSlotTap(starter, slotRole)
+            }
+            attachProfileCustomAction(btn, starter)
+            subPitchContainer.addView(btn)
+        }
+    }
+
+    private fun attachProfileCustomAction(view: View, player: LivePlayerState) {
+        if (player.playerId <= 0) return
+        ViewCompat.addAccessibilityAction(view, "Xem hồ sơ cầu thủ") { _, _ ->
+            val intent = Intent(this, PlayerProfileActivity::class.java).apply {
+                putExtra(PlayerProfileActivity.EXTRA_PLAYER_ID, player.playerId)
+                putExtra(PlayerProfileActivity.EXTRA_CAREER_ID, careerId)
+                putExtra(PlayerProfileActivity.EXTRA_USER_CLUB_ID, bundle.homeClubId)
+            }
+            startActivity(intent)
+            true
+        }
+    }
+
+    private fun handleOnPitchSlotTap(targetStarter: LivePlayerState, slotRole: String) {
+        if (phase == MatchPhase.FULL_TIME) {
+            TalkBackHelpers.announce(subStatusCard, "Trận đấu đã kết thúc.")
+            return
+        }
+        val currentPick = pickedPlayer
+        if (currentPick == null) {
+            if (targetStarter.sentOff) {
+                TalkBackHelpers.announce(subStatusCard, "${targetStarter.displayName} đã nhận thẻ đỏ, không thể đổi vị trí.")
+                return
+            }
+            pickedPlayer = PickedSubPlayer(targetStarter, fromBench = false)
+            refreshSubstitutionTab()
+            TalkBackHelpers.announce(
+                subStatusCard,
+                "Đã chọn ${targetStarter.displayName} ở vị trí $slotRole. Nhấn vào vị trí cầu thủ khác trên sân để đổi chỗ."
+            )
+            return
+        }
+
+        if (currentPick.player.enginePlayerId == targetStarter.enginePlayerId) {
+            pickedPlayer = null
+            refreshSubstitutionTab()
+            TalkBackHelpers.announce(subStatusCard, getString(R.string.tactics_pick_cancelled))
+            return
+        }
+
+        if (currentPick.fromBench) {
+            if (subsUsed >= MAX_SUBS) {
+                pickedPlayer = null
+                refreshSubstitutionTab()
+                TalkBackHelpers.announce(subStatusCard, "Bạn đã sử dụng hết $MAX_SUBS quyền thay người.")
+                return
+            }
+            if (targetStarter.sentOff) {
+                TalkBackHelpers.announce(subStatusCard, "Không thể thay cầu thủ đã bị thẻ đỏ.")
+                return
+            }
+            executeSubstitution(playerIn = currentPick.player, playerOut = targetStarter, slotRole = slotRole)
+        } else {
+            executePositionSwap(first = currentPick.player, second = targetStarter)
+        }
+    }
+
+    private fun executeSubstitution(playerIn: LivePlayerState, playerOut: LivePlayerState, slotRole: String) {
+        if (usingNativeEngine && nativeHandle > 0L) {
+            val cmd = JSONObject().apply {
+                put("type", "SUBSTITUTE")
+                put("side", "HOME")
+                put("playerOutId", playerOut.enginePlayerId)
+                put("playerInId", playerIn.enginePlayerId)
+            }
+            runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
+        }
+
+        val targetSlot = playerOut.slotIndex
+        playerOut.onPitch = false
+        playerOut.subbedOff = true
+        playerOut.slotIndex = -2
+
+        playerIn.onPitch = true
+        playerIn.slotIndex = targetSlot
+        playerIn.positionVi = slotRole
+        subsUsed++
+        pickedPlayer = null
+
+        val summary = "$currentMinuteLabel — Thay người (${bundle.homeClubName}): ${playerIn.displayName} vào thay ${playerOut.displayName} ($slotRole)"
+        timelineEvents.add(LiveTimelineEvent(currentMinuteLabel, "HOME", "SUBSTITUTION", summary))
+        appendManualCommentary(currentMinuteLabel, "Thay người cho ${bundle.homeClubName}: ${playerIn.displayName} vào sân thay cho ${playerOut.displayName} ở vị trí $slotRole.", "whistle", false)
+
+        refreshScoreboard()
+        refreshOverviewTab()
+        refreshRatingsTab()
+        refreshSubstitutionTab()
+        TalkBackHelpers.announce(subStatusCard, "Đã thay ${playerIn.displayName} vào thay cho ${playerOut.displayName} ở vị trí $slotRole. Còn lại ${MAX_SUBS - subsUsed} lượt thay người.")
+    }
+
+    private fun executePositionSwap(first: LivePlayerState, second: LivePlayerState) {
+        val tmpSlot = first.slotIndex
+        first.slotIndex = second.slotIndex
+        second.slotIndex = tmpSlot
+
+        first.positionVi = bundle.homePreset.slots.getOrNull(first.slotIndex)?.roleLabelVi() ?: first.positionVi
+        second.positionVi = bundle.homePreset.slots.getOrNull(second.slotIndex)?.roleLabelVi() ?: second.positionVi
+        pickedPlayer = null
+
+        refreshSubstitutionTab()
+        refreshRatingsTab()
+        TalkBackHelpers.announce(
+            subStatusCard,
+            "Đã đổi vị trí giữa ${first.displayName} (${first.positionVi}) và ${second.displayName} (${second.positionVi})."
+        )
+    }
+
+    private fun openLiveTacticsDialog() {
+        val items = arrayOf(
+            "Tâm lý thi đấu: ${currentInstructions.mentality.labelVi}",
+            "Kiểu chuyền bóng: ${currentInstructions.passing.labelVi}",
+            "Mức độ tranh chấp: ${currentInstructions.tackling.labelVi}",
+            "Áp sát (Pressing): ${if (currentInstructions.pressing) "Đang bật" else "Đang tắt"}",
+            "Bẫy việt vị: ${if (currentInstructions.offsideTrap) "Đang bật" else "Đang tắt"}",
+            "Phản công nhanh: ${if (currentInstructions.counterAttack) "Đang bật" else "Đang tắt"}",
+            "Đổ bê tông: ${if (currentInstructions.menBehindBall) "Đang bật" else "Đang tắt"}"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.live_tactics_button))
+            .setItems(items) { _, which ->
+                currentInstructions = when (which) {
+                    0 -> {
+                        val next = CmMentality.entries[(currentInstructions.mentality.ordinal + 1) % CmMentality.entries.size]
+                        currentInstructions.copy(mentality = next)
+                    }
+                    1 -> {
+                        val next = CmPassingStyle.entries[(currentInstructions.passing.ordinal + 1) % CmPassingStyle.entries.size]
+                        currentInstructions.copy(passing = next)
+                    }
+                    2 -> {
+                        val next = CmTacklingStyle.entries[(currentInstructions.tackling.ordinal + 1) % CmTacklingStyle.entries.size]
+                        currentInstructions.copy(tackling = next)
+                    }
+                    3 -> currentInstructions.copy(pressing = !currentInstructions.pressing)
+                    4 -> currentInstructions.copy(offsideTrap = !currentInstructions.offsideTrap)
+                    5 -> currentInstructions.copy(counterAttack = !currentInstructions.counterAttack)
+                    else -> currentInstructions.copy(menBehindBall = !currentInstructions.menBehindBall)
+                }
+                pushLiveTacticsToEngine()
+                refreshSubstitutionTab()
+                TalkBackHelpers.announce(subStatusCard, "Đã cập nhật chỉ đạo chiến thuật trực tiếp.")
+                openLiveTacticsDialog()
+            }
+            .setPositiveButton(getString(R.string.ng_close), null)
+            .show()
+    }
+
+    private fun pushLiveTacticsToEngine() {
+        if (!usingNativeEngine || nativeHandle <= 0L) return
+        val v4Instr = MatchInputBuilder.convertTeamInstructionsToV4Json(bundle.homePreset, currentInstructions)
+        val cmd = JSONObject().apply {
+            put("type", "UPDATE_TACTICS")
+            put("side", "HOME")
+            put("instructions", v4Instr)
+        }
+        runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
+    }
+
+    private fun openMoreOptionsDialog() {
+        val currentLevel = settingsStore.loadMatch().commentaryLevel
+        val options = arrayOf(
+            "Đọc nhanh tỷ số và phút",
+            "Đổi mức độ bình luận (Hiện tại: ${currentLevel.labelVi})",
+            "Bỏ qua câu bình luận đang đọc",
+            "Tua nhanh đến hết trận",
+            "Thoát trận đấu"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.player_more_options))
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> TalkBackHelpers.announce(
+                        scoreboardCard,
+                        "Phút $currentMinuteLabel. ${bundle.homeClubName} $homeGoals, ${bundle.awayClubName} $awayGoals."
+                    )
+                    1 -> showCommentaryLevelPicker()
+                    2 -> {
+                        director.skipCurrent()
+                        TalkBackHelpers.announce(scoreboardCard, "Đã bỏ qua câu đang đọc.")
+                    }
+                    3 -> fastForwardToFullTime()
+                    4 -> confirmLeaveMatch()
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun showCommentaryLevelPicker() {
+        val levels = CommentaryLevel.entries.toTypedArray()
+        val labels = levels.map { it.labelVi }.toTypedArray()
+        val currentIdx = levels.indexOf(settingsStore.loadMatch().commentaryLevel).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.match_commentary_level))
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                val cur = settingsStore.loadMatch()
+                settingsStore.saveMatch(cur.copy(commentaryLevel = levels[which]))
+                TalkBackHelpers.announce(scoreboardCard, "Đã đổi mức độ bình luận sang ${levels[which].labelVi}")
+                dialog.dismiss()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun fastForwardToFullTime() {
+        if (phase == MatchPhase.FULL_TIME) return
+        cancelSimulationStep()
+        director.clearQueue()
+        isPaused = true
+
+        if (usingNativeEngine && nativeHandle > 0L) {
+            var guard = 0
+            while (guard < 400 && phase != MatchPhase.FULL_TIME) {
+                guard++
+                val raw = runCatching { NativeMatchBridge.nativeAdvanceSession(nativeHandle, 60) }.getOrNull() ?: break
+                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: break
+                if (!obj.optBoolean("ok", false)) break
+                homeGoals = obj.optInt("homeGoals", homeGoals)
+                awayGoals = obj.optInt("awayGoals", awayGoals)
+                val evs = obj.optJSONArray("newEvents") ?: JSONArray()
+                for (i in 0 until evs.length()) {
+                    evs.optJSONObject(i)?.let { applyEventToStatsAndPlayers(MatchEventPayload.fromJson(it)) }
+                }
+                val stage = obj.optString("stage", "IN_HALF")
+                if (obj.optBoolean("isFullTime", false) || stage == "FULL_TIME") {
+                    currentMinuteLabel = "90'"
+                    enterFullTime()
+                    return
+                }
+                if (stage == "HALF_TIME_BREAK") {
+                    runCatching { NativeMatchBridge.nativeStartNextPeriod(nativeHandle) }
+                }
+            }
+        }
+
+        if (phase == MatchPhase.PRE_MATCH) phase = MatchPhase.FIRST_HALF
+        while (fallbackMinute < 90) {
+            fallbackMinute++
+            val period = if (fallbackMinute <= 45) 1 else 2
+            val evs = MatchInputBuilder.buildFallbackEventsForMinute(
+                fallbackMinute, period, fallbackSeq, bundle.homePlayers, bundle.awayPlayers, fallbackRng
+            )
+            fallbackSeq += evs.size + 1
+            evs.forEach { ev ->
+                if (ev.kind == "GOAL") {
+                    if (ev.side.equals("HOME", true)) homeGoals++ else awayGoals++
+                }
+                applyEventToStatsAndPlayers(ev)
+            }
+        }
+        currentMinuteLabel = "90'"
+        enterFullTime()
+    }
+
+    private fun saveReportIfNeeded() {
+        if (reportSaved) return
+        reportSaved = true
+        val timelineStr = if (timelineEvents.isEmpty()) {
+            "Không có sự kiện đáng chú ý."
+        } else {
+            timelineEvents.joinToString("\n") { it.summaryVi }
+        }
+        val statsStr = "Sút bóng: ${homeStats.shots} - ${awayStats.shots}. Sút trúng đích: ${homeStats.shotsOnTarget} - ${awayStats.shotsOnTarget}. Phạt góc: ${homeStats.corners} - ${awayStats.corners}. Phạm lỗi: ${homeStats.fouls} - ${awayStats.fouls}."
+        val report = SavedMatchReport(
+            matchId = bundle.matchId,
+            homeClubId = bundle.homeClubId,
+            awayClubId = bundle.awayClubId,
+            homeName = bundle.homeClubName,
+            awayName = bundle.awayClubName,
+            homeGoals = homeGoals,
+            awayGoals = awayGoals,
+            refereeName = bundle.refereeName,
+            stadiumName = bundle.stadiumName,
+            attendance = bundle.attendance,
+            weatherVi = bundle.weatherVi,
+            timelineSummary = timelineStr,
+            statsSummary = statsStr,
+            playedAtMillis = System.currentTimeMillis()
+        )
+        MatchHistoryStore(this, careerId).saveReport(report)
+    }
+
+    private fun confirmLeaveMatch() {
+        if (phase == MatchPhase.FULL_TIME) {
+            saveReportIfNeeded()
+            finish()
+            return
+        }
+        isPaused = true
+        cancelSimulationStep()
+        director.pause()
+        updateControlButtonLabel()
+        AlertDialog.Builder(this)
+            .setTitle("Rời khỏi trận đấu")
+            .setMessage("Trận đấu đang diễn ra. Bạn có muốn thoát ra màn hình chính không?")
+            .setPositiveButton("Thoát") { _, _ -> finish() }
+            .setNegativeButton("Ở lại", null)
+            .show()
+    }
+
+    private fun formatMinute(period: Int, gameSec: Int, pElapsed: Int): String {
+        val totalMin = (gameSec / 60).coerceAtLeast(1)
+        val elMin = pElapsed / 60
+        return when (period) {
+            1 -> if (elMin > 45) "45+${elMin - 45}'" else "${totalMin.coerceAtMost(45)}'"
+            2 -> if (elMin > 45) "90+${elMin - 45}'" else "${(45 + elMin).coerceIn(46, 90)}'"
+            else -> "${totalMin}'"
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        director.onAppBackgrounded()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        director.onAppForegrounded()
+    }
+
+    override fun onDestroy() {
+        cancelSimulationStep()
+        director.release()
+        if (usingNativeEngine && nativeHandle > 0L) {
+            runCatching { NativeMatchBridge.nativeDestroySession(nativeHandle) }
+            nativeHandle = 0L
+        }
+        super.onDestroy()
+    }
+
+    private inner class CommentaryAdapter(
+        private val items: List<RenderedCommentary>
+    ) : RecyclerView.Adapter<CommentaryAdapter.VH>() {
+
+        inner class VH(val textView: TextView) : RecyclerView.ViewHolder(textView)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val tv = TextView(parent.context).apply {
+                textSize = 16f
+                setTextColor(ContextCompat.getColor(parent.context, R.color.text_primary))
+                setBackgroundColor(ContextCompat.getColor(parent.context, R.color.bg_surface))
+                setPadding(
+                    TalkBackHelpers.dp(parent.context, 14),
+                    TalkBackHelpers.dp(parent.context, 12),
+                    TalkBackHelpers.dp(parent.context, 14),
+                    TalkBackHelpers.dp(parent.context, 12)
+                )
+                isFocusable = true
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(
+                        TalkBackHelpers.dp(parent.context, 12),
+                        TalkBackHelpers.dp(parent.context, 4),
+                        TalkBackHelpers.dp(parent.context, 12),
+                        TalkBackHelpers.dp(parent.context, 4)
+                    )
+                }
+            }
+            return VH(tv)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val item = items[position]
+            val line = "[${item.minuteLabel}] ${item.text}"
+            holder.textView.text = line
+            holder.textView.contentDescription = "Phút ${item.minuteLabel}, ${item.text}"
+            holder.textView.setBackgroundColor(
+                ContextCompat.getColor(
+                    holder.textView.context,
+                    if (item.isMajorEvent) R.color.bg_button_primary else R.color.bg_surface
+                )
+            )
+        }
+
+        override fun getItemCount(): Int = items.size
+    }
+}
