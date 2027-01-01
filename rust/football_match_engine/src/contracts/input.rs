@@ -28,6 +28,23 @@ fn default_fifty() -> u8 {
     50
 }
 
+fn default_sixty_six() -> u8 {
+    66
+}
+
+fn default_seventy_two() -> u8 {
+    72
+}
+
+fn default_sixty() -> u8 {
+    60
+}
+
+fn default_seventy_six() -> u8 {
+    76
+}
+
+
 fn default_true() -> bool {
     true
 }
@@ -241,6 +258,45 @@ impl Default for TeamCollectiveV4 {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCoachProfileV4 {
+    #[serde(default = "default_fifty")]
+    pub attacking_bias: u8,
+    #[serde(default = "default_fifty")]
+    pub possession_vs_direct: u8,
+    #[serde(default = "default_fifty")]
+    pub pressing_intensity: u8,
+    #[serde(default = "default_fifty")]
+    pub tactical_flexibility: u8,
+    #[serde(default = "default_fifty")]
+    pub youth_trust: u8,
+    #[serde(default = "default_sixty_six")]
+    pub sub_fitness_threshold: u8,
+    #[serde(default = "default_seventy_two")]
+    pub youth_sub_minute: u8,
+    #[serde(default = "default_sixty")]
+    pub chase_goal_minute: u8,
+    #[serde(default = "default_seventy_six")]
+    pub protect_lead_minute: u8,
+}
+
+impl Default for AiCoachProfileV4 {
+    fn default() -> Self {
+        Self {
+            attacking_bias: 50,
+            possession_vs_direct: 50,
+            pressing_intensity: 50,
+            tactical_flexibility: 50,
+            youth_trust: 50,
+            sub_fitness_threshold: 66,
+            youth_sub_minute: 72,
+            chase_goal_minute: 60,
+            protect_lead_minute: 76,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamMatchSnapshotV4 {
@@ -261,6 +317,8 @@ pub struct TeamMatchSnapshotV4 {
     pub set_piece_plan: SetPiecePlanV4,
     #[serde(default)]
     pub collective_state: TeamCollectiveV4,
+    #[serde(default)]
+    pub ai_coach_profile: AiCoachProfileV4,
 }
 
 impl TeamMatchSnapshotV4 {
@@ -453,6 +511,15 @@ impl TeamMatchSnapshotV4 {
         h = fingerprints::mix_i32(h, self.collective_state.cohesion as i32);
         h = fingerprints::mix_i32(h, self.collective_state.system_familiarity as i32);
         h = fingerprints::mix_i32(h, self.collective_state.confidence as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.attacking_bias as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.possession_vs_direct as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.pressing_intensity as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.tactical_flexibility as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.youth_trust as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.sub_fitness_threshold as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.youth_sub_minute as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.chase_goal_minute as i32);
+        h = fingerprints::mix_i32(h, self.ai_coach_profile.protect_lead_minute as i32);
         h
     }
 }

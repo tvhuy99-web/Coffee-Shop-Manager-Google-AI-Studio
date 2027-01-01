@@ -607,6 +607,30 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         )
     }
 
+    fun buildFastMatchDirectives(clubId: Int, knockoutRules: Boolean): AiMatchDirectives {
+        val dna = buildManagerDna(clubId)
+        val importance = if (knockoutRules) MatchImportance.HIGH_STAKES else MatchImportance.STANDARD
+        val subFitThreshold = (62 + (dna.rotationDiscipline - 50) / 5).coerceIn(58, 72)
+        val youthSubMin = (76 - (dna.youthTrust - 50) / 4).coerceIn(64, 82)
+        val chaseMin = (64 - (dna.riskAppetite - 50) / 5).coerceIn(54, 72)
+        val protectMin = (82 - (50 - dna.attackingBias) / 5).coerceIn(72, 86)
+        return AiMatchDirectives(
+            clubId = clubId,
+            formation = dna.preferredFormation,
+            secondaryFormation = dna.secondaryFormation,
+            importanceCode = importance.code,
+            attackingBias = dna.attackingBias,
+            possessionVsDirect = dna.possessionVsDirect,
+            pressingIntensity = dna.pressingIntensity,
+            tacticalFlexibility = dna.tacticalFlexibility,
+            youthTrust = dna.youthTrust,
+            subFitnessThreshold = subFitThreshold,
+            youthSubMinute = youthSubMin,
+            chaseGoalMinute = chaseMin,
+            protectLeadMinute = protectMin
+        )
+    }
+
     fun buildMatchDirectives(blackboard: ClubBlackboard, importance: MatchImportance): AiMatchDirectives {
         val dna = blackboard.managerDna
         val subFitThreshold = (62 + (dna.rotationDiscipline - 50) / 5).coerceIn(58, 72)

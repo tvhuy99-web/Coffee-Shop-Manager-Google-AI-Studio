@@ -70,7 +70,7 @@ pub use goalkeeper::{GkAerialOutcome, GkShotOutcome};
 pub use input::{
     LineupAssignmentV4, MatchEnvironment, MatchInputV4, PitchQuality, PlayerMatchSnapshotV4,
     PreferredFoot, RefereeProfile, RulesModeV4, SetPiecePlanV4, SimulationMode,
-    SlotInstructionsV4, TacticalSlotV4, TeamCollectiveV4, TeamInstructionsV4, TeamMatchSnapshotV4,
+    SlotInstructionsV4, TacticalSlotV4, AiCoachProfileV4, TeamCollectiveV4, TeamInstructionsV4, TeamMatchSnapshotV4,
     WeatherCondition,
 };
 pub use interaction::{

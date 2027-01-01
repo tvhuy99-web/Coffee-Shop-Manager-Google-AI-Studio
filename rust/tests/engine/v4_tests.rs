@@ -94,6 +94,7 @@ where
         slot_instructions,
         set_piece_plan: SetPiecePlanV4::default(),
         collective_state: TeamCollectiveV4::default(),
+        ai_coach_profile: Default::default(),
     }
 }
 

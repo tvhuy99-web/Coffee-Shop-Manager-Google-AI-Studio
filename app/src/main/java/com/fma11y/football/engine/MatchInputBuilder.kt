@@ -2,6 +2,8 @@ package com.fma11y.football.engine
 
 import android.content.Context
 import android.os.SystemClock
+import com.fma11y.football.ai.AiBrainEngine
+import com.fma11y.football.ai.AiMatchDirectives
 import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.PlayerDatabase
@@ -84,20 +86,22 @@ object MatchInputBuilder {
         } else {
             null
         }
-        val homePreset = TacticsRepository.findByName(
-            context,
-            homePresetOverride ?: savedHomeTactic?.presetName ?: "442_default"
-        )
+        val aiBrain = AiBrainEngine(context, careerId)
+        val homeDirectives = aiBrain.buildFastMatchDirectives(homeClubId, knockoutRules)
+        val awayDirectives = aiBrain.buildFastMatchDirectives(awayClubId, knockoutRules)
+        val allPresets = TacticsRepository.loadAll(context)
+
+        val homePreset = when {
+            homePresetOverride != null -> TacticsRepository.findByName(context, homePresetOverride)
+            !aiHomeManager && savedHomeTactic != null -> TacticsRepository.findByName(context, savedHomeTactic.presetName)
+            else -> pickPresetForFormation(context, allPresets, homeDirectives.formation)
+        }
         val homeInstructions = homeInstructionsOverride ?: savedHomeTactic?.instructions ?: homePreset.instructions
 
-        val allPresets = TacticsRepository.loadAll(context)
         val awayPreset = if (awayPresetOverride != null) {
             TacticsRepository.findByName(context, awayPresetOverride)
-        } else if (allPresets.isNotEmpty()) {
-            allPresets.firstOrNull { it.name == "442_default" || it.name == "433_default" }
-                ?: allPresets[rng.nextInt(allPresets.size)]
         } else {
-            homePreset
+            pickPresetForFormation(context, allPresets, awayDirectives.formation)
         }
         val awayInstructions = awayInstructionsOverride ?: awayPreset.instructions
 
@@ -126,7 +130,8 @@ object MatchInputBuilder {
             penaltyId = savedHomeTactic?.penaltyTakerId ?: -1,
             freeKickId = savedHomeTactic?.freeKickTakerId ?: -1,
             cornerId = savedHomeTactic?.cornerTakerId ?: -1,
-            usedEngineIds = usedIds
+            usedEngineIds = usedIds,
+            aiDirectives = homeDirectives
         )
 
         val awayBuilt = buildTeamSnapshot(
@@ -143,7 +148,8 @@ object MatchInputBuilder {
             penaltyId = -1,
             freeKickId = -1,
             cornerId = -1,
-            usedEngineIds = usedIds
+            usedEngineIds = usedIds,
+            aiDirectives = awayDirectives
         )
 
         val officials = WorldExtraRepository.loadOfficials(context)
@@ -219,6 +225,18 @@ object MatchInputBuilder {
         )
     }
 
+
+    private fun pickPresetForFormation(
+        context: Context,
+        allPresets: List<CmTacticPreset>,
+        formation: String
+    ): CmTacticPreset {
+        val compact = formation.replace("-", "")
+        val matched = allPresets.firstOrNull { it.name.contains(compact, ignoreCase = true) }
+            ?: allPresets.firstOrNull { it.name == "442_default" || it.name == "433_default" }
+        return matched ?: TacticsRepository.findByName(context, "442_default")
+    }
+
     private fun resolveLineupIds(
         preset: CmTacticPreset,
         squad: List<PlayerSummary>,
@@ -248,7 +266,8 @@ object MatchInputBuilder {
         penaltyId: Int,
         freeKickId: Int,
         cornerId: Int,
-        usedEngineIds: MutableSet<String>
+        usedEngineIds: MutableSet<String>,
+        aiDirectives: AiMatchDirectives? = null
     ): Pair<JSONObject, MutableList<LivePlayerState>> {
         val byId = squad.associateBy { it.id }
         val chosenStarters = mutableListOf<PlayerSummary>()
@@ -386,6 +405,19 @@ object MatchInputBuilder {
                 put("systemFamiliarity", 70)
                 put("confidence", 65)
             })
+            if (aiDirectives != null) {
+                put("aiCoachProfile", JSONObject().apply {
+                    put("attackingBias", aiDirectives.attackingBias)
+                    put("possessionVsDirect", aiDirectives.possessionVsDirect)
+                    put("pressingIntensity", aiDirectives.pressingIntensity)
+                    put("tacticalFlexibility", aiDirectives.tacticalFlexibility)
+                    put("youthTrust", aiDirectives.youthTrust)
+                    put("subFitnessThreshold", aiDirectives.subFitnessThreshold)
+                    put("youthSubMinute", aiDirectives.youthSubMinute)
+                    put("chaseGoalMinute", aiDirectives.chaseGoalMinute)
+                    put("protectLeadMinute", aiDirectives.protectLeadMinute)
+                })
+            }
         }
         return teamJson to livePlayers
     }

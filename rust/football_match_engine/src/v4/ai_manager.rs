@@ -1,12 +1,8 @@
 //! Coach Intelligence integration with the match engine.
-//!
-//! Owns AI manager tactical and substitution decisions (`evaluate_ai_managers`).
-//! Manual substitution execution (`apply_manual_substitution_group`) now lives in
-//! `crate::v4::substitution` and is re-exported here for backward compatibility.
 
 use crate::v4::ball_play::EmittedPlayEvent;
 use crate::v4::events::{EventMetadataV4, EventTypeV4, HighlightTier};
-use crate::v4::input::{MatchInputV4, PlayerMatchSnapshotV4, TeamMatchSnapshotV4};
+use crate::v4::input::{AiCoachProfileV4, MatchInputV4, TeamMatchSnapshotV4};
 use crate::v4::psychology::substitute_psychology;
 use crate::v4::spatial::{TeamSideV4, Vec2, Vec3};
 use crate::v4::state::{
@@ -18,10 +14,20 @@ pub use crate::v4::substitution::{
     apply_manual_substitution_group, MAX_SUBSTITUTIONS, MAX_SUBSTITUTION_WINDOWS,
 };
 
-/// Adaptive AI Manager for Match Engine V4.0:
-/// - Immediately prioritizes substituting injured players at ANY minute.
-/// - Enforces FIFA substitution limits (max 5 subs in max 3 in-play windows).
-/// - Adjusts tactical instructions dynamically for red cards, scoreline, clock, and xG siege.
+fn to_coach_profile(p: AiCoachProfileV4) -> coach_intelligence::CoachProfile {
+    coach_intelligence::CoachProfile {
+        attacking_bias: p.attacking_bias,
+        possession_vs_direct: p.possession_vs_direct,
+        pressing_intensity: p.pressing_intensity,
+        tactical_flexibility: p.tactical_flexibility,
+        youth_trust: p.youth_trust,
+        sub_fitness_threshold: p.sub_fitness_threshold,
+        youth_sub_minute: p.youth_sub_minute,
+        chase_goal_minute: p.chase_goal_minute,
+        protect_lead_minute: p.protect_lead_minute,
+    }
+}
+
 pub fn evaluate_ai_managers(state: &mut MatchStateV4, input: &MatchInputV4) -> Vec<EmittedPlayEvent> {
     let mut events = Vec::new();
     let game_sec = state.clock.game_second;
@@ -58,13 +64,24 @@ fn evaluate_side(
         .count();
     let down_to_ten = active_count <= 10;
 
-    let base_ti = match side {
-        TeamSideV4::Home => input.home_team.team_instructions.clone(),
-        TeamSideV4::Away => input.away_team.team_instructions.clone(),
+    let team_snap = match side {
+        TeamSideV4::Home => &input.home_team,
+        TeamSideV4::Away => &input.away_team,
     };
-    let next_ti = coach_intelligence::propose_tactics(base_ti, coach_intelligence::CoachObservation {
-        goal_diff, own_xg, opp_xg, down_to_ten, game_sec,
-    });
+    let profile = to_coach_profile(team_snap.ai_coach_profile);
+
+    let base_ti = team_snap.team_instructions.clone();
+    let next_ti = coach_intelligence::propose_tactics_with_profile(
+        base_ti,
+        coach_intelligence::CoachObservation {
+            goal_diff,
+            own_xg,
+            opp_xg,
+            down_to_ten,
+            game_sec,
+        },
+        profile,
+    );
 
     let prev_ti = state.active_instructions(side).clone();
     if next_ti != prev_ti {
@@ -90,11 +107,6 @@ fn evaluate_side(
         });
     }
 
-    let team_snap = match side {
-        TeamSideV4::Home => &input.home_team,
-        TeamSideV4::Away => &input.away_team,
-    };
-
     let bench_profile_base = match side {
         TeamSideV4::Home => input.home_team.lineup.len(),
         TeamSideV4::Away => {
@@ -108,16 +120,33 @@ fn evaluate_side(
     let windows_used = state.team_state(side).substitution_windows_used;
 
     if subs_used < MAX_SUBSTITUTIONS && windows_used < MAX_SUBSTITUTION_WINDOWS {
-        if let Some(inj_sub) =
-            try_make_substitution(state, input, team_snap, bench_profile_base, side, game_sec, true)
-        {
+        if let Some(inj_sub) = try_make_substitution(
+            state,
+            input,
+            team_snap,
+            bench_profile_base,
+            side,
+            game_sec,
+            goal_diff,
+            profile,
+            true,
+        ) {
             events.push(inj_sub);
             return events;
         }
-        if game_sec >= 3360 {
-            if let Some(sub_ev) =
-                try_make_substitution(state, input, team_snap, bench_profile_base, side, game_sec, false)
-            {
+        let sub_start_sec = if profile.sub_fitness_threshold >= 66 || goal_diff < 0 { 3120 } else { 3360 };
+        if game_sec >= sub_start_sec {
+            if let Some(sub_ev) = try_make_substitution(
+                state,
+                input,
+                team_snap,
+                bench_profile_base,
+                side,
+                game_sec,
+                goal_diff,
+                profile,
+                false,
+            ) {
                 events.push(sub_ev);
             }
         }
@@ -126,6 +155,7 @@ fn evaluate_side(
     events
 }
 
+#[allow(clippy::too_many_arguments)]
 fn try_make_substitution(
     state: &mut MatchStateV4,
     input: &MatchInputV4,
@@ -133,28 +163,57 @@ fn try_make_substitution(
     bench_profile_base: usize,
     side: TeamSideV4,
     game_sec: i32,
+    goal_diff: i32,
+    profile: coach_intelligence::CoachProfile,
     injury_only: bool,
 ) -> Option<EmittedPlayEvent> {
     if team_snap.bench.is_empty() {
         return None;
     }
 
-    let observations: Vec<_> = state.players.iter().map(|p| coach_intelligence::SubstitutionCandidate {
-        eligible:p.side==side && p.on_pitch && !p.sent_off,
-        injured:p.injury.is_some(), goalkeeper:p.is_goalkeeper,
-        yellow_cards:p.yellow_cards, aerobic:p.fatigue.aerobic,
-    }).collect();
-    let out_idx=coach_intelligence::choose_outgoing(&observations,game_sec,injury_only)?;
+    let observations: Vec<_> = state
+        .players
+        .iter()
+        .map(|p| coach_intelligence::SubstitutionCandidateV2 {
+            eligible: p.side == side && p.on_pitch && !p.sent_off,
+            injured: p.injury.is_some(),
+            goalkeeper: p.is_goalkeeper,
+            yellow_cards: p.yellow_cards,
+            aerobic: p.fatigue.aerobic,
+            rating_tenths: p.rating_tenths,
+        })
+        .collect();
+    let out_idx = coach_intelligence::choose_outgoing_with_profile(
+        &observations,
+        game_sec,
+        injury_only,
+        goal_diff,
+        profile,
+    )?;
 
     let target_slot = state.players[out_idx].slot_id.clone();
     let is_replacing_gk = state.players[out_idx].is_goalkeeper;
 
-    let candidates:Vec<_>=team_snap.bench.iter().map(|bp| {
-        if bp.injured || !bp.eligible || state.players.iter().any(|rp|rp.player_id==bp.player_id){return None;}
-        let fam=compute_position_familiarity(&bp.primary_position,&bp.secondary_position,&target_slot);
-        Some((fam,bp.condition))
-    }).collect();
-    let bench_idx=coach_intelligence::choose_incoming(&candidates)?;
+    let candidates: Vec<_> = team_snap
+        .bench
+        .iter()
+        .map(|bp| {
+            if bp.injured
+                || !bp.eligible
+                || state.players.iter().any(|rp| rp.player_id == bp.player_id)
+            {
+                return None;
+            }
+            let fam = compute_position_familiarity(
+                &bp.primary_position,
+                &bp.secondary_position,
+                &target_slot,
+            );
+            Some((fam, bp.condition, bp.age))
+        })
+        .collect();
+    let bench_idx =
+        coach_intelligence::choose_incoming_with_profile(&candidates, goal_diff, game_sec, profile)?;
     let bench_snap = &team_snap.bench[bench_idx];
     let out_id = state.players[out_idx].player_id.clone();
     let target_slot_idx = state.players[out_idx].slot_idx;
@@ -186,7 +245,7 @@ fn try_make_substitution(
         injury: None,
         position_familiarity: fam,
         fatigue: TwoPoolFatigueState::from_condition(bench_snap.condition),
-        psychology: substitute_psychology(input,side,bench_snap),
+        psychology: substitute_psychology(input, side, bench_snap),
         goals: 0,
         own_goals: 0,
         assists: 0,
@@ -201,6 +260,14 @@ fn try_make_substitution(
     let seq_id = state.next_highlight_sequence_id;
     state.next_highlight_sequence_id = state.next_highlight_sequence_id.saturating_add(1);
 
+    let sub_cause = if injury_only {
+        "INJURY_FORCED_SUB"
+    } else if goal_diff >= 2 && bench_snap.age <= 21 {
+        "AI_YOUTH_SUB"
+    } else {
+        "AI_MANAGER_SUB"
+    };
+
     Some(EmittedPlayEvent {
         kind: EventTypeV4::Substitution,
         tier: HighlightTier::Extended,
@@ -210,11 +277,7 @@ fn try_make_substitution(
         target: Some(out_id),
         ball_pos: Vec3::ground(out_pos.x, out_pos.y).clamp_to_pitch(),
         metadata: EventMetadataV4 {
-            cause: Some(if injury_only {
-                "INJURY_FORCED_SUB".into()
-            } else {
-                "AI_MANAGER_SUB".into()
-            }),
+            cause: Some(sub_cause.into()),
             ..EventMetadataV4::default()
         },
     })
