@@ -91,7 +91,7 @@ class MatchCommentaryDirector(
             val match = runCatching { engine.voices }.getOrNull()?.firstOrNull { it.name == cfg.voiceName }
             if (match != null) engine.voice = match
         }
-        engine.setSpeechRate(cfg.rateFloat.coerceIn(0.5f, 2.5f))
+        engine.setSpeechRate(cfg.rateFloat.coerceIn(0.5f, 3.0f))
         engine.setPitch(cfg.pitchFloat.coerceIn(0.5f, 2.0f))
     }
 
@@ -222,7 +222,7 @@ class MatchCommentaryDirector(
     private fun scheduleNextAfterSpeech(overrideDelayMs: Long? = null) {
         if (isReleased) return
         cancelPendingAdvance()
-        val rate = store.loadTts().rateFloat.coerceIn(0.5f, 2.5f)
+        val rate = store.loadTts().rateFloat.coerceIn(0.5f, 3.0f)
         val delayMs = overrideDelayMs ?: (140f / rate).toLong().coerceIn(60L, 260L)
         val r = Runnable {
             isProcessing = false

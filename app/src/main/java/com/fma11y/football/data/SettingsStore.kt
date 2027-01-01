@@ -342,7 +342,7 @@ class SettingsStore(private val context: Context) {
             .putString("tts_lang", value.languageTag)
             .putString("tts_voice", value.voiceName)
             .putInt("tts_volume", value.volumePercent.coerceIn(0, 100))
-            .putFloat("tts_rate", value.rateFloat.coerceIn(0.5f, 2.5f))
+            .putFloat("tts_rate", value.rateFloat.coerceIn(0.5f, 3.0f))
             .putFloat("tts_pitch", value.pitchFloat.coerceIn(0.5f, 2.0f))
             .apply()
     }

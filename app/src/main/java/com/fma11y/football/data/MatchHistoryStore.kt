@@ -25,7 +25,7 @@ class MatchHistoryStore(context: Context, careerId: String) {
     fun count(): Int = loadAll().size
 
     fun saveReport(report: SavedMatchReport) {
-        AppLogger.event("HISTORY", "save_report", "matchId" to report.matchId, "score" to "${report.homeGoals}-${report.awayGoals}", "home" to report.homeClubName, "away" to report.awayClubName)
+        AppLogger.event("HISTORY", "save_report", "matchId" to report.matchId, "score" to "${report.homeGoals}-${report.awayGoals}", "home" to report.homeName, "away" to report.awayName)
         val updated = mutableListOf(report)
         updated.addAll(loadAll().filterNot { it.matchId == report.matchId }.take(49))
         val arr = JSONArray()

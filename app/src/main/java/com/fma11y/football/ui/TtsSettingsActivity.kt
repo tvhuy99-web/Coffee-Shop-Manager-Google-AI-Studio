@@ -59,13 +59,13 @@ class TtsSettingsActivity : BaseScreenActivity() {
         ) { draft = draft.copy(volumePercent = it) }
         container.addView(volumeSlider.container)
 
-        val rateInitial = ((draft.rateFloat - 0.5f) / 0.1f).toInt().coerceIn(0, 20)
+        val rateInitial = ((draft.rateFloat - 0.5f) / 0.1f).toInt().coerceIn(0, 25)
         val rateSlider = TalkBackHelpers.makeSliderRow(
             context = this,
             title = getString(R.string.tts_rate),
-            max = 20,
+            max = 25,
             initialProgress = rateInitial,
-            formatValue = { String.format(Locale.US, "%.1fx", 0.5f + it * 0.1f) }
+            formatValue = { "${((0.5f + it * 0.1f) * 100f).toInt()}%" }
         ) { draft = draft.copy(rateFloat = 0.5f + it * 0.1f) }
         container.addView(rateSlider.container)
 
