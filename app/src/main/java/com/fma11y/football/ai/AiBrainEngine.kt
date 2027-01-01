@@ -5,8 +5,12 @@ import com.fma11y.football.data.CalendarDataRepository
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
+import com.fma11y.football.data.TacticsRepository
 import com.fma11y.football.data.TransferAiEngine
 import com.fma11y.football.data.WorldCatalog
+import com.fma11y.football.model.CmMentality
+import com.fma11y.football.model.CmPassingStyle
+import com.fma11y.football.model.CmTacticPreset
 import com.fma11y.football.model.LeagueSeasonState
 import com.fma11y.football.model.PlayerSummary
 import org.json.JSONArray
@@ -63,8 +67,8 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         val trainInt = (56 + (trainingFac - 10) * 2 + rng.nextInt(-16, 20)).coerceIn(30, 92)
         val risk = (48 + rng.nextInt(-20, 24)).coerceIn(20, 92)
 
-        val blueprint = selectFormationBlueprint(attacking, possession, pressing)
-        val secondary = pickSecondaryFormation(blueprint.primaryFormation, attacking)
+        val blueprint = selectFormationBlueprint(attacking, possession, pressing, seed)
+        val secondary = blueprint.secondaryFormation
         val styleLabel = when {
             attacking >= 68 && pressing >= 66 -> "Gegenpressing tấn công tổng lực"
             possession >= 68 && attacking >= 58 -> "Kiểm soát bóng áp đặt thế trận"
@@ -120,22 +124,96 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         )
     }
 
-    private fun selectFormationBlueprint(attacking: Int, possession: Int, pressing: Int): TacticalBlueprint {
-        val rules = loadRules(context)
-        val arr = rules.optJSONArray("formations") ?: JSONArray()
-        var chosen: JSONObject? = null
-        for (i in 0 until arr.length()) {
-            val f = arr.optJSONObject(i) ?: continue
-            if (attacking >= f.optInt("minAttack", 0) &&
-                possession >= f.optInt("minPossession", 0) &&
-                pressing >= f.optInt("minPressing", 0)
-            ) {
-                chosen = f
-                break
+    private fun countPresetShape(preset: CmTacticPreset): Triple<Int, Int, Int> {
+        var defs = 0
+        var mids = 0
+        var fwds = 0
+        for (slot in preset.slots.take(11)) {
+            when (slot.posCode and 127) {
+                1 -> Unit
+                2, 4 -> defs++
+                8, 16, 32 -> mids++
+                64 -> fwds++
+                else -> mids++
             }
         }
-        val primary = chosen?.optString("code", "4-2-3-1") ?: "4-2-3-1"
-        val secondary = pickSecondaryFormation(primary, attacking)
+        val safeDef = defs.coerceIn(3, 5)
+        val safeFwd = fwds.coerceIn(1, 4)
+        val safeMid = (10 - safeDef - safeFwd).coerceIn(2, 6)
+        return Triple(safeDef, safeMid, safeFwd)
+    }
+
+    private fun presetScoreForDna(preset: CmTacticPreset, attacking: Int, possession: Int, pressing: Int): Double {
+        val rules = loadRules(context).optJSONObject("tacticMatching")
+        val wAtt = rules?.optDouble("attackWeight", 0.45) ?: 0.45
+        val wPos = rules?.optDouble("possessionWeight", 0.30) ?: 0.30
+        val wPre = rules?.optDouble("pressingWeight", 0.25) ?: 0.25
+
+        val (defs, mids, fwds) = countPresetShape(preset)
+        val ins = preset.instructions
+        val nameLower = preset.name.lowercase()
+
+        var presetAttack = 50.0 + (fwds - 2) * 14.0 - (defs - 4) * 12.0
+        presetAttack += when (ins.mentality) {
+            CmMentality.ATTACKING -> 20.0
+            CmMentality.DEFENSIVE -> -22.0
+            CmMentality.NORMAL -> 0.0
+        }
+        if (nameLower.contains("attack") || nameLower.contains("push") || nameLower.contains("424")) presetAttack += 12.0
+        if (nameLower.contains("defensive") || nameLower.contains("counter") || nameLower.contains("sweeper")) presetAttack -= 12.0
+        val attFit = 100.0 - abs(attacking - presetAttack.coerceIn(15.0, 95.0))
+
+        var presetPoss = 50.0 + (mids - 4) * 10.0
+        presetPoss += when (ins.passing) {
+            CmPassingStyle.SHORT -> 22.0
+            CmPassingStyle.MIXED -> 4.0
+            CmPassingStyle.DIRECT -> -16.0
+            CmPassingStyle.LONG_BALL -> -26.0
+        }
+        if (nameLower.contains("diamond") || nameLower.contains("4312") || nameLower.contains("41212")) presetPoss += 8.0
+        val posFit = 100.0 - abs(possession - presetPoss.coerceIn(15.0, 95.0))
+
+        var presetPress = if (ins.pressing) 74.0 else 36.0
+        if (ins.offsideTrap) presetPress += 8.0
+        if (ins.menBehindBall) presetPress -= 14.0
+        val preFit = 100.0 - abs(pressing - presetPress.coerceIn(15.0, 95.0))
+
+        return attFit * wAtt + posFit * wPos + preFit * wPre
+    }
+
+    private fun selectFormationBlueprint(
+        attacking: Int,
+        possession: Int,
+        pressing: Int,
+        seed: Long = 0L
+    ): TacticalBlueprint {
+        val allPresets = TacticsRepository.loadAll(context)
+        val ranked = if (allPresets.isNotEmpty()) {
+            allPresets
+                .map { it to presetScoreForDna(it, attacking, possession, pressing) }
+                .sortedByDescending { it.second }
+        } else {
+            emptyList()
+        }
+
+        val span = loadRules(context).optJSONObject("tacticMatching")?.optInt("varietyBucketSpan", 12) ?: 12
+        val topPool = ranked.take(span.coerceIn(1, 16))
+        val chosenIdx = if (topPool.isNotEmpty()) abs((seed xor (attacking * 31L)).toInt()) % topPool.size else 0
+        val primaryPreset = topPool.getOrNull(chosenIdx)?.first
+
+        val primaryCode = primaryPreset?.name ?: "442_default"
+        val primaryFamily = primaryCode.substringBefore("_")
+        val secondaryPreset = ranked.firstOrNull {
+            val fam = it.first.name.substringBefore("_")
+            it.first.name != primaryCode && fam != primaryFamily
+        }?.first ?: ranked.firstOrNull { it.first.name != primaryCode }?.first
+
+        val (startDef, startMid, startFwd) = if (primaryPreset != null) {
+            countPresetShape(primaryPreset)
+        } else {
+            Triple(4, 4, 2)
+        }
+
         val mentalityVi = when {
             attacking >= 70 -> "Tấn công chủ động"
             attacking >= 52 -> "Cân bằng tích cực"
@@ -147,29 +225,21 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
             pressing >= 50 -> "Pressing khối trung bình"
             else -> "Giữ cự ly thấp bảo toàn thể lực"
         }
+        val labelVi = primaryPreset?.displayNameVi?.ifBlank { primaryCode } ?: primaryCode
         return TacticalBlueprint(
-            primaryFormation = primary,
-            secondaryFormation = secondary,
-            labelVi = chosen?.optString("labelVi", "4-2-3-1 Cân bằng hiện đại") ?: "4-2-3-1 Cân bằng hiện đại",
-            gkTarget = chosen?.optInt("gkTarget", 2) ?: 2,
-            defTarget = chosen?.optInt("defTarget", 6) ?: 6,
-            midTarget = chosen?.optInt("midTarget", 7) ?: 7,
-            fwdTarget = chosen?.optInt("fwdTarget", 4) ?: 4,
-            startDef = chosen?.optInt("startDef", 4) ?: 4,
-            startMid = chosen?.optInt("startMid", 5) ?: 5,
-            startFwd = chosen?.optInt("startFwd", 1) ?: 1,
+            primaryFormation = primaryCode,
+            secondaryFormation = secondaryPreset?.name ?: "442_default",
+            labelVi = "$labelVi (${startDef}-${startMid}-${startFwd})",
+            gkTarget = 2,
+            defTarget = (startDef + 2).coerceIn(5, 8),
+            midTarget = (startMid + 2).coerceIn(5, 8),
+            fwdTarget = (startFwd + 2).coerceIn(3, 6),
+            startDef = startDef,
+            startMid = startMid,
+            startFwd = startFwd,
             mentalityVi = mentalityVi,
             pressingVi = pressingVi
         )
-    }
-
-    private fun pickSecondaryFormation(primary: String, attacking: Int): String = when (primary) {
-        "4-3-3" -> if (attacking >= 60) "4-2-3-1" else "4-1-4-1"
-        "4-2-3-1" -> if (attacking >= 58) "4-3-3" else "5-3-2"
-        "4-4-2" -> "4-1-4-1"
-        "3-5-2" -> "5-3-2"
-        "5-3-2" -> "4-4-2"
-        else -> "4-2-3-1"
     }
 
     fun analyzeScheduleHorizon(
@@ -265,7 +335,8 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         val blueprint = selectFormationBlueprint(
             managerDna.attackingBias,
             managerDna.possessionVsDirect,
-            managerDna.pressingIntensity
+            managerDna.pressingIntensity,
+            managerDna.staffId.toLong()
         )
         val transferEngine = TransferAiEngine(context, careerId)
         val gapReport = transferEngine.analyzeSquadGapsForBlueprint(
@@ -607,17 +678,21 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         )
     }
 
-    fun buildFastMatchDirectives(clubId: Int, knockoutRules: Boolean): AiMatchDirectives {
-        val dna = buildManagerDna(clubId)
-        val importance = if (knockoutRules) MatchImportance.HIGH_STAKES else MatchImportance.STANDARD
+    private fun buildDirectivesFromDna(
+        clubId: Int,
+        primaryFormation: String,
+        secondaryFormation: String,
+        dna: ManagerDna,
+        importance: MatchImportance
+    ): AiMatchDirectives {
         val subFitThreshold = (62 + (dna.rotationDiscipline - 50) / 5).coerceIn(58, 72)
         val youthSubMin = (76 - (dna.youthTrust - 50) / 4).coerceIn(64, 82)
         val chaseMin = (64 - (dna.riskAppetite - 50) / 5).coerceIn(54, 72)
         val protectMin = (82 - (50 - dna.attackingBias) / 5).coerceIn(72, 86)
         return AiMatchDirectives(
             clubId = clubId,
-            formation = dna.preferredFormation,
-            secondaryFormation = dna.secondaryFormation,
+            formation = primaryFormation,
+            secondaryFormation = secondaryFormation,
             importanceCode = importance.code,
             attackingBias = dna.attackingBias,
             possessionVsDirect = dna.possessionVsDirect,
@@ -631,26 +706,19 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         )
     }
 
+    fun buildFastMatchDirectives(clubId: Int, knockoutRules: Boolean): AiMatchDirectives {
+        val dna = buildManagerDna(clubId)
+        val importance = if (knockoutRules) MatchImportance.HIGH_STAKES else MatchImportance.STANDARD
+        return buildDirectivesFromDna(clubId, dna.preferredFormation, dna.secondaryFormation, dna, importance)
+    }
+
     fun buildMatchDirectives(blackboard: ClubBlackboard, importance: MatchImportance): AiMatchDirectives {
-        val dna = blackboard.managerDna
-        val subFitThreshold = (62 + (dna.rotationDiscipline - 50) / 5).coerceIn(58, 72)
-        val youthSubMin = (76 - (dna.youthTrust - 50) / 4).coerceIn(64, 82)
-        val chaseMin = (64 - (dna.riskAppetite - 50) / 5).coerceIn(54, 72)
-        val protectMin = (82 - (50 - dna.attackingBias) / 5).coerceIn(72, 86)
-        return AiMatchDirectives(
-            clubId = blackboard.clubId,
-            formation = blackboard.blueprint.primaryFormation,
-            secondaryFormation = blackboard.blueprint.secondaryFormation,
-            importanceCode = importance.code,
-            attackingBias = dna.attackingBias,
-            possessionVsDirect = dna.possessionVsDirect,
-            pressingIntensity = dna.pressingIntensity,
-            tacticalFlexibility = dna.tacticalFlexibility,
-            youthTrust = dna.youthTrust,
-            subFitnessThreshold = subFitThreshold,
-            youthSubMinute = youthSubMin,
-            chaseGoalMinute = chaseMin,
-            protectLeadMinute = protectMin
+        return buildDirectivesFromDna(
+            blackboard.clubId,
+            blackboard.blueprint.primaryFormation,
+            blackboard.blueprint.secondaryFormation,
+            blackboard.managerDna,
+            importance
         )
     }
 

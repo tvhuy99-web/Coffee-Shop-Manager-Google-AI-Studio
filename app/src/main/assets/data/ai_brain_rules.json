@@ -1,91 +1,12 @@
 {
-  "version": 1,
-  "formations": [
-    {
-      "code": "4-3-3",
-      "labelVi": "4-3-3 Kiểm soát & Tấn công biên",
-      "gkTarget": 2,
-      "defTarget": 6,
-      "midTarget": 6,
-      "fwdTarget": 5,
-      "startDef": 4,
-      "startMid": 3,
-      "startFwd": 3,
-      "minAttack": 62,
-      "minPossession": 55,
-      "minPressing": 55
-    },
-    {
-      "code": "4-2-3-1",
-      "labelVi": "4-2-3-1 Cân bằng hiện đại",
-      "gkTarget": 2,
-      "defTarget": 6,
-      "midTarget": 7,
-      "fwdTarget": 4,
-      "startDef": 4,
-      "startMid": 5,
-      "startFwd": 1,
-      "minAttack": 52,
-      "minPossession": 50,
-      "minPressing": 50
-    },
-    {
-      "code": "4-4-2",
-      "labelVi": "4-4-2 Cổ điển & Trực diện",
-      "gkTarget": 2,
-      "defTarget": 6,
-      "midTarget": 6,
-      "fwdTarget": 4,
-      "startDef": 4,
-      "startMid": 4,
-      "startFwd": 2,
-      "minAttack": 48,
-      "minPossession": 30,
-      "minPressing": 45
-    },
-    {
-      "code": "3-5-2",
-      "labelVi": "3-5-2 Wing-back áp đảo tuyến giữa",
-      "gkTarget": 2,
-      "defTarget": 6,
-      "midTarget": 7,
-      "fwdTarget": 4,
-      "startDef": 3,
-      "startMid": 5,
-      "startFwd": 2,
-      "minAttack": 56,
-      "minPossession": 52,
-      "minPressing": 58
-    },
-    {
-      "code": "5-3-2",
-      "labelVi": "5-3-2 Phòng ngự phản công chặt chẽ",
-      "gkTarget": 2,
-      "defTarget": 7,
-      "midTarget": 6,
-      "fwdTarget": 4,
-      "startDef": 5,
-      "startMid": 3,
-      "startFwd": 2,
-      "minAttack": 0,
-      "minPossession": 0,
-      "minPressing": 0
-    },
-    {
-      "code": "4-1-4-1",
-      "labelVi": "4-1-4-1 Kỷ luật khối trung bình",
-      "gkTarget": 2,
-      "defTarget": 6,
-      "midTarget": 7,
-      "fwdTarget": 3,
-      "startDef": 4,
-      "startMid": 5,
-      "startFwd": 1,
-      "minAttack": 35,
-      "minPossession": 40,
-      "minPressing": 40
-    }
-  ],
+  "version": 2,
+  "tacticSource": "data/tactics_cm0102.json",
+  "tacticMatching": {
+    "attackWeight": 0.45,
+    "possessionWeight": 0.30,
+    "pressingWeight": 0.25,
+    "varietyBucketSpan": 12
+  },
   "selectionWeights": {
     "HIGH_STAKES": {
       "wCa": 0.62,

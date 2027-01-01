@@ -231,6 +231,8 @@ object MatchInputBuilder {
         allPresets: List<CmTacticPreset>,
         formation: String
     ): CmTacticPreset {
+        val exact = allPresets.firstOrNull { it.name == formation }
+        if (exact != null) return exact
         val compact = formation.replace("-", "")
         val matched = allPresets.firstOrNull { it.name.contains(compact, ignoreCase = true) }
             ?: allPresets.firstOrNull { it.name == "442_default" || it.name == "433_default" }
