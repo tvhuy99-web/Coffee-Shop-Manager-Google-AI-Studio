@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.17.0-youth-leagues-cups"
+        versionCode = 12
+        versionName = "0.18.0-rust-headless-replay"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

@@ -1,6 +1,9 @@
 package com.fma11y.football.data
 
 import android.content.Context
+import com.fma11y.football.engine.BatchMatchOutcome
+import com.fma11y.football.engine.BatchMatchRequest
+import com.fma11y.football.engine.RustBatchSimulator
 import com.fma11y.football.model.LeagueFixture
 import com.fma11y.football.model.LeaguePlayerStat
 import com.fma11y.football.model.LeagueRulesSummary
@@ -188,24 +191,82 @@ class LeagueEngine(private val context: Context, careerId: String) {
         creditMatchStats(state, target, Random(report.playedAtMillis))
 
         val sameRoundOthers = state.fixtures.filter { !it.played && it.round == target.round }
-        sameRoundOthers.forEach { fx ->
-            simulateFixture(state, fx)
-        }
+        simulateFixturesBatch(state, sameRoundOthers)
         saveDivision(state)
         AppLogger.event("LEAGUE", "round_recorded", "round" to target.round, "score" to "${target.homeGoals}-${target.awayGoals}", "simOthers" to sameRoundOthers.size)
         return true
     }
 
     fun simulatePastFixtures(state: LeagueSeasonState, excludeClubId: Int, upToEpochDay: Int): Int {
-        var count = 0
-        state.fixtures.forEach { fx ->
-            if (!fx.played && fx.epochDay <= upToEpochDay && fx.homeClubId != excludeClubId && fx.awayClubId != excludeClubId) {
+        val pending = state.fixtures.filter { fx ->
+            !fx.played && fx.epochDay <= upToEpochDay && fx.homeClubId != excludeClubId && fx.awayClubId != excludeClubId
+        }
+        if (pending.isEmpty()) return 0
+        simulateFixturesBatch(state, pending)
+        saveDivision(state)
+        return pending.size
+    }
+
+    private fun simulateFixturesBatch(state: LeagueSeasonState, pending: List<LeagueFixture>) {
+        if (pending.isEmpty()) return
+        val reqs = pending.map { fx ->
+            if (fx.matchSeed == 0L) {
+                fx.matchSeed = (fx.id.hashCode().toLong() * 7919L + fx.epochDay.toLong()) and 0x7FFF_FFFF_FFFF_FFFFL
+            }
+            BatchMatchRequest(
+                id = fx.id,
+                homeClubId = fx.homeClubId,
+                homeName = fx.homeName,
+                awayClubId = fx.awayClubId,
+                awayName = fx.awayName,
+                squadTier = state.squadTier,
+                knockoutRules = false,
+                seed = fx.matchSeed
+            )
+        }
+        val outcomes = RustBatchSimulator.simulateBatch(context, reqs)
+        for (fx in pending) {
+            val out = outcomes[fx.id]
+            if (out != null) {
+                applyRustOutcomeToFixture(state, fx, out)
+            } else {
                 simulateFixture(state, fx)
-                count++
             }
         }
-        if (count > 0) saveDivision(state)
-        return count
+    }
+
+    private fun applyRustOutcomeToFixture(state: LeagueSeasonState, fx: LeagueFixture, out: BatchMatchOutcome) {
+        fx.played = true
+        fx.homeGoals = out.homeGoals
+        fx.awayGoals = out.awayGoals
+        fx.homeXg = out.homeXg
+        fx.awayXg = out.awayXg
+        fx.scorersHome.clear()
+        fx.scorersHome.addAll(out.scorersHome)
+        fx.scorersAway.clear()
+        fx.scorersAway.addAll(out.scorersAway)
+
+        if (out.players.isEmpty()) {
+            creditMatchStats(state, fx, Random(fx.matchSeed))
+            return
+        }
+        for (po in out.players) {
+            val cId = if (po.isHome) fx.homeClubId else fx.awayClubId
+            val cName = if (po.isHome) fx.homeName else fx.awayName
+            val st = state.playerStats.getOrPut(po.dbPlayerId) {
+                LeaguePlayerStat(po.dbPlayerId, po.displayName, cId, cName)
+            }
+            st.appearances++
+            st.goals += po.goals
+            st.assists += po.assists
+            st.yellowCards += po.yellowCards
+            st.redCards += po.redCards
+            st.ratingSum += po.rating
+            val keptCleanSheet = if (po.isHome) out.awayGoals == 0 else out.homeGoals == 0
+            if (po.isGk && keptCleanSheet) {
+                st.cleanSheets++
+            }
+        }
     }
 
     private fun simulateFixture(state: LeagueSeasonState, fx: LeagueFixture) {

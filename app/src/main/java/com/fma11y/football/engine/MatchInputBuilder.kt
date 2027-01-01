@@ -3,6 +3,7 @@ package com.fma11y.football.engine
 import android.content.Context
 import android.os.SystemClock
 import com.fma11y.football.data.AppLogger
+import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.TacticsRepository
 import com.fma11y.football.data.TacticsStore
@@ -69,14 +70,16 @@ object MatchInputBuilder {
         awayInstructionsOverride: CmTeamInstructions? = null,
         knockoutRules: Boolean = false,
         fixedSeed: Long? = null,
-        fastBatchMode: Boolean = false
+        fastBatchMode: Boolean = false,
+        squadTier: String = CareerWorldDb.TIER_FIRST,
+        aiHomeManager: Boolean = false
     ): PreparedMatchBundle {
         val prepStart = SystemClock.elapsedRealtime()
         val seed = fixedSeed ?: System.currentTimeMillis()
         val rng = Random(seed)
         val matchId = "m_${homeClubId}_${awayClubId}_${(seed and 0x7FFFFFFFL) % 1000000L}"
 
-        val savedHomeTactic = if (careerId.isNotBlank() && homePresetOverride == null) {
+        val savedHomeTactic = if (!aiHomeManager && squadTier == CareerWorldDb.TIER_FIRST && careerId.isNotBlank() && homePresetOverride == null) {
             TacticsStore(context, careerId).load()
         } else {
             null
@@ -98,10 +101,10 @@ object MatchInputBuilder {
         }
         val awayInstructions = awayInstructionsOverride ?: awayPreset.instructions
 
-        val homeSquad = PlayerDatabase.getSquadForClub(context, homeClubId)
-        val awaySquad = PlayerDatabase.getSquadForClub(context, awayClubId)
+        val homeSquad = PlayerDatabase.getSquadForClubByTier(context, homeClubId, squadTier)
+        val awaySquad = PlayerDatabase.getSquadForClubByTier(context, awayClubId, squadTier)
 
-        val homeIdsPair = if (homePresetOverride != null) {
+        val homeIdsPair = if (aiHomeManager || homePresetOverride != null || squadTier != CareerWorldDb.TIER_FIRST) {
             TacticsRepository.autoPickLineup(homePreset, homeSquad, 7)
         } else {
             resolveLineupIds(homePreset, homeSquad, savedHomeTactic?.starterPlayerIds, savedHomeTactic?.subPlayerIds)
@@ -173,7 +176,7 @@ object MatchInputBuilder {
             put("competitionContext", "Giải vô địch quốc gia 2026/27")
             put("rulesMode", if (knockoutRules) "KNOCKOUT" else "STANDARD")
             put("simulationMode", if (fastBatchMode) "FAST_BATCH" else "FULL_EVENT")
-            put("aiHomeManager", false)
+            put("aiHomeManager", aiHomeManager)
             put("aiAwayManager", true)
             put("matchEnvironment", JSONObject().apply {
                 put("weather", weatherCode)

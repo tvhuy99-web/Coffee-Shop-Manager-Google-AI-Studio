@@ -1,5 +1,6 @@
 package com.fma11y.football.ui
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
@@ -332,10 +333,27 @@ class CupsActivity : AppCompatActivity() {
         } else {
             sb.append("\nTrận đấu chưa diễn ra.")
         }
-        AlertDialog.Builder(this)
+        val dlg = AlertDialog.Builder(this)
             .setTitle("Chi tiết trận Cúp")
             .setMessage(sb.toString())
-            .setPositiveButton(getString(R.string.ng_close), null)
-            .show()
+            .setNegativeButton(getString(R.string.ng_close), null)
+        if (m.played) {
+            dlg.setPositiveButton("Xem lại trận đấu (Replay TTS)") { _, _ ->
+                val seed = if (m.matchSeed != 0L) m.matchSeed else ((m.id.hashCode().toLong() * 7919L + m.epochDay.toLong()) and 0x7FFF_FFFF_FFFF_FFFFL)
+                val intent = Intent(this, LiveMatchActivity::class.java).apply {
+                    putExtra(LiveMatchActivity.EXTRA_CAREER_ID, careerId)
+                    putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, m.homeClubId)
+                    putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, m.homeName)
+                    putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, m.awayClubId)
+                    putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_NAME, m.awayName)
+                    putExtra(LiveMatchActivity.EXTRA_SQUAD_TIER, activeSquadTier)
+                    putExtra(LiveMatchActivity.EXTRA_FIXED_SEED, seed)
+                    putExtra(LiveMatchActivity.EXTRA_KNOCKOUT, true)
+                    putExtra(LiveMatchActivity.EXTRA_REPLAY_MODE, true)
+                }
+                startActivity(intent)
+            }
+        }
+        dlg.show()
     }
 }

@@ -1,0 +1,177 @@
+package com.fma11y.football.engine
+
+import android.content.Context
+import android.os.SystemClock
+import com.fma11y.football.data.AppLogger
+import com.fma11y.football.data.CareerWorldDb
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+data class BatchMatchRequest(
+    val id: String,
+    val homeClubId: Int,
+    val homeName: String,
+    val awayClubId: Int,
+    val awayName: String,
+    val squadTier: String = CareerWorldDb.TIER_FIRST,
+    val knockoutRules: Boolean = false,
+    val seed: Long
+)
+
+data class BatchPlayerOutcome(
+    val dbPlayerId: Int,
+    val displayName: String,
+    val isHome: Boolean,
+    val isGk: Boolean,
+    val goals: Int,
+    val assists: Int,
+    val yellowCards: Int,
+    val redCards: Int,
+    val rating: Double
+)
+
+data class BatchMatchOutcome(
+    val id: String,
+    val seed: Long,
+    val homeGoals: Int,
+    val awayGoals: Int,
+    val homeXg: Double,
+    val awayXg: Double,
+    val wentToShootout: Boolean,
+    val shootoutHomeGoals: Int,
+    val shootoutAwayGoals: Int,
+    val scorersHome: List<String>,
+    val scorersAway: List<String>,
+    val players: List<BatchPlayerOutcome>
+)
+
+object RustBatchSimulator {
+    const val DEFAULT_AI_PRESET = "442_default"
+    private const val CHUNK_SIZE = 24
+
+    fun simulateBatch(context: Context, requests: List<BatchMatchRequest>): Map<String, BatchMatchOutcome> {
+        if (requests.isEmpty() || !NativeMatchBridge.isAvailable()) return emptyMap()
+        val startMs = SystemClock.elapsedRealtime()
+        val out = HashMap<String, BatchMatchOutcome>(requests.size)
+
+        var offset = 0
+        while (offset < requests.size) {
+            val end = (offset + CHUNK_SIZE).coerceAtMost(requests.size)
+            val chunk = requests.subList(offset, end)
+            offset = end
+
+            val bundles = ArrayList<PreparedMatchBundle>(chunk.size)
+            val inputsArr = JSONArray()
+            for (req in chunk) {
+                val bundle = runCatching {
+                    MatchInputBuilder.prepareMatch(
+                        context = context,
+                        careerId = "",
+                        homeClubId = req.homeClubId,
+                        homeClubName = req.homeName,
+                        awayClubId = req.awayClubId,
+                        awayClubName = req.awayName,
+                        homePresetOverride = DEFAULT_AI_PRESET,
+                        awayPresetOverride = DEFAULT_AI_PRESET,
+                        knockoutRules = req.knockoutRules,
+                        fixedSeed = req.seed,
+                        fastBatchMode = true,
+                        squadTier = req.squadTier,
+                        aiHomeManager = true
+                    )
+                }.getOrNull() ?: continue
+                bundles.add(bundle)
+                inputsArr.put(JSONObject(bundle.matchInputJson))
+            }
+            if (bundles.isEmpty()) continue
+
+            val raw = runCatching { NativeMatchBridge.nativeSimulateBatchJson(inputsArr.toString()) }.getOrNull()
+                ?: continue
+            val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: continue
+            val results = parsed.optJSONArray("results") ?: continue
+
+            val count = minOf(results.length(), bundles.size, chunk.size)
+            for (i in 0 until count) {
+                val res = results.optJSONObject(i) ?: continue
+                if (!res.optBoolean("ok", true)) continue
+                val sum = res.optJSONObject("summary") ?: continue
+                val h = sum.optJSONObject("home") ?: continue
+                val a = sum.optJSONObject("away") ?: continue
+                val req = chunk[i]
+                val bundle = bundles[i]
+
+                val hg = h.optInt("goals", 0)
+                val ag = a.optInt("goals", 0)
+                val hxg = Math.round(h.optDouble("xg", hg.toDouble()) * 100.0) / 100.0
+                val axg = Math.round(a.optDouble("xg", ag.toDouble()) * 100.0) / 100.0
+                val wentPen = sum.optBoolean("wentToShootout", false)
+                val penH = if (sum.has("shootoutHomeGoals") && !sum.isNull("shootoutHomeGoals")) sum.optInt("shootoutHomeGoals", 0) else 0
+                val penA = if (sum.has("shootoutAwayGoals") && !sum.isNull("shootoutAwayGoals")) sum.optInt("shootoutAwayGoals", 0) else 0
+
+                val homeById = bundle.homePlayers.associateBy { it.enginePlayerId }
+                val awayById = bundle.awayPlayers.associateBy { it.enginePlayerId }
+                val playersOut = mutableListOf<BatchPlayerOutcome>()
+                val scorersHome = mutableListOf<String>()
+                val scorersAway = mutableListOf<String>()
+                val minuteRng = Random(req.seed xor 0x5151L)
+
+                val pArr = sum.optJSONArray("players")
+                if (pArr != null) {
+                    for (pi in 0 until pArr.length()) {
+                        val po = pArr.optJSONObject(pi) ?: continue
+                        val pid = po.optString("playerId", "")
+                        val sideStr = po.optString("side", "")
+                        val lp = homeById[pid] ?: awayById[pid] ?: continue
+                        val isHome = if (sideStr.isNotBlank()) sideStr.equals("HOME", ignoreCase = true) else homeById.containsKey(pid)
+                        val goals = po.optInt("goals", 0)
+                        val assists = po.optInt("assists", 0)
+                        val yc = po.optInt("yellowCards", 0)
+                        val rc = if (po.optBoolean("sentOff", false)) 1 else 0
+                        val rating = po.optDouble("rating", 6.5).coerceIn(4.0, 10.0)
+                        val isGk = lp.positionVi.startsWith("TM") || lp.positionVi.contains("Thủ môn", ignoreCase = true)
+
+                        playersOut.add(
+                            BatchPlayerOutcome(
+                                dbPlayerId = lp.dbId,
+                                displayName = lp.displayName,
+                                isHome = isHome,
+                                isGk = isGk,
+                                goals = goals,
+                                assists = assists,
+                                yellowCards = yc,
+                                redCards = rc,
+                                rating = (rating * 100.0).roundToInt() / 100.0
+                            )
+                        )
+                        for (g in 0 until goals) {
+                            val min = minuteRng.nextInt(2, 91)
+                            val label = "${lp.displayName} ($min')"
+                            if (isHome) scorersHome.add(label) else scorersAway.add(label)
+                        }
+                    }
+                }
+
+                out[req.id] = BatchMatchOutcome(
+                    id = req.id,
+                    seed = req.seed,
+                    homeGoals = hg,
+                    awayGoals = ag,
+                    homeXg = hxg,
+                    awayXg = axg,
+                    wentToShootout = wentPen,
+                    shootoutHomeGoals = penH,
+                    shootoutAwayGoals = penA,
+                    scorersHome = scorersHome,
+                    scorersAway = scorersAway,
+                    players = playersOut
+                )
+            }
+        }
+
+        val elapsed = SystemClock.elapsedRealtime() - startMs
+        AppLogger.metric("RUST_BATCH", "simulate_batch", "req=${requests.size} ok=${out.size} elapsed=${elapsed}ms")
+        return out
+    }
+}

@@ -299,7 +299,22 @@ class FixturesActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Biên bản Vòng ${fx.round}")
                 .setMessage(msg)
-                .setPositiveButton(getString(R.string.ng_close), null)
+                .setPositiveButton("Xem lại trận đấu (Replay TTS)") { _, _ ->
+                    val seed = if (fx.matchSeed != 0L) fx.matchSeed else ((fx.id.hashCode().toLong() * 7919L + fx.epochDay.toLong()) and 0x7FFF_FFFF_FFFF_FFFFL)
+                    val intent = Intent(this, LiveMatchActivity::class.java).apply {
+                        putExtra(LiveMatchActivity.EXTRA_CAREER_ID, careerId)
+                        putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, fx.homeClubId)
+                        putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, fx.homeName)
+                        putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, fx.awayClubId)
+                        putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_NAME, fx.awayName)
+                        putExtra(LiveMatchActivity.EXTRA_SQUAD_TIER, activeSquadTier)
+                        putExtra(LiveMatchActivity.EXTRA_FIXED_SEED, seed)
+                        putExtra(LiveMatchActivity.EXTRA_KNOCKOUT, false)
+                        putExtra(LiveMatchActivity.EXTRA_REPLAY_MODE, true)
+                    }
+                    startActivity(intent)
+                }
+                .setNegativeButton(getString(R.string.ng_close), null)
                 .show()
             return
         }

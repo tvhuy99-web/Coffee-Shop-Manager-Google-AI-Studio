@@ -24,12 +24,14 @@ import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.audio.MatchCommentaryDirector
 import com.fma11y.football.data.AppLogger
+import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.MatchCommentaryRepository
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.engine.MatchInputBuilder
 import com.fma11y.football.engine.NativeMatchBridge
 import com.fma11y.football.engine.PreparedMatchBundle
+import com.fma11y.football.engine.RustBatchSimulator
 import com.fma11y.football.model.CmMentality
 import com.fma11y.football.model.CmPassingStyle
 import com.fma11y.football.model.CmTacklingStyle
@@ -60,6 +62,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         const val EXTRA_AWAY_FLAGS = "extra_away_flags"
         const val EXTRA_KNOCKOUT = "extra_knockout"
         const val EXTRA_FIXED_SEED = "extra_fixed_seed"
+        const val EXTRA_SQUAD_TIER = "extra_squad_tier"
+        const val EXTRA_REPLAY_MODE = "extra_replay_mode"
         private const val MAX_SUBS = 5
     }
 
@@ -81,6 +85,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private lateinit var director: MatchCommentaryDirector
     private lateinit var bundle: PreparedMatchBundle
     private var careerId: String = ""
+    private var squadTier: String = CareerWorldDb.TIER_FIRST
+    private var replayMode: Boolean = false
 
     private var nativeHandle: Long = 0L
     private var usingNativeEngine: Boolean = false
@@ -142,6 +148,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         }
 
         careerId = intent.getStringExtra(EXTRA_CAREER_ID) ?: ""
+        if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
+        squadTier = intent.getStringExtra(EXTRA_SQUAD_TIER) ?: CareerWorldDb.TIER_FIRST
+        replayMode = intent.getBooleanExtra(EXTRA_REPLAY_MODE, false)
         val homeId = intent.getIntExtra(EXTRA_HOME_CLUB_ID, 6049)
         val homeName = intent.getStringExtra(EXTRA_HOME_CLUB_NAME) ?: "Đội của bạn"
         val awayId = intent.getIntExtra(EXTRA_AWAY_CLUB_ID, 6050)
@@ -164,12 +173,14 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 homeClubName = homeName,
                 awayClubId = awayId,
                 awayClubName = awayName,
-                homePresetOverride = homePresetExtra,
-                awayPresetOverride = awayPresetExtra,
+                homePresetOverride = if (replayMode) (homePresetExtra ?: RustBatchSimulator.DEFAULT_AI_PRESET) else homePresetExtra,
+                awayPresetOverride = if (replayMode) (awayPresetExtra ?: RustBatchSimulator.DEFAULT_AI_PRESET) else awayPresetExtra,
                 homeInstructionsOverride = if (homeFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(homeFlagsExtra) else null,
                 awayInstructionsOverride = if (awayFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(awayFlagsExtra) else null,
                 knockoutRules = knockoutExtra,
-                fixedSeed = fixedSeedExtra
+                fixedSeed = fixedSeedExtra,
+                squadTier = squadTier,
+                aiHomeManager = replayMode
             )
         } catch (t: Throwable) {
             AppLogger.e("LIVE_MATCH", "prepareMatch failed for $homeName($homeId) vs $awayName($awayId)", t)
@@ -1067,7 +1078,13 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             MatchPhase.SECOND_HALF -> if (isPaused) "Hiệp 2 (Tạm dừng)" else "Hiệp 2"
             MatchPhase.FULL_TIME -> "Hết giờ"
         }
-        val title = "${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}"
+        val tierLabel = when (squadTier) {
+            CareerWorldDb.TIER_U21 -> " U21"
+            CareerWorldDb.TIER_U18 -> " U18"
+            else -> ""
+        }
+        val replayPrefix = if (replayMode) "[XEM LẠI$tierLabel] " else if (tierLabel.isNotBlank()) "[$tierLabel] " else ""
+        val title = "$replayPrefix${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}"
         val detail = "Phút $currentMinuteLabel • $phaseVi • Đã thay $subsUsed/$MAX_SUBS"
         scoreboardCard.text = "$title\n$detail"
         scoreboardCard.contentDescription = "$title, $detail"
@@ -1489,7 +1506,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     }
 
     private fun saveReportIfNeeded() {
-        if (reportSaved) return
+        if (reportSaved || replayMode) return
         reportSaved = true
         val timelineStr = if (timelineEvents.isEmpty()) {
             "Không có sự kiện đáng chú ý."
