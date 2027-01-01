@@ -116,7 +116,7 @@ class FixturesActivity : AppCompatActivity() {
         root.addView(scroll)
 
         root.addView(
-            TalkBackHelpers.makeActionButton(this, getString(R.string.ng_back), R.color.bg_button) {
+            TalkBackHelpers.makeActionButton(this, getString(R.string.back), R.color.bg_button) {
                 finish()
             }
         )
