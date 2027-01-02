@@ -35,16 +35,22 @@ pub fn choose_carry(state:&DecisionObservation<'_>,forecast:&impl SpatialForecas
             let success=(0.74+0.22*carry_skill-0.30*path_opposition
                 -0.14*pressure-0.08*target_pressure-0.08*(1.0-readiness)).clamp(0.10,0.97);
             let gain_m=(next_progress-progress).max(0.0);
-            let space_drive=(gain_m/14.0).clamp(0.0,1.0)
-                *(0.010+0.018*carry_skill)
-                *(1.0-target_pressure*0.45);
+            let space_drive=(gain_m/12.0).clamp(0.0,1.0)
+                *(0.018+0.028*carry_skill)
+                *(1.0-target_pressure*0.35);
+            let wide_takeon = if progress >= 46.0 && (p.pos.y < 18.0 || p.pos.y > 50.0) && gain_m > 1.5 {
+                0.014 * carry_skill
+            } else {
+                0.0
+            };
             let value=ActionValue{
                 success,
                 benefit:possession_value(next_progress,end.y,target_pressure)
                     +space_drive
+                    +wide_takeon
                     +counter*((next_progress-progress)/12.0).clamp(0.0,1.0),
                 loss:(loss+turnover_cost(next_progress))*0.5,
-                cost:urgency*(0.004+0.002*dur_scale)+0.004*(1.0-readiness),
+                cost:urgency*(0.003+0.002*dur_scale)+0.003*(1.0-readiness),
             }.expected()-current;
             if best.as_ref().map_or(true,|(_,old,_)|value>*old) {best=Some((intent,value,1.0-success));}
         }

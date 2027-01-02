@@ -339,20 +339,21 @@ pub fn decide_with_forecast(
         // This is a policy estimate, not the stochastic shot resolver.
         let central = (1.0 - (carrier.pos.y - 34.0).abs() / 28.0 * 0.55).clamp(0.38,1.0);
         let distance_quality = if in_box {
-            (0.38 - goal_dist * 0.013).clamp(0.08,0.38)
+            (0.44 - goal_dist * 0.012).clamp(0.11,0.44)
         } else { (0.14 - (goal_dist - 16.5).max(0.0) * 0.0065).clamp(0.02,0.14) };
         // The policy estimates the same *sequence* of outcomes as execution,
         // without using RNG or the opponent's hidden attribute values.
         let one_v_one = in_box && goal_dist<=16.5 && carrier_ctx.nearest_defender_dist_m>=3.8;
         let shot_quality = (distance_quality * central * (0.72 + 0.56 * fin)
             * (1.0 - pressure_norm * (0.30 - composure * 0.14))
-            * (0.8 + 0.2 * readiness) * if one_v_one {1.32} else {1.0}).clamp(0.015,0.72);
+            * (0.8 + 0.2 * readiness) * if one_v_one {1.32} else {1.0}).clamp(0.015,0.76);
         let goal_center=match_contracts::spatial::attacking_goal_center(att_side);
         let (block_risk,_)=forecast.passing_lane(att_side,carrier.pos,goal_center,false);
         let unblocked=if one_v_one {1.0} else {1.0-0.60*block_risk};
         let on_target=(0.34+0.34*fin-pressure_norm*(0.30-composure*0.14)*0.55).clamp(0.18,0.78);
         // Neutral keeper prior, not omniscient knowledge of GK attributes.
-        let conditional_goal=(shot_quality*(1.38-0.60*0.72)).clamp(0.06,0.82);
+        let keeper_scale = if in_box { 1.12 } else { 1.38 - 0.60 * 0.72 };
+        let conditional_goal=(shot_quality * keeper_scale).clamp(0.06,0.85);
         let success=shot_goal_probability(unblocked,on_target,conditional_goal);
         // Only a non-scoring on-target shot can plausibly yield a rebound
         // or corner. A rough continuation prior, not guaranteed retention.

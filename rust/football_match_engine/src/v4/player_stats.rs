@@ -486,21 +486,21 @@ pub fn compute_fm_match_rating(
     let pos = PositionGroupV4::from_slot_id(&p.slot_id, p.is_goalkeeper);
 
     // Players with very few minutes start near neutral 6.2 unless decisive
-    let mut r = if mins < 15.0 { 6.2 } else { 6.5 };
+    let mut r = if mins < 15.0 { 6.2 } else { 6.4 };
 
     // 1. Goals & Assists (higher bonus for defenders/midfielders scoring)
     let goal_weight = match pos {
-        PositionGroupV4::Gk | PositionGroupV4::Cb | PositionGroupV4::Fb => 1.25,
-        PositionGroupV4::Dm | PositionGroupV4::Cm => 1.05,
-        PositionGroupV4::Winger | PositionGroupV4::Striker => 0.90,
+        PositionGroupV4::Gk | PositionGroupV4::Cb | PositionGroupV4::Fb => 1.15,
+        PositionGroupV4::Dm | PositionGroupV4::Cm => 0.95,
+        PositionGroupV4::Winger | PositionGroupV4::Striker => 0.80,
     };
     r += (p.goals as f32) * goal_weight;
-    r += (p.assists as f32) * 0.55;
+    r += (p.assists as f32) * 0.45;
     r -= (p.own_goals as f32) * 0.85;
 
     // 2. Chance creation & Shooting
-    r += (s.key_passes as f32 * 0.14).min(0.75);
-    r += (s.shots_on_target as f32 * 0.08).min(0.40);
+    r += (s.key_passes as f32 * 0.09).min(0.45);
+    r += (s.shots_on_target as f32 * 0.05).min(0.25);
     if matches!(pos, PositionGroupV4::Striker | PositionGroupV4::Winger) && s.xg >= 0.75 && p.goals == 0 {
         // Missed big chances penalty for forwards
         r -= ((s.xg - 0.50) * 0.35).min(0.50);
@@ -510,59 +510,60 @@ pub fn compute_fm_match_rating(
     if s.passes_attempted >= 8 {
         let acc = s.passes_completed as f32 / s.passes_attempted as f32;
         let expected_acc = match pos {
-            PositionGroupV4::Gk => 0.72,
-            PositionGroupV4::Cb | PositionGroupV4::Dm => 0.84,
-            PositionGroupV4::Cm => 0.82,
-            PositionGroupV4::Fb => 0.78,
-            PositionGroupV4::Winger | PositionGroupV4::Striker => 0.74,
+            PositionGroupV4::Gk => 0.68,
+            PositionGroupV4::Cb | PositionGroupV4::Dm => 0.78,
+            PositionGroupV4::Cm => 0.78,
+            PositionGroupV4::Fb => 0.74,
+            PositionGroupV4::Winger | PositionGroupV4::Striker => 0.72,
         };
-        let acc_delta = ((acc - expected_acc) * 2.2).clamp(-0.45, 0.45);
+        let acc_delta = ((acc - expected_acc) * 1.8).clamp(-0.35, 0.35);
         r += acc_delta;
     }
-    r += (s.progressive_passes as f32 * 0.05).min(0.40);
-    r += (s.crosses_completed as f32 * 0.12).min(0.48);
-    r += (s.wall_passes as f32 * 0.07).min(0.28);
+    r += (s.progressive_passes as f32 * 0.025).min(0.22);
+    r += (s.crosses_completed as f32 * 0.06).min(0.26);
+    r += (s.wall_passes as f32 * 0.035).min(0.14);
 
     // 4. Dribbling & Fouls Won
-    let dribble_net = s.dribbles_completed as f32 * 0.14
+    let dribble_net = s.dribbles_completed as f32 * 0.10
         - s.dribbles_attempted.saturating_sub(s.dribbles_completed) as f32 * 0.05;
-    r += dribble_net.clamp(-0.25, 0.65);
-    r += (s.fouls_won as f32 * 0.06).min(0.24);
+    r += dribble_net.clamp(-0.25, 0.45);
+    r += (s.fouls_won as f32 * 0.04).min(0.16);
 
     // 5. Defending, Duels & Clean Sheet
     let def_mult = match pos {
-        PositionGroupV4::Cb | PositionGroupV4::Fb | PositionGroupV4::Dm => 1.15,
-        PositionGroupV4::Cm => 1.0,
-        _ => 0.75,
+        PositionGroupV4::Cb | PositionGroupV4::Fb | PositionGroupV4::Dm => 1.05,
+        PositionGroupV4::Cm => 0.85,
+        _ => 0.65,
     };
-    let def_contrib = (s.tackles_won as f32 * 0.16
-        + s.interceptions as f32 * 0.15
-        + s.clearances as f32 * 0.08
-        + s.blocks as f32 * 0.16
-        + s.aerial_duels_won as f32 * 0.08
-        + s.second_balls_won as f32 * 0.05)
+    let def_contrib = (s.tackles_won as f32 * 0.11
+        + s.interceptions as f32 * 0.08
+        + s.clearances as f32 * 0.06
+        + s.blocks as f32 * 0.11
+        + s.aerial_duels_won as f32 * 0.05
+        + s.second_balls_won as f32 * 0.025)
         * def_mult;
-    r += def_contrib.min(1.25);
+    r += def_contrib.min(0.75);
 
     if matches!(pos, PositionGroupV4::Gk | PositionGroupV4::Cb | PositionGroupV4::Fb)
         && mins >= 45.0
         && team_goals_against == 0
     {
-        r += 0.35;
+        r += 0.25;
     }
 
-    // 6. Goalkeeper-specific impact
+    // 6. Goalkeeper-specific impact (baseline ~1.5 routine saves is par)
     if pos == PositionGroupV4::Gk {
-        r += (s.saves as f32 * 0.28).min(1.65);
-        r += ((s.gk_claims + s.gk_punches) as f32 * 0.12).min(0.48);
-        r -= (s.goals_conceded as f32 * 0.30).min(1.50);
+        let saves_above_par = (s.saves as f32 - 1.2).max(0.0);
+        r += (saves_above_par * 0.20).min(1.20);
+        r += ((s.gk_claims + s.gk_punches) as f32 * 0.07).min(0.28);
+        r -= (s.goals_conceded as f32 * 0.26).min(1.30);
     }
 
     // 7. Errors, Discipline & Negative Actions
-    r -= (s.dribbled_past as f32 * 0.10).min(0.45);
-    r -= (s.fouls_committed as f32 * 0.06).min(0.30);
-    r -= (s.turnovers as f32 * 0.035).min(0.42);
-    r -= (s.offsides as f32 * 0.07).min(0.25);
+    r -= (s.dribbled_past as f32 * 0.09).min(0.40);
+    r -= (s.fouls_committed as f32 * 0.05).min(0.25);
+    r -= (s.turnovers as f32 * 0.025).min(0.35);
+    r -= (s.offsides as f32 * 0.06).min(0.22);
     r -= (p.yellow_cards as f32) * 0.25;
     if p.sent_off {
         r -= 1.25;
@@ -570,10 +571,17 @@ pub fn compute_fm_match_rating(
 
     // 8. Team result tint
     if team_goals_for > team_goals_against {
-        r += 0.15;
+        r += 0.12;
     } else if team_goals_for < team_goals_against {
         r -= 0.10;
     }
+
+    // Soft compression above 7.2 so 8.5+ requires truly decisive match-winning output
+    let r = if r > 7.2 {
+        7.2 + (r - 7.2) * 0.72
+    } else {
+        r
+    };
 
     let clamped = r.clamp(1.0, 10.0);
     (clamped * 10.0).round() / 10.0

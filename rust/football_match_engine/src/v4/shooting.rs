@@ -485,7 +485,7 @@ pub fn resolve_shot_v4_des(
                     in_box
                         && r.receiver_idx == shooter_idx
                         && now_ms.saturating_sub(r.received_at_ms) <= 6_500
-                        && r.offside_margin_m <= 0.85
+                        && r.offside_margin_m <= 1.50
                 })
                 .map(|r| r.offside_margin_m);
             if let Some(margin_m) = var_margin_m.filter(|&m| m < 0.0) {
