@@ -47,7 +47,7 @@ class NewGameConfirmActivity : BaseScreenActivity() {
             TalkBackHelpers.makeInfoCard(
                 this,
                 "Thế giới game",
-                "Mùa giải: ${draft.season}. Cỡ dữ liệu: ${draft.databaseSize.labelVi}. Cầu thủ thật: $realPlayersText. Ẩn chỉ số: $maskingText. Giải đấu nạp: $leaguesText."
+                "Mùa giải: ${draft.season}. Cầu thủ thật: $realPlayersText. Ẩn chỉ số: $maskingText. Giải đấu nạp: $leaguesText."
             )
         )
 
@@ -148,7 +148,6 @@ class NewGameConfirmActivity : BaseScreenActivity() {
             season = draft.season,
             roleSummary = roleSummary,
             leaguesSummary = leaguesSummary,
-            databaseSizeLabel = draft.databaseSize.labelVi,
             useRealPlayers = draft.useRealPlayers,
             attributeMasking = draft.attributeMasking,
             createdAtMillis = System.currentTimeMillis(),

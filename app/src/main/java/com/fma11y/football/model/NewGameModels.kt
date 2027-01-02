@@ -63,7 +63,6 @@ data class SavedCareerSummary(
     val season: String,
     val roleSummary: String,
     val leaguesSummary: String,
-    val databaseSizeLabel: String,
     val useRealPlayers: Boolean,
     val attributeMasking: Boolean,
     val createdAtMillis: Long,
@@ -78,7 +77,6 @@ data class NewGameDraft(
     var season: String = "2026/27",
     var useRealPlayers: Boolean = true,
     var attributeMasking: Boolean = true,
-    var databaseSize: DatabaseSize = DatabaseSize.NORMAL,
     val loadedLeagues: MutableMap<String, LoadedLeagueChoice> = linkedMapOf(),
     var startRoleMode: StartRoleMode = StartRoleMode.CLUB,
     var selectedNationCode: String = "ENG",
@@ -106,7 +104,6 @@ object NewGameDraftHolder {
             nationalityCode = defaultNat,
             season = dataSettings.defaultSeason.ifBlank { "2026/27" },
             attributeMasking = gameplaySettings.attributeMasking,
-            databaseSize = dataSettings.databaseSize,
             loadedLeagues = linkedMapOf(
                 defaultNation to LoadedLeagueChoice(defaultNation, LeagueLoadMode.SELECTED, false)
             ),

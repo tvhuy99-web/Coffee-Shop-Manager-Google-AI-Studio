@@ -10,16 +10,6 @@ enum class CommentaryLevel(val key: String, val labelVi: String) {
     }
 }
 
-enum class DatabaseSize(val key: String, val labelVi: String) {
-    MINIMUM("minimum", "Tối thiểu"),
-    NORMAL("normal", "Bình thường"),
-    MAXIMUM("maximum", "Tối đa");
-
-    companion object {
-        fun fromKey(key: String?): DatabaseSize = entries.firstOrNull { it.key == key } ?: NORMAL
-    }
-}
-
 enum class AutoSaveInterval(val key: String, val labelVi: String) {
     OFF("off", "Tắt"),
     WEEKLY("weekly", "Mỗi tuần"),
@@ -81,7 +71,6 @@ data class AudioSettings(
 data class DataSettings(
     val baseDataUri: String = "",
     val defaultSeason: String = "2026/27",
-    val databaseSize: DatabaseSize = DatabaseSize.NORMAL,
     val autoSave: AutoSaveInterval = AutoSaveInterval.MONTHLY,
     val keepThreeBackups: Boolean = true,
     val lastSaveLabel: String = ""

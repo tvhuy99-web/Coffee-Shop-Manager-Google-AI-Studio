@@ -463,11 +463,10 @@ class SettingsStore(private val context: Context) {
     )
 
     fun saveData(value: DataSettings) {
-        AppLogger.event("SETTINGS", "save_data", "season" to value.defaultSeason, "dbSize" to value.databaseSize.key, "autoSave" to value.autoSave.key)
+        AppLogger.event("SETTINGS", "save_data", "season" to value.defaultSeason, "autoSave" to value.autoSave.key)
         prefs.edit()
             .putString("data_base_uri", value.baseDataUri)
             .putString("data_season", value.defaultSeason)
-            .putString("data_db_size", value.databaseSize.key)
             .putString("data_autosave", value.autoSave.key)
             .putBoolean("data_backups", value.keepThreeBackups)
             .putString("data_last_save", value.lastSaveLabel)

@@ -12,14 +12,12 @@ import com.fma11y.football.data.WorldCatalog
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.model.AutoSaveInterval
 import com.fma11y.football.model.DataSettings
-import com.fma11y.football.model.DatabaseSize
 import com.fma11y.football.model.SoundCatalog
 
 class DataSettingsActivity : BaseScreenActivity() {
     private var data = DataSettings()
     private lateinit var baseDirBtn: Button
     private lateinit var seasonBtn: Button
-    private lateinit var dbSizeBtn: Button
     private lateinit var autoSaveBtn: Button
 
     private val pickBaseDirLauncher = registerForActivityResult(
@@ -76,11 +74,6 @@ class DataSettingsActivity : BaseScreenActivity() {
         }
         container.addView(seasonBtn)
 
-        dbSizeBtn = TalkBackHelpers.makeValueRow(this, getString(R.string.data_db_size), data.databaseSize.labelVi) {
-            pickDbSize()
-        }
-        container.addView(dbSizeBtn)
-
         autoSaveBtn = TalkBackHelpers.makeValueRow(this, getString(R.string.data_autosave), data.autoSave.labelVi) {
             pickAutoSave()
         }
@@ -115,22 +108,6 @@ class DataSettingsActivity : BaseScreenActivity() {
                 data = data.copy(defaultSeason = seasons[which])
                 store.saveData(data)
                 TalkBackHelpers.updateValueRow(seasonBtn, getString(R.string.data_season), data.defaultSeason)
-                dialog.dismiss()
-            }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .show()
-    }
-
-    private fun pickDbSize() {
-        val values = DatabaseSize.entries
-        val labels = values.map { it.labelVi }.toTypedArray()
-        val current = values.indexOf(data.databaseSize).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.data_db_size))
-            .setSingleChoiceItems(labels, current) { dialog, which ->
-                data = data.copy(databaseSize = values[which])
-                store.saveData(data)
-                TalkBackHelpers.updateValueRow(dbSizeBtn, getString(R.string.data_db_size), data.databaseSize.labelVi)
                 dialog.dismiss()
             }
             .setNegativeButton(getString(R.string.cancel), null)

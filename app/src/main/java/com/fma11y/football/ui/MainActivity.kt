@@ -95,7 +95,7 @@ class MainActivity : BaseScreenActivity() {
             append("Vai trò: ${career.roleSummary}\n")
             append("Mùa giải: ${career.season}\n")
             append("Giải đấu nạp: ${career.leaguesSummary}\n")
-            append("Cỡ dữ liệu: ${career.databaseSizeLabel}, Cầu thủ thật: $realText, Ẩn chỉ số: $maskText")
+            append("Cầu thủ thật: $realText, Ẩn chỉ số: $maskText")
         }
         AlertDialog.Builder(this)
             .setTitle(career.saveName)

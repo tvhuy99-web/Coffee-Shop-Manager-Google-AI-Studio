@@ -54,7 +54,6 @@
     <string name="data_base_folder">Thư mục dữ liệu gốc 3.9.68</string>
     <string name="data_not_selected">Chưa chọn</string>
     <string name="data_season">Mùa giải mặc định</string>
-    <string name="data_db_size">Quy mô dữ liệu</string>
     <string name="data_autosave">Tự động lưu</string>
     <string name="data_backups">Tự giữ 3 bản sao lưu gần nhất</string>
     <string name="data_export_save">Xuất bản lưu sự nghiệp</string>
@@ -107,7 +106,6 @@
     <string name="ng_season">Mùa giải bắt đầu</string>
     <string name="ng_use_real_players">Dùng cầu thủ thật</string>
     <string name="ng_attribute_masking">Ẩn chỉ số cầu thủ</string>
-    <string name="ng_db_size">Cỡ cơ sở dữ liệu</string>
     <string name="ng_extra_leagues">Nạp thêm giải đấu khác</string>
     <string name="ng_select_all">Chọn tất cả (Chạy chính)</string>
     <string name="ng_deselect_all">Bỏ chọn tất cả</string>

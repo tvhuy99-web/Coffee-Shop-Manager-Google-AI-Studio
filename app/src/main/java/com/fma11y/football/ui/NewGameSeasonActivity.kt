@@ -7,13 +7,11 @@ import androidx.appcompat.app.AlertDialog
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.WorldCatalog
-import com.fma11y.football.model.DatabaseSize
 import com.fma11y.football.model.LeagueLoadMode
 import com.fma11y.football.model.NewGameDraftHolder
 
 class NewGameSeasonActivity : BaseScreenActivity() {
     private lateinit var seasonButton: Button
-    private lateinit var dbSizeButton: Button
     private lateinit var extraLeaguesButton: Button
 
     override fun screenTitle(): String = getString(R.string.ng_step2_title)
@@ -56,26 +54,6 @@ class NewGameSeasonActivity : BaseScreenActivity() {
                 draft.attributeMasking
             ) { draft.attributeMasking = it }
         )
-
-        dbSizeButton = TalkBackHelpers.makeValueRow(
-            this,
-            getString(R.string.ng_db_size),
-            draft.databaseSize.labelVi
-        ) {
-            val sizes = DatabaseSize.entries
-            val labels = sizes.map { it.labelVi }.toTypedArray()
-            val currentIdx = sizes.indexOf(draft.databaseSize).coerceAtLeast(0)
-            AlertDialog.Builder(this)
-                .setTitle(getString(R.string.ng_db_size))
-                .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
-                    draft.databaseSize = sizes[which]
-                    TalkBackHelpers.updateValueRow(dbSizeButton, getString(R.string.ng_db_size), draft.databaseSize.labelVi)
-                    dialog.dismiss()
-                }
-                .setNegativeButton(getString(R.string.cancel), null)
-                .show()
-        }
-        container.addView(dbSizeButton)
 
         extraLeaguesButton = TalkBackHelpers.makeValueRow(
             this,

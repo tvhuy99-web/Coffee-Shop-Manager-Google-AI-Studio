@@ -304,7 +304,7 @@ object AppLogger {
             append("[5. CẤU HÌNH HIỆN TẠI]\n")
             append("TTS: engine=${ttsCfg.enginePackage.ifBlank { "default" }}, lang=${ttsCfg.languageTag}, voice=${ttsCfg.voiceName.ifBlank { "default" }}, vol=${ttsCfg.volumePercent}%, rate=${ttsCfg.rateFloat}, pitch=${ttsCfg.pitchFloat}\n")
             append("Audio: enabled=${audioCfg.enabled}, earcons=${audioCfg.uiEarconsEnabled}, muteBg=${audioCfg.muteInBackground}, vol=${audioCfg.effectsVolumePercent}%, mutedCount=${audioCfg.mutedSoundIds.size}\n")
-            append("Data: season=${dataCfg.defaultSeason}, dbSize=${dataCfg.databaseSize.key}, autoSave=${dataCfg.autoSave.key}, keep3Backups=${dataCfg.keepThreeBackups}, baseUriSet=${dataCfg.baseDataUri.isNotBlank()}\n")
+            append("Data: season=${dataCfg.defaultSeason}, autoSave=${dataCfg.autoSave.key}, keep3Backups=${dataCfg.keepThreeBackups}, baseUriSet=${dataCfg.baseDataUri.isNotBlank()}\n")
             append("Match: commentary=${matchCfg.commentaryLevel.key}, waitOnSound=${matchCfg.waitOnSound}, pauseMinorInjury=${matchCfg.pauseMinorInjury}, keepScreenOn=${matchCfg.keepScreenOn}, fasterDays=${matchCfg.fasterEmptyDays}\n")
             append("Gameplay: currency=${gameCfg.currency.key}, wage=${gameCfg.wagePeriod.key}, profile=${gameCfg.profileReadMode.key}, mask=${gameCfg.attributeMasking}, ratingDecimals=${gameCfg.ratingDecimals}\n\n")
 
