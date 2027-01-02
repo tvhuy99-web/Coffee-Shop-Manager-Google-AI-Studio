@@ -339,7 +339,7 @@ pub fn decide_with_forecast(
         // This is a policy estimate, not the stochastic shot resolver.
         let central = (1.0 - (carrier.pos.y - 34.0).abs() / 28.0 * 0.55).clamp(0.38,1.0);
         let distance_quality = if in_box {
-            (0.44 - goal_dist * 0.012).clamp(0.11,0.44)
+            (0.40 - goal_dist * 0.013).clamp(0.09,0.40)
         } else { (0.14 - (goal_dist - 16.5).max(0.0) * 0.0065).clamp(0.02,0.14) };
         // The policy estimates the same *sequence* of outcomes as execution,
         // without using RNG or the opponent's hidden attribute values.
@@ -352,7 +352,7 @@ pub fn decide_with_forecast(
         let unblocked=if one_v_one {1.0} else {1.0-0.60*block_risk};
         let on_target=(0.34+0.34*fin-pressure_norm*(0.30-composure*0.14)*0.55).clamp(0.18,0.78);
         // Neutral keeper prior, not omniscient knowledge of GK attributes.
-        let keeper_scale = if in_box { 1.12 } else { 1.38 - 0.60 * 0.72 };
+        let keeper_scale = if in_box { 0.99 } else { 1.38 - 0.60 * 0.72 };
         let conditional_goal=(shot_quality * keeper_scale).clamp(0.06,0.85);
         let success=shot_goal_probability(unblocked,on_target,conditional_goal);
         // Only a non-scoring on-target shot can plausibly yield a rebound
