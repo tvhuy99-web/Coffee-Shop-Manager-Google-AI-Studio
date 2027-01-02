@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "mindGameCooldownDays": 7,
+  "preMatchIntervalDays": 6,
+  "templates": {
+    "PRE_MATCH": [
+      {
+        "promptVi": "Trận đấu sắp tới gặp {opponent} được đánh giá rất quan trọng. Ông đánh giá thế nào về cơ hội giành trọn 3 điểm của đội nhà?",
+        "options": [
+          {
+            "toneCode": "CONFIDENT",
+            "toneLabelVi": "Tự tin quyết đoán",
+            "textVi": "Chúng tôi tôn trọng {opponent}, nhưng nếu chơi đúng sức, 3 điểm chắc chắn nằm trong tầm tay.",
+            "fanDelta": 3,
+            "boardDelta": 1,
+            "moraleDelta": 2,
+            "styleTag": "PASSIONATE",
+            "headlineVi": "HLV tuyên bố tự tin giành trọn 3 điểm trước {opponent}"
+          },
+          {
+            "toneCode": "CALM",
+            "toneLabelVi": "Bình tĩnh khiêm tốn",
+            "textVi": "{opponent} là đối thủ khó chịu. Toàn đội cần giữ sự tập trung cao độ trong suốt 90 phút.",
+            "fanDelta": 1,
+            "boardDelta": 2,
+            "moraleDelta": 1,
+            "styleTag": "CALM",
+            "headlineVi": "HLV giữ thái độ thận trọng trước thềm đại chiến với {opponent}"
+          },
+          {
+            "toneCode": "PASSIONATE",
+            "toneLabelVi": "Nhiệt huyết khích lệ",
+            "textVi": "Các cầu thủ của tôi đang khao khát cống hiến một trận đấu bùng nổ để tri ân người hâm mộ!",
+            "fanDelta": 4,
+            "boardDelta": 1,
+            "moraleDelta": 3,
+            "styleTag": "PASSIONATE",
+            "headlineVi": "HLV truyền lửa phòng thay đồ, hứa hẹn màn trình diễn bùng nổ"
+          },
+          {
+            "toneCode": "DEFENSIVE",
+            "toneLabelVi": "Kín tiếng / Miễn bình luận",
+            "textVi": "Tôi không thích nói trước điều gì, hãy để màn trình diễn trên sân cỏ trả lời.",
+            "fanDelta": -1,
+            "boardDelta": 0,
+            "moraleDelta": 0,
+            "styleTag": "CALM",
+            "headlineVi": "HLV từ chối dự đoán kết quả trận gặp {opponent}"
+          }
+        ]
+      },
+      {
+        "promptVi": "Giới chuyên môn cho rằng {opponent} sẽ chơi áp sát quyết liệt. Ông đã chuẩn bị phương án chiến thuật nào?",
+        "options": [
+          {
+            "toneCode": "CALM",
+            "toneLabelVi": "Chuyên môn bình tĩnh",
+            "textVi": "Ban huấn luyện đã phân tích kỹ băng hình của {opponent} và chuẩn bị đầy đủ phương án hóa giải.",
+            "fanDelta": 2,
+            "boardDelta": 2,
+            "moraleDelta": 2,
+            "styleTag": "CALM",
+            "headlineVi": "Ban huấn luyện tự tin đã bắt bài lối chơi của {opponent}"
+          },
+          {
+            "toneCode": "CONFIDENT",
+            "toneLabelVi": "Áp đặt lối chơi",
+            "textVi": "Chúng tôi không quan tâm họ đá thế nào — chính {opponent} mới là đội phải lo lắng trước lối chơi của chúng tôi.",
+            "fanDelta": 3,
+            "boardDelta": 0,
+            "moraleDelta": 2,
+            "styleTag": "MINDGAME",
+            "headlineVi": "HLV thách thức {opponent} phải dè chừng sức mạnh của đội nhà"
+          },
+          {
+            "toneCode": "PASSIONATE",
+            "toneLabelVi": "Tin tưởng học trò",
+            "textVi": "Tôi đặt niềm tin tuyệt đối vào bản lĩnh và kỷ luật chiến thuật của các học trò.",
+            "fanDelta": 2,
+            "boardDelta": 1,
+            "moraleDelta": 4,
+            "styleTag": "PASSIONATE",
+            "headlineVi": "HLV công khai đặt trọn niềm tin vào các học trò trước trận"
+          },
+          {
+            "toneCode": "DEFENSIVE",
+            "toneLabelVi": "Giữ bí mật",
+            "textVi": "Chiến thuật là bí mật phòng thay đồ, tôi sẽ không tiết lộ bất cứ điều gì lúc này.",
+            "fanDelta": 0,
+            "boardDelta": 1,
+            "moraleDelta": 0,
+            "styleTag": "CALM",
+            "headlineVi": "HLV giữ kín bài chiến thuật trước trận gặp {opponent}"
+          }
+        ]
+      },
+      {
+        "promptVi": "Người hâm mộ kỳ vọng rất nhiều vào phong độ hiện tại của đội bóng. Ông muốn nhắn gửi điều gì tới các CĐV?",
+        "options": [
+          {
+            "toneCode": "PASSIONATE",
+            "toneLabelVi": "Gần gũi nhiệt huyết",
+            "textVi": "Sự cổ vũ của khán giả là cầu thủ thứ 12. Hãy phủ kín khán đài và tiếp lửa cho chúng tôi!",
+            "fanDelta": 4,
+            "boardDelta": 1,
+            "moraleDelta": 2,
+            "styleTag": "PASSIONATE",
+            "headlineVi": "HLV kêu gọi khán giả phủ kín sân vận động tiếp lửa cho đội"
+          },
+          {
+            "toneCode": "CALM",
+            "toneLabelVi": "Thực tế điềm đạm",
+            "textVi": "Mùa giải còn rất dài, chúng tôi cần sự kiên nhẫn và đồng hành của người hâm mộ qua từng vòng đấu.",
+            "fanDelta": 1,
+            "boardDelta": 2,
+            "moraleDelta": 1,
+            "styleTag": "CALM",
+            "headlineVi": "HLV kêu gọi sự kiên nhẫn trong hành trình dài hơi của mùa giải"
+          },
+          {
+            "toneCode": "CONFIDENT",
+            "toneLabelVi": "Khẳng định tham vọng",
+            "textVi": "Người hâm mộ xứng đáng được thấy thứ bóng đá tấn công đẹp mắt và những danh hiệu.",
+            "fanDelta": 3,
+            "boardDelta": 1,
+            "moraleDelta": 1,
+            "styleTag": "PASSIONATE",
+            "headlineVi": "HLV khẳng định tham vọng cống hiến lối đá đẹp mắt"
+          },
+          {
+            "toneCode": "DEFENSIVE",
+            "toneLabelVi": "Nhắc giảm áp lực",
+            "textVi": "Đừng đặt áp lực quá lớn lên vai các cầu thủ trẻ, hãy để họ chơi bóng thoải mái.",
+            "fanDelta": -1,
+            "boardDelta": 0,
+            "moraleDelta": 3,
+            "styleTag": "CALM",
+            "headlineVi": "HLV lên tiếng bảo vệ học trò trước áp lực dư luận"
+          }
+        ]
+      }
+    ],
+    "CRISIS": [
+      {
+        "promptVi": "Áp lực từ Ban lãnh đạo và người hâm mộ đang đè nặng sau chuỗi kết quả gần đây. Ông có lo ngại cho chiếc ghế của mình không?",
+        "options": [
+          {
+            "toneCode": "CONFIDENT",
+            "toneLabelVi": "Bản lĩnh đối mặt",
+            "textVi": "Tôi nhận hoàn toàn trách nhiệm và tin chắc mình đủ bản lĩnh để đưa CLB trở lại quỹ đạo chiến thắng.",
+            "fanDelta": 2,
+            "boardDelta": 3,
+            "moraleDelta": 3,
+            "styleTag": "CALM",
+            "headlineVi": "HLV thẳng thắn nhận trách nhiệm, cam kết xoay chuyển tình thế"
+          },
+          {
+            "toneCode": "PASSIONATE",
+            "toneLabelVi": "Bảo vệ cầu thủ",
+            "textVi": "Đừng chỉ trích các cầu thủ của tôi! Mọi mũi dùi hãy hướng về phía tôi, còn toàn đội vẫn đang đoàn kết.",
+            "fanDelta": 3,
+            "boardDelta": 1,
+            "moraleDelta": 5,
+            "styleTag": "PASSIONATE",
+            "headlineVi": "HLV đứng mũi chịu sào bảo vệ phòng thay đồ giữa tâm bão"
+          },
+          {
+            "toneCode": "CALM",
+            "toneLabelVi": "Yêu cầu thời gian",
+            "textVi": "Xây dựng một đội bóng cần thời gian. Ban lãnh đạo hiểu rõ kế hoạch dài hạn mà chúng tôi đang triển khai.",
+            "fanDelta": 0,
+            "boardDelta": 2,
+            "moraleDelta": 1,
+            "styleTag": "CALM",
+            "headlineVi": "HLV nhấn mạnh tầm nhìn dài hạn giữa áp lực dư luận"
+          },
+          {
+            "toneCode": "DEFENSIVE",
+            "toneLabelVi": "Phản ứng gay gắt",
+            "textVi": "Truyền thông đang thổi phồng mọi thứ lên quá mức. Tôi không có gì để giải thích với những tin đồn vô căn cứ.",
+            "fanDelta": -3,
+            "boardDelta": -2,
+            "moraleDelta": -1,
+            "styleTag": "MINDGAME",
+            "headlineVi": "HLV nổi nóng đáp trả truyền thông giữa tin đồn sa thải"
+          }
+        ]
+      }
+    ]
+  }
+}

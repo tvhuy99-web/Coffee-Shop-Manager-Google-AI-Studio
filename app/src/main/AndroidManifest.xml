@@ -52,6 +52,7 @@
         <activity android:name=".ui.StaffCenterActivity" android:exported="false" />
         <activity android:name=".ui.DynamicsCenterActivity" android:exported="false" />
         <activity android:name=".ui.SquadRegistrationActivity" android:exported="false" />
+        <activity android:name=".ui.MediaCenterActivity" android:exported="false" />
         <activity android:name=".ui.ScoutingCenterActivity" android:exported="false" />
         <activity android:name=".ui.SeasonSummaryActivity" android:exported="false" />
         <activity android:name=".ui.FinanceCenterActivity" android:exported="false" />

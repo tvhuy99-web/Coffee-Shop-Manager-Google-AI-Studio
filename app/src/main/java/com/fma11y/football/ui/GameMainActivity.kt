@@ -28,6 +28,7 @@ import com.fma11y.football.data.JobMarketEngine
 import com.fma11y.football.data.ScoutingEngine
 import com.fma11y.football.data.DynamicsEngine
 import com.fma11y.football.data.SquadRegistrationEngine
+import com.fma11y.football.data.MediaEngine
 import com.fma11y.football.data.StaffManagementEngine
 import com.fma11y.football.data.SeasonRolloverEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
@@ -400,6 +401,11 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Truyền thông, Họp báo & Tâm lý chiến", R.color.bg_surface) {
+                openMediaCenter()
+            }
+        )
+        layout.addView(
             TalkBackHelpers.makeActionButton(this, "Đăng ký Đội hình & Số áo", R.color.bg_surface) {
                 openSquadRegistration()
             }
@@ -654,6 +660,18 @@ class GameMainActivity : AppCompatActivity() {
             putExtra(SquadRegistrationActivity.EXTRA_CLUB_ID, resolveUserClubId())
             putExtra(SquadRegistrationActivity.EXTRA_YEAR, inboxState.currentYear)
             putExtra(SquadRegistrationActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
+    }
+
+    private fun openMediaCenter(initialTab: Int = 0) {
+        val intent = Intent(this, MediaCenterActivity::class.java).apply {
+            putExtra(MediaCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(MediaCenterActivity.EXTRA_CLUB_ID, resolveUserClubId())
+            putExtra(MediaCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(MediaCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(MediaCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(MediaCenterActivity.EXTRA_INITIAL_TAB, initialTab)
         }
         startActivity(intent)
     }
@@ -1321,6 +1339,15 @@ Lý do dừng: $stopReason"
         )
         SquadRegistrationEngine(this, career?.id ?: "").runDailyRegistrationTick(
             clubId = clubId,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
+        )
+        MediaEngine(this, career?.id ?: "").runDailyMediaTick(
+            clubId = clubId,
+            seasonState = userSeasonState,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,
