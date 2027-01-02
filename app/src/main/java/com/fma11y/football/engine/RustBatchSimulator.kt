@@ -65,7 +65,7 @@ object RustBatchSimulator {
             val chunk = requests.subList(offset, end)
             offset = end
 
-            val bundles = ArrayList<PreparedMatchBundle>(chunk.size)
+            val prepared = ArrayList<Pair<BatchMatchRequest, PreparedMatchBundle>>(chunk.size)
             val inputsArr = JSONArray()
             for (req in chunk) {
                 val bundle = runCatching {
@@ -88,25 +88,28 @@ object RustBatchSimulator {
                         competitionContextLabel = req.competitionContextLabel
                     )
                 }.getOrNull() ?: continue
-                bundles.add(bundle)
+                prepared.add(req to bundle)
                 inputsArr.put(JSONObject(bundle.matchInputJson))
             }
-            if (bundles.isEmpty()) continue
+            if (prepared.isEmpty()) continue
 
             val raw = runCatching { NativeMatchBridge.nativeSimulateBatchJson(inputsArr.toString()) }.getOrNull()
                 ?: continue
             val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: continue
             val results = parsed.optJSONArray("results") ?: continue
 
-            val count = minOf(results.length(), bundles.size, chunk.size)
+            val byMatchId = prepared.associateBy { it.second.matchId }
+            val count = minOf(results.length(), prepared.size)
             for (i in 0 until count) {
                 val res = results.optJSONObject(i) ?: continue
                 if (!res.optBoolean("ok", true)) continue
                 val sum = res.optJSONObject("summary") ?: continue
                 val h = sum.optJSONObject("home") ?: continue
                 val a = sum.optJSONObject("away") ?: continue
-                val req = chunk[i]
-                val bundle = bundles[i]
+                val resMatchId = sum.optString("matchId", res.optString("matchId", ""))
+                val pair = (if (resMatchId.isNotBlank()) byMatchId[resMatchId] else null) ?: prepared[i]
+                val req = pair.first
+                val bundle = pair.second
 
                 val hg = h.optInt("goals", 0)
                 val ag = a.optInt("goals", 0)
@@ -140,7 +143,7 @@ object RustBatchSimulator {
 
                         playersOut.add(
                             BatchPlayerOutcome(
-                                dbPlayerId = lp.dbId,
+                                dbPlayerId = lp.playerId,
                                 displayName = lp.displayName,
                                 isHome = isHome,
                                 isGk = isGk,

@@ -455,6 +455,9 @@ class JobMarketEngine(private val context: Context, private val careerId: String
             roleSummary = "HLV trưởng ${vac.clubName}"
         )
         CareerStore(context).saveCareer(updatedCareer)
+        TacticsStore(context, careerId).clear()
+        DynamicsEngine(context, careerId).saveState(com.fma11y.football.model.ClubDynamicsState())
+        SquadRegistrationEngine(context, careerId).saveState(com.fma11y.football.model.ClubRegistrationState(seasonYear = currentYear))
 
         inboxState.boardConfidence = 68
         inboxState.fanConfidence = 65

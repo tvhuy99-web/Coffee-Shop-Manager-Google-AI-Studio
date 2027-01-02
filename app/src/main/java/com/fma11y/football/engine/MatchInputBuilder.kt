@@ -81,6 +81,7 @@ object MatchInputBuilder {
         fastBatchMode: Boolean = false,
         squadTier: String = CareerWorldDb.TIER_FIRST,
         aiHomeManager: Boolean = false,
+        aiAwayManager: Boolean = true,
         customHomePlayerIds: List<Int>? = null,
         customAwayPlayerIds: List<Int>? = null,
         competitionContextLabel: String? = null
@@ -90,11 +91,13 @@ object MatchInputBuilder {
         val rng = Random(seed)
         val matchId = "m_${homeClubId}_${awayClubId}_${(seed and 0x7FFFFFFFL) % 1000000L}"
 
-        val savedHomeTactic = if (!aiHomeManager && squadTier == CareerWorldDb.TIER_FIRST && careerId.isNotBlank() && homePresetOverride == null) {
+        val savedUserTactic = if ((!aiHomeManager || !aiAwayManager) && squadTier == CareerWorldDb.TIER_FIRST && careerId.isNotBlank()) {
             TacticsStore(context, careerId).load()
         } else {
             null
         }
+        val savedHomeTactic = if (!aiHomeManager && homePresetOverride == null) savedUserTactic else null
+        val savedAwayTactic = if (!aiAwayManager && awayPresetOverride == null) savedUserTactic else null
         val aiBrain = AiBrainEngine(context, careerId)
         val homeDirectives = aiBrain.buildFastMatchDirectives(homeClubId, knockoutRules)
         val awayDirectives = aiBrain.buildFastMatchDirectives(awayClubId, knockoutRules)
@@ -107,12 +110,12 @@ object MatchInputBuilder {
         }
         val homeInstructions = homeInstructionsOverride ?: savedHomeTactic?.instructions ?: homePreset.instructions
 
-        val awayPreset = if (awayPresetOverride != null) {
-            TacticsRepository.findByName(context, awayPresetOverride)
-        } else {
-            pickPresetForFormation(context, allPresets, awayDirectives.formation)
+        val awayPreset = when {
+            awayPresetOverride != null -> TacticsRepository.findByName(context, awayPresetOverride)
+            !aiAwayManager && savedAwayTactic != null -> TacticsRepository.findByName(context, savedAwayTactic.presetName)
+            else -> pickPresetForFormation(context, allPresets, awayDirectives.formation)
         }
-        val awayInstructions = awayInstructionsOverride ?: awayPreset.instructions
+        val awayInstructions = awayInstructionsOverride ?: savedAwayTactic?.instructions ?: awayPreset.instructions
 
         val currentYear = if (careerId.isNotBlank()) {
             runCatching { NewsStore(context, careerId).load().currentYear }.getOrDefault(2026)
@@ -124,41 +127,43 @@ object MatchInputBuilder {
         } else {
             PlayerDatabase.getSquadForClubByTier(context, homeClubId, squadTier)
         }
-        val homeSquad = if (
-            careerId.isNotBlank() &&
-            !aiHomeManager &&
-            squadTier == CareerWorldDb.TIER_FIRST &&
-            customHomePlayerIds.isNullOrEmpty()
-        ) {
-            val reg = runCatching { SquadRegistrationEngine(context, careerId).loadState(currentYear) }.getOrNull()
-            if (reg != null && reg.registeredPlayerIds.size >= 11) {
-                val eligible = rawHomeSquad.filter { p ->
-                    p.id in reg.registeredPlayerIds || (currentYear - p.birthYear) <= 21
-                }
-                if (eligible.size >= 11) eligible else rawHomeSquad
-            } else {
-                rawHomeSquad
-            }
-        } else {
-            rawHomeSquad
-        }
-        val userDynamics = if (careerId.isNotBlank() && !aiHomeManager) {
-            runCatching { DynamicsEngine(context, careerId) }.getOrNull()
-        } else {
-            null
-        }
-        val awaySquad = if (!customAwayPlayerIds.isNullOrEmpty()) {
+        val rawAwaySquad = if (!customAwayPlayerIds.isNullOrEmpty()) {
             PlayerDatabase.getPlayersByIds(context, customAwayPlayerIds)
         } else {
             PlayerDatabase.getSquadForClubByTier(context, awayClubId, squadTier)
         }
+        fun filterRegisteredSquad(raw: List<PlayerSummary>, isUserSide: Boolean, hasCustomIds: Boolean): List<PlayerSummary> {
+            if (careerId.isBlank() || !isUserSide || squadTier != CareerWorldDb.TIER_FIRST || hasCustomIds) return raw
+            val reg = runCatching { SquadRegistrationEngine(context, careerId).loadState(currentYear) }.getOrNull()
+            if (reg != null && reg.registeredPlayerIds.size >= 11) {
+                val eligible = raw.filter { p ->
+                    p.id in reg.registeredPlayerIds || (currentYear - p.birthYear) <= 21
+                }
+                if (eligible.size >= 11) return eligible
+            }
+            return raw
+        }
+        val homeSquad = filterRegisteredSquad(rawHomeSquad, !aiHomeManager, !customHomePlayerIds.isNullOrEmpty())
+        val awaySquad = filterRegisteredSquad(rawAwaySquad, !aiAwayManager, !customAwayPlayerIds.isNullOrEmpty())
+        val userDynamics = if (careerId.isNotBlank() && (!aiHomeManager || !aiAwayManager)) {
+            runCatching { DynamicsEngine(context, careerId) }.getOrNull()
+        } else {
+            null
+        }
+        val homeDynamics = if (!aiHomeManager) userDynamics else null
+        val awayDynamics = if (!aiAwayManager) userDynamics else null
+        val userCaptainId = userDynamics?.loadState()?.captainPlayerId?.takeIf { it > 0 } ?: -1
 
         val homeIdsPair = if (aiHomeManager || homePresetOverride != null || squadTier != CareerWorldDb.TIER_FIRST || !customHomePlayerIds.isNullOrEmpty()) {
             TacticsRepository.autoPickLineup(homePreset, homeSquad, 7)
         } else {
             resolveLineupIds(homePreset, homeSquad, savedHomeTactic?.starterPlayerIds, savedHomeTactic?.subPlayerIds)
         }
-        val awayIdsPair = TacticsRepository.autoPickLineup(awayPreset, awaySquad, 7)
+        val awayIdsPair = if (aiAwayManager || awayPresetOverride != null || squadTier != CareerWorldDb.TIER_FIRST || !customAwayPlayerIds.isNullOrEmpty()) {
+            TacticsRepository.autoPickLineup(awayPreset, awaySquad, 7)
+        } else {
+            resolveLineupIds(awayPreset, awaySquad, savedAwayTactic?.starterPlayerIds, savedAwayTactic?.subPlayerIds)
+        }
 
         val usedIds = HashSet<String>()
         val homeBuilt = buildTeamSnapshot(
@@ -171,16 +176,16 @@ object MatchInputBuilder {
             squad = homeSquad,
             starterIds = homeIdsPair.first,
             subIds = homeIdsPair.second,
-            captainId = userDynamics?.loadState()?.captainPlayerId?.takeIf { it > 0 } ?: (savedHomeTactic?.captainPlayerId ?: -1),
+            captainId = if (!aiHomeManager) (userCaptainId.takeIf { it > 0 } ?: (savedHomeTactic?.captainPlayerId ?: -1)) else -1,
             penaltyId = savedHomeTactic?.penaltyTakerId ?: -1,
             freeKickId = savedHomeTactic?.freeKickTakerId ?: -1,
             cornerId = savedHomeTactic?.cornerTakerId ?: -1,
             usedEngineIds = usedIds,
             aiDirectives = homeDirectives,
             currentYear = currentYear,
-            dynamicsEngine = userDynamics,
+            dynamicsEngine = homeDynamics,
             clubId = homeClubId,
-            enforceForeignMatchLimit = !aiHomeManager && squadTier == CareerWorldDb.TIER_FIRST && customHomePlayerIds.isNullOrEmpty()
+            enforceForeignMatchLimit = squadTier == CareerWorldDb.TIER_FIRST && customHomePlayerIds.isNullOrEmpty()
         )
 
         val awayBuilt = buildTeamSnapshot(
@@ -193,16 +198,16 @@ object MatchInputBuilder {
             squad = awaySquad,
             starterIds = awayIdsPair.first,
             subIds = awayIdsPair.second,
-            captainId = -1,
-            penaltyId = -1,
-            freeKickId = -1,
-            cornerId = -1,
+            captainId = if (!aiAwayManager) (userCaptainId.takeIf { it > 0 } ?: (savedAwayTactic?.captainPlayerId ?: -1)) else -1,
+            penaltyId = savedAwayTactic?.penaltyTakerId ?: -1,
+            freeKickId = savedAwayTactic?.freeKickTakerId ?: -1,
+            cornerId = savedAwayTactic?.cornerTakerId ?: -1,
             usedEngineIds = usedIds,
             aiDirectives = awayDirectives,
             currentYear = currentYear,
-            dynamicsEngine = null,
+            dynamicsEngine = awayDynamics,
             clubId = awayClubId,
-            enforceForeignMatchLimit = false
+            enforceForeignMatchLimit = squadTier == CareerWorldDb.TIER_FIRST && customAwayPlayerIds.isNullOrEmpty()
         )
 
         val officials = WorldExtraRepository.loadOfficials(context)
@@ -263,7 +268,7 @@ object MatchInputBuilder {
             put("rulesMode", if (knockoutRules) "KNOCKOUT" else "STANDARD")
             put("simulationMode", if (fastBatchMode) "FAST_BATCH" else "FULL_EVENT")
             put("aiHomeManager", aiHomeManager)
-            put("aiAwayManager", true)
+            put("aiAwayManager", aiAwayManager)
             put("matchEnvironment", JSONObject().apply {
                 put("weather", weatherCode)
                 put("pitchQuality", pitchQuality)
@@ -369,10 +374,25 @@ object MatchInputBuilder {
             return false
         }
         val availableSquad = run {
-            val fit = squad.filterNot { isUnavailable(it.id) }
-            if (fit.size >= 11) fit else squad
+            val fit = squad.filterNot { isUnavailable(it.id) }.toMutableList()
+            if (fit.size < 11 && clubId > 0) {
+                val existingIds = fit.map { it.id }.toMutableSet()
+                for (youthTier in listOf(CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)) {
+                    if (fit.size >= 11) break
+                    val youths = runCatching {
+                        PlayerDatabase.getSquadForClubByTier(context, clubId, youthTier)
+                    }.getOrDefault(emptyList())
+                    for (yp in youths) {
+                        if (fit.size >= 18) break
+                        if (!isUnavailable(yp.id) && existingIds.add(yp.id)) {
+                            fit.add(yp)
+                        }
+                    }
+                }
+            }
+            fit
         }
-        val byId = squad.associateBy { it.id }
+        val byId = availableSquad.associateBy { it.id }
         val chosenStarters = mutableListOf<PlayerSummary>()
         starterIds.forEach { id ->
             val p = byId[id]
@@ -388,12 +408,6 @@ object MatchInputBuilder {
                 if (starterSet.add(p.id)) chosenStarters.add(p)
             }
         }
-        if (chosenStarters.size < 11) {
-            for (p in squad) {
-                if (chosenStarters.size >= 11) break
-                if (starterSet.add(p.id)) chosenStarters.add(p)
-            }
-        }
         if (enforceForeignMatchLimit && clubId > 0 && activeCareerId.isNotBlank()) {
             val rule = runCatching { SquadRegistrationEngine(context, activeCareerId).getRuleForClub(clubId) }.getOrNull()
             if (rule != null && rule.maxForeignMatch > 0 && rule.nationId > 0) {
@@ -403,6 +417,19 @@ object MatchInputBuilder {
                         .filter { it.id !in starterSet && (it.nationId <= 0 || it.nationId == rule.nationId) }
                         .sortedByDescending { it.ca }
                         .toMutableList()
+                    if (domesticPool.size < foreignCount - rule.maxForeignMatch) {
+                        val seenIds = (starterSet + domesticPool.map { it.id }).toMutableSet()
+                        for (youthTier in listOf(CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)) {
+                            val youths = runCatching {
+                                PlayerDatabase.getSquadForClubByTier(context, clubId, youthTier)
+                            }.getOrDefault(emptyList())
+                            for (yp in youths) {
+                                if (!isUnavailable(yp.id) && (yp.nationId <= 0 || yp.nationId == rule.nationId) && seenIds.add(yp.id)) {
+                                    domesticPool.add(yp)
+                                }
+                            }
+                        }
+                    }
                     for (i in chosenStarters.indices.reversed()) {
                         if (foreignCount <= rule.maxForeignMatch || domesticPool.isEmpty()) break
                         val cur = chosenStarters[i]
@@ -461,6 +488,7 @@ object MatchInputBuilder {
         val slotIdByPlayerId = mutableMapOf<Int, String>()
         var gkEngineId = ""
 
+        val cachedDynState = dynamicsEngine?.loadState()
         for (idx in 0 until 11) {
             val player = chosenStarters[idx]
             val slotSpec = preset.slots.getOrNull(idx) ?: CmSlotSpec(idx, if (idx == 0) 1 else 16, 16, 0L, 0L, 2)
@@ -471,7 +499,8 @@ object MatchInputBuilder {
 
             val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
             val medState = if (player.id > 0 && medicalEngine != null) medicalEngine.getOrInitState(player.id) else null
-            lineupJson.put(buildPlayerSnapshotJson(engId, player, detail, slotSpec, medState, currentYear, dynamicsEngine?.getPlayerMorale(player.id), isStarter = true))
+            val moraleVal = cachedDynState?.let { it.playerMoraleById[player.id] ?: it.atmosphere }
+            lineupJson.put(buildPlayerSnapshotJson(engId, player, detail, slotSpec, medState, currentYear, moraleVal, isStarter = true))
             assignmentsJson.put(JSONObject().apply {
                 put("playerId", engId)
                 put("slotId", slotId)
@@ -489,7 +518,9 @@ object MatchInputBuilder {
                     ca = player.ca,
                     fitnessPct = medState?.condition ?: (96 + (player.id.and(3))),
                     rating = 6.5,
-                    onPitch = true
+                    onPitch = true,
+                    enteredMinute = 0,
+                    exitedMinute = -1
                 )
             )
         }
@@ -498,7 +529,8 @@ object MatchInputBuilder {
             val engId = uniqueEngineId(sidePrefix, player.id, usedEngineIds)
             val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
             val medState = if (player.id > 0 && medicalEngine != null) medicalEngine.getOrInitState(player.id) else null
-            benchJson.put(buildPlayerSnapshotJson(engId, player, detail, null, medState, currentYear, dynamicsEngine?.getPlayerMorale(player.id), isStarter = false))
+            val moraleVal = cachedDynState?.let { it.playerMoraleById[player.id] ?: it.atmosphere }
+            benchJson.put(buildPlayerSnapshotJson(engId, player, detail, null, medState, currentYear, moraleVal, isStarter = false))
             livePlayers.add(
                 LivePlayerState(
                     playerId = player.id,
@@ -509,7 +541,9 @@ object MatchInputBuilder {
                     ca = player.ca,
                     fitnessPct = medState?.condition ?: 98,
                     rating = 6.5,
-                    onPitch = false
+                    onPitch = false,
+                    enteredMinute = -1,
+                    exitedMinute = -1
                 )
             )
         }

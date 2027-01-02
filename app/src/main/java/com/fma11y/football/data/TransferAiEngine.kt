@@ -413,9 +413,15 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
         playerState.setTransferStatus(offer.playerId, "Không rao bán")
 
         if (offer.toClubId == userClubId && !offer.isBosman && !offer.isLoan) {
-            state.userBudgetGbp = (state.userBudgetGbp - offer.upfrontFeeGbp.toLong()).coerceAtLeast(0L)
+            val upfront = offer.upfrontFeeGbp.toLong().coerceAtLeast(0L)
+            state.userBudgetGbp = (state.userBudgetGbp - upfront).coerceAtLeast(0L)
+            FinanceEngine(context, careerId).recordTransferSpend(userClubId, upfront)
         } else if (offer.fromClubId == userClubId && !offer.isBosman && !offer.isLoan) {
-            state.userBudgetGbp += offer.upfrontFeeGbp.toLong()
+            val upfront = offer.upfrontFeeGbp.toLong().coerceAtLeast(0L)
+            val finEngine = FinanceEngine(context, careerId)
+            val retainedPct = finEngine.loadState(userClubId).transferRevenueRetainedPct.coerceIn(10, 100)
+            finEngine.recordTransferSale(userClubId, upfront)
+            state.userBudgetGbp += (upfront * retainedPct) / 100L
         }
 
         offer.status = TransferOfferStatus.COMPLETED

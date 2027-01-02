@@ -54,7 +54,7 @@ class MediaCenterActivity : BaseScreenActivity() {
 
     private fun currentEpochDay(): Int = InternationalTournamentEngine.toEpochDay(currentYear, currentMonth, currentDay)
 
-    private fun currentDateLabel(): String = NewsStore.formatDateVi(currentYear, currentMonth, currentDay)
+    private fun currentDateLabel(): String = NewsStore.formatDateVi(currentYear, currentMonth, currentDay, com.fma11y.football.model.TimeSlice.MORNING)
 
     override fun buildContent(container: LinearLayout) {
         val tabBar = LinearLayout(this).apply {

@@ -290,7 +290,7 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
         val name = detail.summary.displayName
         val baseline = when (type) {
             PromiseType.PLAYING_TIME -> CareerWorldDb.getDevelopmentState(playerId)?.monthlyMatches ?: 0
-            PromiseType.NEW_CONTRACT -> currentYear
+            PromiseType.NEW_CONTRACT -> PlayerDatabase.getPlayerContractEnd(context, playerId).take(4).toIntOrNull() ?: currentYear
             PromiseType.REDUCE_TRAINING -> 60
             PromiseType.LEAGUE_FINISH -> 10
         }
@@ -389,7 +389,9 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
             val fulfilled = when (pr.type) {
                 PromiseType.PLAYING_TIME -> {
                     val dev = CareerWorldDb.getDevelopmentState(pr.playerId)
-                    (dev?.monthlyMatches ?: 0) >= 3 || (dev?.monthlyMinutes ?: 0) >= 210
+                    val curMatches = dev?.monthlyMatches ?: 0
+                    val curMinutes = dev?.monthlyMinutes ?: 0
+                    currentEpochDay >= pr.createdEpochDay + 5 && (curMatches >= pr.baselineValue + 2 || (curMinutes >= 210 && currentEpochDay >= pr.createdEpochDay + 14))
                 }
                 PromiseType.NEW_CONTRACT -> {
                     val endStr = PlayerDatabase.getPlayerContractEnd(context, pr.playerId)
@@ -400,7 +402,18 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
                     (med?.fatigue ?: 40) <= 55
                 }
                 PromiseType.LEAGUE_FINISH -> {
-                    val rows = seasonState?.standings ?: emptyList()
+                    val rows = if (seasonState != null) {
+                        val rules = CalendarDataRepository.getLeagueRules(
+                            context,
+                            seasonState.divisionId,
+                            seasonState.divisionNameVi,
+                            1,
+                            seasonState.clubIds.size
+                        )
+                        LeagueEngine(context, careerId).computeStandings(seasonState, rules)
+                    } else {
+                        emptyList()
+                    }
                     val idx = rows.indexOfFirst { it.clubId == clubId }
                     idx in 0 until ((rows.size / 2).coerceAtLeast(1))
                 }
@@ -512,7 +525,7 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
                 dateLabelVi = String.format("%02d/%02d/%04d", day, month, year),
                 slice = TimeSlice.MORNING,
                 importance = 2,
-                responseLevel = ResponseLevel.INFO_ONLY,
+                responseLevel = ResponseLevel.INFO,
                 isRead = false
             )
         )

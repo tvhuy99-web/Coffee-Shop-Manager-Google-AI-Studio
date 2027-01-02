@@ -105,7 +105,7 @@ class CupEngine(private val context: Context, careerId: String) {
     private fun generateDomesticCup(nationCode: String, seasonYear: Int, squadTier: String): CupCompetitionState {
         WorldCatalog.ensureLoaded(context)
         val nation = WorldCatalog.nationByCode(nationCode)
-        val divs = WorldCatalog.divisionsForNation(nationCode)
+        val divs = WorldCatalog.divisionsForNation(nationCode, includeExtra = true)
         val clubs = divs.flatMap { WorldCatalog.clubsForDivision(it.id) }
             .mapNotNull { c ->
                 val id = c.id.removePrefix("c_").toIntOrNull()
@@ -158,7 +158,7 @@ class CupEngine(private val context: Context, careerId: String) {
             confedForNationRegion(it.regionVi).equals(rule.confed, ignoreCase = true)
         }
         val topTierDivs = confedNations.flatMap { n ->
-            WorldCatalog.divisionsForNation(n.code).filter { it.tier == 1 }
+            WorldCatalog.divisionsForNation(n.code, includeExtra = false).filter { it.tier == 1 }
         }
         val allClubs = topTierDivs.flatMap { d ->
             WorldCatalog.clubsForDivision(d.id).take(if (rule.tier == 1) 4 else 3)

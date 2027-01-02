@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 29
-        versionName = "0.34.0-match-sync"
+        versionCode = 30
+        versionName = "0.35.0-audit-fixes"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -40,9 +40,6 @@ android {
         }
         release {
             isMinifyEnabled = false
-            if (hasCiKeystore) {
-                signingConfig = signingConfigs.getByName("ciDebug")
-            }
         }
     }
 

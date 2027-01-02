@@ -96,7 +96,8 @@ pub fn propose_tactics_with_profile(
     if goal_diff < 0 && game_sec >= chase_sec {
         let attack_boost: u8 = if profile.attacking_bias >= 65 { 6 } else { 0 };
         let press_boost: u8 = if profile.pressing_intensity >= 65 { 5 } else { 0 };
-        let urgency: u8 = (if game_sec >= 4680 { 20 } else { 12 }).saturating_add(attack_boost);
+        let base_urgency: u8 = if game_sec >= 4680 { 20 } else { 12 };
+        let urgency: u8 = base_urgency.saturating_add(attack_boost);
         next_ti.line_height = next_ti.line_height.saturating_add(urgency).min(92);
         next_ti.pressing_intensity = next_ti.pressing_intensity.saturating_add(urgency + press_boost).min(94);
         next_ti.tempo = next_ti.tempo.saturating_add(urgency).min(92);
@@ -104,12 +105,14 @@ pub fn propose_tactics_with_profile(
         next_ti.time_wasting = 5;
     } else if goal_diff > 0 && game_sec >= protect_sec {
         let pragmatic_bonus: u8 = if profile.attacking_bias <= 42 { 6 } else { 0 };
-        let lock: u8 = (if game_sec >= 4920 { 22 } else { 14 }).saturating_add(pragmatic_bonus);
+        let base_lock: u8 = if game_sec >= 4920 { 22 } else { 14 };
+        let lock: u8 = base_lock.saturating_add(pragmatic_bonus);
         next_ti.line_height = next_ti.line_height.saturating_sub(lock).max(20);
         next_ti.pressing_intensity = next_ti.pressing_intensity.saturating_sub(12).max(26);
         next_ti.tempo = next_ti.tempo.saturating_sub(14 + pragmatic_bonus / 2).max(22);
         next_ti.build_up_risk = next_ti.build_up_risk.saturating_sub(15).max(18);
-        next_ti.time_wasting = (if game_sec >= 4800 { 78 } else { 62 }).saturating_add(pragmatic_bonus).min(88);
+        let base_tw: u8 = if game_sec >= 4800 { 78 } else { 62 };
+        next_ti.time_wasting = base_tw.saturating_add(pragmatic_bonus).min(88);
     } else if (opp_xg - own_xg) >= siege_xg_gap && game_sec >= siege_sec {
         next_ti.line_height = next_ti.line_height.saturating_sub(10).max(26);
         next_ti.concentration = next_ti.concentration.saturating_add(10).min(92);

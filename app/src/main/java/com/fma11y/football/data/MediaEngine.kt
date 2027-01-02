@@ -172,7 +172,7 @@ class MediaEngine(private val context: Context, private val careerId: String) {
         val dynEngine = DynamicsEngine(context, careerId)
         val dyn = dynEngine.loadState()
         dyn.atmosphere = (dyn.atmosphere + moraleDelta).coerceIn(10, 100)
-        dyn.managerSupport = (dyn.managerSupport + (moraleDelta / 2)).coerceIn(10, 100)
+        dyn.managerialSupport = (dyn.managerialSupport + (moraleDelta / 2)).coerceIn(10, 100)
         dynEngine.saveState(dyn)
         return inbox
     }
@@ -458,7 +458,7 @@ class MediaEngine(private val context: Context, private val careerId: String) {
         val st = loadState()
         if (st.pendingSession != null) return
 
-        val dateLabel = NewsStore.formatDateVi(currentYear, currentMonth, currentDay)
+        val dateLabel = NewsStore.formatDateVi(currentYear, currentMonth, currentDay, TimeSlice.MORNING)
 
         if (inboxState.boardConfidence <= 42 && currentEpochDay - st.lastAutoPressEpochDay >= 10) {
             val session = createPressSession("CRISIS", "", -1, currentEpochDay, dateLabel)

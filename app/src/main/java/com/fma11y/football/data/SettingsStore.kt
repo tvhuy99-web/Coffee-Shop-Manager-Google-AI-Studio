@@ -274,18 +274,39 @@ class SettingsStore(private val context: Context) {
 
     fun exportSavesArchive(destinationUri: Uri): Boolean {
         return try {
+            var archivedCount = 0
+            val dataDir = context.applicationInfo.dataDir?.let { File(it) } ?: context.filesDir.parentFile
+            val prefsDir = dataDir?.let { File(it, "shared_prefs") }
+            val dbDir = dataDir?.let { File(it, "databases") }
             context.contentResolver.openOutputStream(destinationUri)?.use { os ->
                 ZipOutputStream(os).use { zos ->
                     savesDir().listFiles().orEmpty().forEach { file ->
                         if (file.isFile) {
-                            zos.putNextEntry(ZipEntry(file.name))
+                            zos.putNextEntry(ZipEntry("saves/${file.name}"))
                             file.inputStream().use { it.copyTo(zos) }
                             zos.closeEntry()
+                            archivedCount++
+                        }
+                    }
+                    prefsDir?.listFiles().orEmpty().forEach { file ->
+                        if (file.isFile && file.name.startsWith("fm_a11y_") && file.name.endsWith(".xml")) {
+                            zos.putNextEntry(ZipEntry("shared_prefs/${file.name}"))
+                            file.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                            archivedCount++
+                        }
+                    }
+                    dbDir?.listFiles().orEmpty().forEach { file ->
+                        if (file.isFile && file.name.startsWith("fm_career_")) {
+                            zos.putNextEntry(ZipEntry("databases/${file.name}"))
+                            file.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                            archivedCount++
                         }
                     }
                 }
             } ?: return false
-            true
+            archivedCount > 0
         } catch (_: Exception) {
             false
         }
@@ -294,15 +315,26 @@ class SettingsStore(private val context: Context) {
     fun importSavesArchive(sourceUri: Uri): Boolean {
         return try {
             var count = 0
+            val dataDir = context.applicationInfo.dataDir?.let { File(it) } ?: context.filesDir.parentFile
+            val prefsDir = dataDir?.let { File(it, "shared_prefs").apply { mkdirs() } }
+            val dbDir = dataDir?.let { File(it, "databases").apply { mkdirs() } }
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 ZipInputStream(input).use { zis ->
                     var entry = zis.nextEntry
                     while (entry != null) {
                         if (!entry.isDirectory) {
-                            val safeName = File(entry.name).name
-                            val out = File(savesDir(), safeName)
-                            out.outputStream().use { zis.copyTo(it) }
-                            count++
+                            val rawName = entry.name.replace('\\', '/')
+                            val safeName = File(rawName).name
+                            if (safeName.isNotBlank() && !safeName.contains("..")) {
+                                val targetDir = when {
+                                    rawName.startsWith("shared_prefs/") && safeName.startsWith("fm_a11y_") && safeName.endsWith(".xml") && prefsDir != null -> prefsDir
+                                    rawName.startsWith("databases/") && safeName.startsWith("fm_career_") && dbDir != null -> dbDir
+                                    else -> savesDir()
+                                }
+                                val out = File(targetDir, safeName)
+                                out.outputStream().use { zis.copyTo(it) }
+                                count++
+                            }
                         }
                         zis.closeEntry()
                         entry = zis.nextEntry

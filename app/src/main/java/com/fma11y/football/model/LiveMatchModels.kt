@@ -1,5 +1,6 @@
 package com.fma11y.football.model
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class LivePlayerState(
@@ -20,7 +21,10 @@ data class LivePlayerState(
     var subbedOff: Boolean = false,
     var distanceM: Double = 0.0,
     var moraleDelta: Int = 0,
-    var suspendedNextMatch: Boolean = false
+    var hasNativeMoraleDelta: Boolean = false,
+    var suspendedNextMatch: Boolean = false,
+    var enteredMinute: Int = 0,
+    var exitedMinute: Int = -1
 )
 
 data class LiveTeamStats(
@@ -73,7 +77,14 @@ data class SavedMatchReport(
     val weatherVi: String,
     val timelineSummary: String,
     val statsSummary: String,
-    val playedAtMillis: Long
+    val playedAtMillis: Long,
+    val isInternational: Boolean = false,
+    val squadTier: String = "FIRST",
+    val fixtureId: String = "",
+    val homeXg: Double = -1.0,
+    val awayXg: Double = -1.0,
+    val scorersHome: List<String> = emptyList(),
+    val scorersAway: List<String> = emptyList()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("matchId", matchId)
@@ -90,6 +101,13 @@ data class SavedMatchReport(
         put("timelineSummary", timelineSummary)
         put("statsSummary", statsSummary)
         put("playedAtMillis", playedAtMillis)
+        put("isInternational", isInternational)
+        put("squadTier", squadTier)
+        put("fixtureId", fixtureId)
+        put("homeXg", homeXg)
+        put("awayXg", awayXg)
+        put("scorersHome", JSONArray(scorersHome))
+        put("scorersAway", JSONArray(scorersAway))
     }
 
     companion object {
@@ -97,6 +115,20 @@ data class SavedMatchReport(
             if (obj == null) return null
             val id = obj.optString("matchId", "")
             if (id.isBlank()) return null
+            val sh = mutableListOf<String>()
+            obj.optJSONArray("scorersHome")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "")
+                    if (v.isNotBlank()) sh.add(v)
+                }
+            }
+            val sa = mutableListOf<String>()
+            obj.optJSONArray("scorersAway")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "")
+                    if (v.isNotBlank()) sa.add(v)
+                }
+            }
             return SavedMatchReport(
                 matchId = id,
                 homeClubId = obj.optInt("homeClubId", -1),
@@ -111,7 +143,14 @@ data class SavedMatchReport(
                 weatherVi = obj.optString("weatherVi", "Trời quang"),
                 timelineSummary = obj.optString("timelineSummary", ""),
                 statsSummary = obj.optString("statsSummary", ""),
-                playedAtMillis = obj.optLong("playedAtMillis", 0L)
+                playedAtMillis = obj.optLong("playedAtMillis", 0L),
+                isInternational = obj.optBoolean("isInternational", false),
+                squadTier = obj.optString("squadTier", "FIRST"),
+                fixtureId = obj.optString("fixtureId", ""),
+                homeXg = obj.optDouble("homeXg", -1.0),
+                awayXg = obj.optDouble("awayXg", -1.0),
+                scorersHome = sh,
+                scorersAway = sa
             )
         }
     }

@@ -137,6 +137,34 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
         return true
     }
 
+    private fun pickInjuryForKindOrWeighted(kind: String?, forMatch: Boolean, rng: Random): InjuryCatalogEntry? {
+        if (!kind.isNullOrBlank()) {
+            val k = kind.trim().uppercase()
+            val catalog = loadCatalog(context)
+            val keywords = when {
+                k.contains("HAMSTRING") -> listOf("hamstring", "gân kheo", "đùi sau")
+                k.contains("ANKLE") -> listOf("ankle", "cổ chân", "lật sơ mi")
+                k.contains("KNEE") || k.contains("ACL") || k.contains("LIGAMENT") -> listOf("knee", "gối", "dây chằng")
+                k.contains("GROIN") || k.contains("HIP") -> listOf("groin", "háng")
+                k.contains("CALF") -> listOf("calf", "bắp chân")
+                k.contains("CONCUSSION") || k.contains("HEAD") -> listOf("head", "đầu", "chấn động")
+                k.contains("SHOULDER") || k.contains("ARM") -> listOf("shoulder", "vai")
+                k.contains("MUSCLE") || k.contains("STRAIN") -> listOf("căng cơ", "cơ", "đùi")
+                else -> emptyList()
+            }
+            if (keywords.isNotEmpty()) {
+                val matched = catalog.filter { entry ->
+                    val hay = "${entry.id} ${entry.nameVi} ${entry.bodyPartVi}".lowercase()
+                    keywords.any { kw -> hay.contains(kw) }
+                }
+                if (matched.isNotEmpty()) {
+                    return matched[rng.nextInt(matched.size)]
+                }
+            }
+        }
+        return pickWeightedInjury(forMatch, rng)
+    }
+
     private fun pickWeightedInjury(forMatch: Boolean, rng: Random): InjuryCatalogEntry? {
         val catalog = loadCatalog(context)
         if (catalog.isEmpty()) return null
@@ -220,7 +248,7 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
             val prob = (0.012 + lowCondFactor + fatFactor + proneFactor + relapseFactor).coerceIn(0.008, 0.18)
 
             if (!forcedInMatchInjuryKind.isNullOrBlank() || rng.nextDouble() < prob) {
-                val entry = pickWeightedInjury(forMatch = true, rng = rng)
+                val entry = pickInjuryForKindOrWeighted(forcedInMatchInjuryKind, forMatch = true, rng = rng)
                 if (entry != null) {
                     val bonusPct = getClubMedicalBonusPct(clubId)
                     val rawDays = rng.nextInt(entry.minDays, entry.maxDays + 1)

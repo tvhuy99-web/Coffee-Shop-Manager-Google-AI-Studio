@@ -11,6 +11,10 @@ class TacticsStore(context: Context, careerId: String) {
     private val safeCareer = careerId.ifBlank { "default" }
     private val prefs = context.getSharedPreferences("fm_a11y_tactics_$safeCareer", Context.MODE_PRIVATE)
 
+    fun clear() {
+        prefs.edit().remove("active_tactic").apply()
+    }
+
     fun save(tactic: SavedClubTactic) {
         val slotObj = JSONObject()
         tactic.slotInstructions.forEach { (slotIdx, instr) ->

@@ -210,7 +210,7 @@ class CupsActivity : AppCompatActivity() {
                 .setNegativeButton(getString(R.string.cancel), null)
                 .show()
         } else {
-            val nations = WorldCatalog.nations.filter { WorldCatalog.divisionsForNation(it.code).isNotEmpty() }
+            val nations = WorldCatalog.nations.filter { WorldCatalog.divisionsForNation(it.code, includeExtra = true).isNotEmpty() }
             val labels = nations.map { "Cúp Quốc gia ${it.nameVi}" }.toTypedArray()
             val idx = nations.indexOfFirst { it.code.equals(nationCode, ignoreCase = true) }.coerceAtLeast(0)
             AlertDialog.Builder(this)

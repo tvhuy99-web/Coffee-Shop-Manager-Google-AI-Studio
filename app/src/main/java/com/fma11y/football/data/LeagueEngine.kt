@@ -176,20 +176,30 @@ class LeagueEngine(private val context: Context, private val careerId: String) {
         report: SavedMatchReport
     ): Boolean {
         if (report.matchId.isBlank()) return false
+        if (report.isInternational || report.squadTier != CareerWorldDb.TIER_FIRST) return false
         if (state.fixtures.any { it.matchId == report.matchId }) return false
 
-        val target = state.fixtures.firstOrNull {
+        val target = (if (report.fixtureId.isNotBlank()) {
+            state.fixtures.firstOrNull { !it.played && it.id == report.fixtureId }
+        } else null) ?: state.fixtures.firstOrNull {
             !it.played && it.homeClubId == report.homeClubId && it.awayClubId == report.awayClubId
-        } ?: getNextFixtureForClub(state, userClubId) ?: return false
+        } ?: return false
 
         target.played = true
         target.homeGoals = report.homeGoals
         target.awayGoals = report.awayGoals
-        target.homeXg = estimateXgFromGoals(report.homeGoals, Random(report.playedAtMillis))
-        target.awayXg = estimateXgFromGoals(report.awayGoals, Random(report.playedAtMillis xor 0x33L))
+        target.homeXg = if (report.homeXg >= 0.0) report.homeXg else estimateXgFromGoals(report.homeGoals, Random(report.playedAtMillis))
+        target.awayXg = if (report.awayXg >= 0.0) report.awayXg else estimateXgFromGoals(report.awayGoals, Random(report.playedAtMillis xor 0x33L))
         target.matchId = report.matchId
 
-        creditMatchStats(state, target, Random(report.playedAtMillis))
+        if (report.scorersHome.isNotEmpty() || report.scorersAway.isNotEmpty()) {
+            target.scorersHome.clear()
+            target.scorersHome.addAll(report.scorersHome)
+            target.scorersAway.clear()
+            target.scorersAway.addAll(report.scorersAway)
+        } else {
+            creditMatchStats(state, target, Random(report.playedAtMillis))
+        }
 
         val sameRoundOthers = state.fixtures.filter { !it.played && it.round == target.round }
         simulateFixturesBatch(state, sameRoundOthers)

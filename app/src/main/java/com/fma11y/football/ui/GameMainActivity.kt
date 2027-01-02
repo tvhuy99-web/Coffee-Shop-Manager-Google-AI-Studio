@@ -492,6 +492,9 @@ class GameMainActivity : AppCompatActivity() {
     private fun launchFixtureMatch(fx: LeagueFixture) {
         val intent = Intent(this, LiveMatchActivity::class.java).apply {
             putExtra(LiveMatchActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(LiveMatchActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(LiveMatchActivity.EXTRA_FIXTURE_ID, fx.id)
+            putExtra(LiveMatchActivity.EXTRA_FIXED_SEED, fx.matchSeed)
             putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, fx.homeClubId)
             putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, fx.homeName)
             putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, fx.awayClubId)
@@ -809,6 +812,29 @@ class GameMainActivity : AppCompatActivity() {
                 }
             }
 
+            val hDivId = userSeasonState?.divisionId ?: resolveUserDivisionId()
+            val hYr = currentSeasonStartYear()
+            userSeasonState?.let { st ->
+                val u21St = leagueEngine.loadOrCreateDivision(st.divisionId, hYr, CareerWorldDb.TIER_U21)
+                leagueEngine.simulatePastFixtures(u21St, -1, epoch)
+                val u18St = leagueEngine.loadOrCreateDivision(st.divisionId, hYr, CareerWorldDb.TIER_U18)
+                leagueEngine.simulatePastFixtures(u18St, -1, epoch)
+                val natCode = WorldCatalog.divisionById(st.divisionId)?.nationCode ?: "ENG"
+                val confed = CupEngine.confedForNationRegion(WorldCatalog.nationByCode(natCode).regionVi)
+                val topContId = CupEngine.loadContinentalRules(this)
+                    .firstOrNull { it.confed.equals(confed, ignoreCase = true) && it.tier == 1 }?.id ?: "uefa_ucl"
+                for (tier in listOf(CareerWorldDb.TIER_FIRST, CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)) {
+                    cupEngine.simulatePastCupMatches(cupEngine.loadOrCreateDomesticCup(natCode, hYr, tier), epoch)
+                    cupEngine.simulatePastCupMatches(cupEngine.loadOrCreateContinentalCup(topContId, hYr, tier), epoch)
+                }
+            }
+            val hAiBrain = AiBrainEngine(this, cid)
+            val hTrainingCode = hAiBrain.getAppliedTrainingCode()
+            TransferAiEngine(this, cid).runDailyAiMarketTick(clubId, hDivId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            MedicalEngine(this, cid).runDailyMedicalTick(clubId, hTrainingCode, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            TrainingDevelopmentEngine(this, cid).runDailyDevelopmentTick(clubId, hTrainingCode, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            SquadRegistrationEngine(this, cid).runDailyRegistrationTick(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            MediaEngine(this, cid).runDailyMediaTick(clubId, userSeasonState, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
             finEngine.runDailyFinanceTick(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
             val roll = rolloverEngine.runDailyRolloverCheck(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, leagueEngine, finEngine)
             if (roll.ranRollover && cid.isNotBlank()) {

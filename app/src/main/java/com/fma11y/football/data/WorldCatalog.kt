@@ -159,7 +159,7 @@ object WorldCatalog {
         return nationMap[code] ?: _nations.first()
     }
 
-    fun divisionsForNation(nationCode: String, includeExtra: Boolean): List<DivisionInfo> {
+    fun divisionsForNation(nationCode: String, includeExtra: Boolean = false): List<DivisionInfo> {
         val list = divisionsByNation[nationCode].orEmpty()
         val filtered = if (includeExtra) list else list.filterNot { it.isExtraDivision }
         return if (filtered.isNotEmpty()) filtered else list

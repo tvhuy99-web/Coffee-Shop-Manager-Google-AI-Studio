@@ -1309,7 +1309,7 @@ class InternationalTournamentEngine(private val context: Context, private val ca
                 dateLabelVi = String.format("%02d/%02d/%04d", day, month, year),
                 slice = TimeSlice.MORNING,
                 importance = 2,
-                responseLevel = ResponseLevel.INFO_ONLY,
+                responseLevel = ResponseLevel.INFO,
                 isRead = false
             )
         )

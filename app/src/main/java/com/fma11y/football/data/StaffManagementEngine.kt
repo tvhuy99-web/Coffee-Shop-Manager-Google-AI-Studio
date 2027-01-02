@@ -454,7 +454,7 @@ class StaffManagementEngine(private val context: Context, private val careerId: 
 
         if (seasonState != null && currentEpochDay - st.lastAiStaffSyncEpochDay >= 14) {
             st.lastAiStaffSyncEpochDay = currentEpochDay
-            val aiClubs = seasonState.standings.map { it.clubId }.filter { it != userClubId && it > 0 }
+            val aiClubs = seasonState.clubIds.filter { it != userClubId && it > 0 }
                 .shuffled(Random(currentEpochDay.toLong())).take(4)
             for (cid in aiClubs) {
                 val counts = countClubStaffByRole(cid)
@@ -516,7 +516,7 @@ class StaffManagementEngine(private val context: Context, private val careerId: 
                 dateLabelVi = String.format("%02d/%02d/%04d", day, month, year),
                 slice = TimeSlice.MORNING,
                 importance = 2,
-                responseLevel = ResponseLevel.INFO_ONLY,
+                responseLevel = ResponseLevel.INFO,
                 isRead = false
             )
         )

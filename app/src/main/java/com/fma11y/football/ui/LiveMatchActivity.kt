@@ -81,6 +81,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         const val EXTRA_AWAY_PLAYER_IDS = "extra_away_player_ids"
         const val EXTRA_COMPETITION_LABEL = "extra_competition_label"
         const val EXTRA_INTL_FIXTURE_ID = "extra_intl_fixture_id"
+        const val EXTRA_USER_CLUB_ID = "extra_user_club_id"
+        const val EXTRA_FIXTURE_ID = "extra_fixture_id"
         private const val MAX_SUBS = 5
     }
 
@@ -109,6 +111,19 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private var squadTier: String = CareerWorldDb.TIER_FIRST
     private var replayMode: Boolean = false
     private var intlFixtureId: String = ""
+    private var fixtureId: String = ""
+    private var userClubId: Int = -1
+    private var userIsHome: Boolean = true
+    private var currentGameMinute: Int = 0
+
+    private fun userSideStr(): String = if (userIsHome) "HOME" else "AWAY"
+    private fun userPlayers(): MutableList<LivePlayerState> = if (userIsHome) bundle.homePlayers else bundle.awayPlayers
+    private fun oppPlayers(): MutableList<LivePlayerState> = if (userIsHome) bundle.awayPlayers else bundle.homePlayers
+    private fun userClubName(): String = if (userIsHome) bundle.homeClubName else bundle.awayClubName
+    private fun oppClubName(): String = if (userIsHome) bundle.awayClubName else bundle.homeClubName
+    private fun userPreset() = if (userIsHome) bundle.homePreset else bundle.awayPreset
+    private fun userClubIdResolved(): Int = if (userIsHome) bundle.homeClubId else bundle.awayClubId
+    private fun oppClubIdResolved(): Int = if (userIsHome) bundle.awayClubId else bundle.homeClubId
 
     private var nativeHandle: Long = 0L
     private var usingNativeEngine: Boolean = false
@@ -180,10 +195,18 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         squadTier = intent.getStringExtra(EXTRA_SQUAD_TIER) ?: CareerWorldDb.TIER_FIRST
         replayMode = intent.getBooleanExtra(EXTRA_REPLAY_MODE, false)
         intlFixtureId = intent.getStringExtra(EXTRA_INTL_FIXTURE_ID) ?: ""
+        fixtureId = intent.getStringExtra(EXTRA_FIXTURE_ID) ?: ""
         val homeId = intent.getIntExtra(EXTRA_HOME_CLUB_ID, 6049)
         val homeName = intent.getStringExtra(EXTRA_HOME_CLUB_NAME) ?: "Đội của bạn"
         val awayId = intent.getIntExtra(EXTRA_AWAY_CLUB_ID, 6050)
         val awayName = intent.getStringExtra(EXTRA_AWAY_CLUB_NAME) ?: "Đội khách"
+        val passedUserClubId = intent.getIntExtra(EXTRA_USER_CLUB_ID, -1)
+        userClubId = if (passedUserClubId > 0) passedUserClubId else homeId
+        userIsHome = when {
+            replayMode -> true
+            passedUserClubId > 0 && passedUserClubId == awayId && passedUserClubId != homeId -> false
+            else -> true
+        }
 
         commentaryRepo = MatchCommentaryRepository(this)
         director = MatchCommentaryDirector(this, settingsStore, this)
@@ -212,7 +235,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 knockoutRules = knockoutExtra,
                 fixedSeed = fixedSeedExtra,
                 squadTier = squadTier,
-                aiHomeManager = replayMode,
+                aiHomeManager = replayMode || !userIsHome,
+                aiAwayManager = replayMode || userIsHome,
                 customHomePlayerIds = homePlayerIdsExtra,
                 customAwayPlayerIds = awayPlayerIdsExtra,
                 competitionContextLabel = competitionLabelExtra
@@ -231,7 +255,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         AppLogger.metric("LIVE_MATCH", "prepare_match", "${prepMs}ms matchId=${bundle.matchId} seed=${bundle.seed} home=${bundle.homeClubName} away=${bundle.awayClubName}")
         playerNameByEngineId = (bundle.homePlayers + bundle.awayPlayers)
             .associate { it.enginePlayerId to it.displayName }
-        currentInstructions = bundle.homeInstructions
+        currentInstructions = if (userIsHome) bundle.homeInstructions else bundle.awayInstructions
+        ratingTeamIsHome = userIsHome
         fallbackRng = Random(bundle.seed)
 
         if (NativeMatchBridge.isAvailable()) {
@@ -706,6 +731,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         currentNativePeriod = period
         val gameSec = obj.optInt("gameSecond", 0)
         val pElapsed = obj.optInt("periodElapsedSecond", 0)
+        if (gameSec > 0) currentGameMinute = (gameSec / 60).coerceAtLeast(1)
         currentMinuteLabel = if (period == 5) "Luân lưu" else formatMinute(period, gameSec, pElapsed)
 
         val newEventsArr = obj.optJSONArray("newEvents") ?: JSONArray()
@@ -714,14 +740,15 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
         for (i in 0 until newEventsArr.length()) {
             val evObj = newEventsArr.optJSONObject(i) ?: continue
-            val payload = resolveEventNames(MatchEventPayload.fromJson(evObj))
+            val rawPayload = MatchEventPayload.fromJson(evObj)
+            val payload = resolveEventNames(rawPayload)
             totalResolvedEvents++
             if (payload.kind == "GOAL") {
                 if (payload.side.equals("HOME", true)) homeGoals++ else awayGoals++
             } else if (payload.kind == "OWN_GOAL") {
                 if (payload.side.equals("HOME", true)) awayGoals++ else homeGoals++
             }
-            applyEventToStatsAndPlayers(payload)
+            applyEventToStatsAndPlayers(payload, rawPayload.actor, rawPayload.target)
             logNotableEvent(payload)
             if (commentaryRepo.shouldInclude(payload, level)) {
                 commentaryRepo.render(payload, buildMatchContext())?.let { renderedBatch.add(it) }
@@ -754,39 +781,58 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     }
 
     private fun syncRostersFromNativeStep(obj: JSONObject) {
-        obj.optJSONObject("homeRoster")?.let { hr ->
-            subsUsed = hr.optInt("substitutionsUsed", subsUsed)
-            subWindowsUsed = hr.optInt("substitutionWindowsUsed", subWindowsUsed)
+        val userKey = if (userIsHome) "homeRoster" else "awayRoster"
+        val oppKey = if (userIsHome) "awayRoster" else "homeRoster"
+        obj.optJSONObject(userKey)?.let { ur ->
+            subsUsed = ur.optInt("substitutionsUsed", subsUsed)
+            subWindowsUsed = ur.optInt("substitutionWindowsUsed", subWindowsUsed)
+            reconcileTeamRoster(ur, userPlayers(), userClubName(), userSideStr(), logTimeline = false)
         }
-        obj.optJSONObject("awayRoster")?.let { ar ->
-            val onPitchArr = ar.optJSONArray("onPitchPlayerIds") ?: return@let
-            if (onPitchArr.length() == 0) return@let
-            val onPitchIds = HashSet<String>(onPitchArr.length())
-            for (i in 0 until onPitchArr.length()) {
-                val id = onPitchArr.optString(i, "").trim()
-                if (id.isNotEmpty()) onPitchIds.add(id)
+        obj.optJSONObject(oppKey)?.let { or ->
+            val oppSide = if (userIsHome) "AWAY" else "HOME"
+            reconcileTeamRoster(or, oppPlayers(), oppClubName(), oppSide, logTimeline = true)
+        }
+    }
+
+    private fun reconcileTeamRoster(
+        rosterObj: JSONObject,
+        players: MutableList<LivePlayerState>,
+        clubName: String,
+        sideCode: String,
+        logTimeline: Boolean
+    ) {
+        val onPitchArr = rosterObj.optJSONArray("onPitchPlayerIds") ?: return
+        if (onPitchArr.length() == 0) return
+        val onPitchIds = HashSet<String>(onPitchArr.length())
+        for (i in 0 until onPitchArr.length()) {
+            val id = onPitchArr.optString(i, "").trim()
+            if (id.isNotEmpty()) onPitchIds.add(id)
+        }
+        if (onPitchIds.isEmpty()) return
+        val minuteNow = currentGameMinute.coerceAtLeast(1)
+        val subbedOut = mutableListOf<LivePlayerState>()
+        for (p in players) {
+            if (p.onPitch && !p.sentOff && p.enginePlayerId !in onPitchIds) {
+                p.onPitch = false
+                p.subbedOff = true
+                if (p.exitedMinute < 0) p.exitedMinute = minuteNow
+                subbedOut.add(p)
             }
-            if (onPitchIds.isEmpty()) return@let
-            val subbedOut = mutableListOf<LivePlayerState>()
-            for (p in bundle.awayPlayers) {
-                if (p.onPitch && !p.sentOff && p.enginePlayerId !in onPitchIds) {
-                    p.onPitch = false
-                    p.subbedOff = true
-                    subbedOut.add(p)
+        }
+        var outIdx = 0
+        for (p in players) {
+            if (!p.onPitch && !p.subbedOff && p.enginePlayerId in onPitchIds) {
+                val replaced = subbedOut.getOrNull(outIdx++)
+                p.onPitch = true
+                if (p.enteredMinute < 0) p.enteredMinute = minuteNow
+                if (replaced != null && replaced.slotIndex >= 0) {
+                    p.slotIndex = replaced.slotIndex
+                    replaced.slotIndex = -2
                 }
-            }
-            var outIdx = 0
-            for (p in bundle.awayPlayers) {
-                if (!p.onPitch && !p.subbedOff && p.enginePlayerId in onPitchIds) {
-                    val replaced = subbedOut.getOrNull(outIdx++)
-                    p.onPitch = true
-                    if (replaced != null && replaced.slotIndex >= 0) {
-                        p.slotIndex = replaced.slotIndex
-                        replaced.slotIndex = -2
-                    }
+                if (logTimeline) {
                     val outPart = if (replaced != null) " thay cho ${replaced.displayName}" else ""
-                    val summary = "$currentMinuteLabel — Thay người (${bundle.awayClubName}): ${p.displayName} vào sân$outPart"
-                    timelineEvents.add(LiveTimelineEvent(currentMinuteLabel, "AWAY", "SUBSTITUTION", summary))
+                    val summary = "$currentMinuteLabel — Thay người ($clubName): ${p.displayName} vào sân$outPart"
+                    timelineEvents.add(LiveTimelineEvent(currentMinuteLabel, sideCode, "SUBSTITUTION", summary))
                 }
             }
         }
@@ -845,9 +891,14 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         if (activeTabIndex == 3) refreshRatingsTab()
         if (activeTabIndex == 4) refreshSubstitutionTab()
 
+        currentGameMinute = fallbackMinute
         if (phase == MatchPhase.FIRST_HALF && fallbackMinute >= 45) {
             enterHalfTime()
         } else if (phase == MatchPhase.SECOND_HALF && fallbackMinute >= 90) {
+            enterFullTime()
+        } else if (phase == MatchPhase.EXTRA_TIME_FIRST && fallbackMinute >= 105) {
+            enterExtraTimeBreak()
+        } else if (phase == MatchPhase.EXTRA_TIME_SECOND && fallbackMinute >= 120) {
             enterFullTime()
         } else {
             scheduleNextSimulationStep(if (renderedBatch.isEmpty()) 280L else 550L)
@@ -962,12 +1013,15 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             st.yellowCards = pObj.optInt("yellowCards", st.yellowCards)
             st.sentOff = pObj.optBoolean("sentOff", st.sentOff)
             st.distanceM = pObj.optDouble("distanceM", st.distanceM).coerceAtLeast(0.0)
-            st.moraleDelta = pObj.optInt("moraleDelta", st.moraleDelta)
+            if (pObj.has("moraleDelta") && !pObj.isNull("moraleDelta")) {
+                st.moraleDelta = pObj.optInt("moraleDelta", 0)
+                st.hasNativeMoraleDelta = true
+            }
             st.suspendedNextMatch = pObj.optBoolean("suspendedNextMatch", st.suspendedNextMatch)
             val injRaw = if (pObj.isNull("injury")) "" else pObj.optString("injury", "").trim()
             if (injRaw.isNotEmpty()) {
                 st.injured = true
-                if (st.playerId > 0 && !inMatchInjuryKinds.containsKey(st.playerId)) {
+                if (st.playerId > 0) {
                     inMatchInjuryKinds[st.playerId] = injRaw
                 }
             }
@@ -1032,14 +1086,13 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         }
     }
 
-    private fun applyEventToStatsAndPlayers(ev: MatchEventPayload) {
+    private fun applyEventToStatsAndPlayers(ev: MatchEventPayload, rawActorId: String = "", rawTargetId: String = "") {
         val isHome = ev.side.equals("HOME", ignoreCase = true)
         val teamStats = if (isHome) homeStats else awayStats
         val oppStats = if (isHome) awayStats else homeStats
         val teamPlayers = if (isHome) bundle.homePlayers else bundle.awayPlayers
-        val actorState = teamPlayers.firstOrNull {
-            it.displayName.equals(ev.actor, ignoreCase = true) || it.enginePlayerId == ev.actor
-        }
+        val actorState = (if (rawActorId.isNotBlank()) teamPlayers.firstOrNull { it.enginePlayerId == rawActorId } else null)
+            ?: teamPlayers.firstOrNull { it.enginePlayerId == ev.actor || it.displayName.equals(ev.actor, ignoreCase = true) }
 
         teamStats.possessionTicks++
         val minuteLabel = ev.formatMinuteLabel()
@@ -1124,6 +1177,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 teamStats.redCards++
                 actorState?.let {
                     it.sentOff = true
+                    it.onPitch = false
+                    if (it.exitedMinute < 0) it.exitedMinute = currentGameMinute.coerceAtLeast(1)
                     it.rating = (it.rating - 1.2).coerceAtLeast(2.0)
                 }
                 timelineEvents.add(
@@ -1162,6 +1217,24 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             "PASS_FAILED", "INTERCEPTION", "PASS_INTERCEPTED", "PASS_OUT" -> {
                 teamStats.passesAttempted++
                 teamStats.zoneMidTicks++
+            }
+            "SUBSTITUTION" -> {
+                val outP = actorState
+                val inP = (if (rawTargetId.isNotBlank()) teamPlayers.firstOrNull { it.enginePlayerId == rawTargetId } else null)
+                    ?: teamPlayers.firstOrNull { it.enginePlayerId == ev.target || it.displayName.equals(ev.target, ignoreCase = true) }
+                if (outP != null && inP != null && outP.enginePlayerId != inP.enginePlayerId && outP.onPitch && !inP.onPitch) {
+                    val mNow = currentGameMinute.coerceAtLeast(1)
+                    val slot = outP.slotIndex
+                    outP.onPitch = false
+                    outP.subbedOff = true
+                    outP.slotIndex = -2
+                    if (outP.exitedMinute < 0) outP.exitedMinute = mNow
+                    inP.onPitch = true
+                    inP.slotIndex = slot
+                    if (inP.enteredMinute < 0) inP.enteredMinute = mNow
+                    val summary = "$minuteLabel — Thay người ($teamName): ${inP.displayName} vào thay ${outP.displayName}"
+                    timelineEvents.add(LiveTimelineEvent(minuteLabel, ev.side, "SUBSTITUTION", summary))
+                }
             }
         }
     }
@@ -1348,7 +1421,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                     val intent = Intent(this, PlayerProfileActivity::class.java).apply {
                         putExtra(PlayerProfileActivity.EXTRA_PLAYER_ID, p.playerId)
                         putExtra(PlayerProfileActivity.EXTRA_CAREER_ID, careerId)
-                        putExtra(PlayerProfileActivity.EXTRA_USER_CLUB_ID, bundle.homeClubId)
+                        putExtra(PlayerProfileActivity.EXTRA_USER_CLUB_ID, userClubIdResolved())
                     }
                     startActivity(intent)
                 }
@@ -1375,7 +1448,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         subStatusCard.contentDescription = "Trạng thái thay người. $statusBody"
 
         subBenchContainer.removeAllViews()
-        val benchPlayers = bundle.homePlayers.filter { !it.onPitch && !it.subbedOff }
+        val benchPlayers = userPlayers().filter { !it.onPitch && !it.subbedOff }
         if (benchPlayers.isEmpty()) {
             subBenchContainer.addView(TalkBackHelpers.makeInfoCard(this, "Dự bị", "Không còn cầu thủ dự bị khả dụng."))
         } else {
@@ -1412,7 +1485,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         }
 
         subPitchContainer.removeAllViews()
-        val onPitch = bundle.homePlayers.filter { it.onPitch }.sortedBy { it.slotIndex }
+        val onPitch = userPlayers().filter { it.onPitch }.sortedBy { it.slotIndex }
         val showDecimals = settingsStore.loadGameplay().ratingDecimals
         onPitch.forEach { starter ->
             val isSelected = currentPick?.player?.enginePlayerId == starter.enginePlayerId
@@ -1424,7 +1497,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             if (starter.sentOff) tags.add("Thẻ đỏ")
             if (starter.yellowCards > 0) tags.add("Thẻ vàng")
             val tagText = if (tags.isNotEmpty()) " [${tags.joinToString(", ")}]" else ""
-            val slotRole = bundle.homePreset.slots.getOrNull(starter.slotIndex)?.roleLabelVi() ?: starter.positionVi
+            val slotRole = userPreset().slots.getOrNull(starter.slotIndex)?.roleLabelVi() ?: starter.positionVi
             val label = "${starter.slotIndex + 1}. $slotRole — ${starter.displayName}$tagText\nThể lực ${starter.fitnessPct}% • Điểm $ratingText"
 
             val btn = TalkBackHelpers.makeActionButton(this, label, bg) {
@@ -1441,7 +1514,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             val intent = Intent(this, PlayerProfileActivity::class.java).apply {
                 putExtra(PlayerProfileActivity.EXTRA_PLAYER_ID, player.playerId)
                 putExtra(PlayerProfileActivity.EXTRA_CAREER_ID, careerId)
-                putExtra(PlayerProfileActivity.EXTRA_USER_CLUB_ID, bundle.homeClubId)
+                putExtra(PlayerProfileActivity.EXTRA_USER_CLUB_ID, userClubIdResolved())
             }
             startActivity(intent)
             true
@@ -1493,31 +1566,48 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     }
 
     private fun executeSubstitution(playerIn: LivePlayerState, playerOut: LivePlayerState, slotRole: String) {
+        val side = userSideStr()
         if (usingNativeEngine && nativeHandle > 0L) {
             val cmd = JSONObject().apply {
                 put("type", "SUBSTITUTE")
-                put("side", "HOME")
+                put("side", side)
                 put("playerOutId", playerOut.enginePlayerId)
                 put("playerInId", playerIn.enginePlayerId)
             }
-            val res = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
-            AppLogger.event("LIVE_MATCH", "cmd_tactics", "ok" to res.isSuccess, "mentality" to currentInstructions.mentality.key, "passing" to currentInstructions.passing.key, "pressing" to currentInstructions.pressing)
+            val rawRes = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }.getOrNull()
+            val parsedRes = rawRes?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val accepted = parsedRes?.optBoolean("ok", false) == true
+            AppLogger.event("LIVE_MATCH", "cmd_sub", "ok" to accepted, "side" to side, "in" to playerIn.enginePlayerId, "out" to playerOut.enginePlayerId)
+            if (!accepted) {
+                val errMsg = parsedRes?.optString("error", "").orEmpty()
+                pickedPlayer = null
+                refreshSubstitutionTab()
+                TalkBackHelpers.announce(
+                    subStatusCard,
+                    if (errMsg.isNotBlank()) "Không thể thay người: $errMsg" else "Lệnh thay người không được chấp nhận (có thể đã hết lượt hoặc hết 3 đợt thay)."
+                )
+                return
+            }
         }
 
+        val minuteNow = currentGameMinute.coerceAtLeast(1)
         val targetSlot = playerOut.slotIndex
         playerOut.onPitch = false
         playerOut.subbedOff = true
         playerOut.slotIndex = -2
+        if (playerOut.exitedMinute < 0) playerOut.exitedMinute = minuteNow
 
         playerIn.onPitch = true
         playerIn.slotIndex = targetSlot
         playerIn.positionVi = slotRole
+        playerIn.enteredMinute = minuteNow
         subsUsed++
         pickedPlayer = null
 
-        val summary = "$currentMinuteLabel — Thay người (${bundle.homeClubName}): ${playerIn.displayName} vào thay ${playerOut.displayName} ($slotRole)"
-        timelineEvents.add(LiveTimelineEvent(currentMinuteLabel, "HOME", "SUBSTITUTION", summary))
-        appendManualCommentary(currentMinuteLabel, "Thay người cho ${bundle.homeClubName}: ${playerIn.displayName} vào sân thay cho ${playerOut.displayName} ở vị trí $slotRole.", "whistle", false)
+        val clubName = userClubName()
+        val summary = "$currentMinuteLabel — Thay người ($clubName): ${playerIn.displayName} vào thay ${playerOut.displayName} ($slotRole)"
+        timelineEvents.add(LiveTimelineEvent(currentMinuteLabel, side, "SUBSTITUTION", summary))
+        appendManualCommentary(currentMinuteLabel, "Thay người cho $clubName: ${playerIn.displayName} vào sân thay cho ${playerOut.displayName} ở vị trí $slotRole.", "whistle", false)
 
         refreshScoreboard()
         refreshOverviewTab()
@@ -1531,8 +1621,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         first.slotIndex = second.slotIndex
         second.slotIndex = tmpSlot
 
-        first.positionVi = bundle.homePreset.slots.getOrNull(first.slotIndex)?.roleLabelVi() ?: first.positionVi
-        second.positionVi = bundle.homePreset.slots.getOrNull(second.slotIndex)?.roleLabelVi() ?: second.positionVi
+        first.positionVi = userPreset().slots.getOrNull(first.slotIndex)?.roleLabelVi() ?: first.positionVi
+        second.positionVi = userPreset().slots.getOrNull(second.slotIndex)?.roleLabelVi() ?: second.positionVi
         pickedPlayer = null
 
         refreshSubstitutionTab()
@@ -1585,14 +1675,16 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
     private fun pushLiveTacticsToEngine() {
         if (!usingNativeEngine || nativeHandle <= 0L) return
-        val v4Instr = MatchInputBuilder.convertTeamInstructionsToV4Json(bundle.homePreset, currentInstructions)
+        val side = userSideStr()
+        val v4Instr = MatchInputBuilder.convertTeamInstructionsToV4Json(userPreset(), currentInstructions)
         val cmd = JSONObject().apply {
             put("type", "UPDATE_TACTICS")
-            put("side", "HOME")
+            put("side", side)
             put("instructions", v4Instr)
         }
-        val res = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }
-        AppLogger.event("LIVE_MATCH", "cmd_tactics", "ok" to res.isSuccess, "mentality" to currentInstructions.mentality.name)
+        val rawRes = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }.getOrNull()
+        val accepted = rawRes?.let { runCatching { JSONObject(it).optBoolean("ok", false) }.getOrDefault(false) } == true
+        AppLogger.event("LIVE_MATCH", "cmd_tactics", "ok" to accepted, "side" to side, "mentality" to currentInstructions.mentality.name)
     }
 
     private fun openMoreOptionsDialog() {
@@ -1651,28 +1743,40 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
         if (usingNativeEngine && nativeHandle > 0L) {
             var guard = 0
-            while (guard < 400 && phase != MatchPhase.FULL_TIME) {
+            while (guard < 500 && phase != MatchPhase.FULL_TIME) {
                 guard++
                 val raw = runCatching { NativeMatchBridge.nativeAdvanceSession(nativeHandle, 60) }.getOrNull() ?: break
                 val obj = runCatching { JSONObject(raw) }.getOrNull() ?: break
                 if (!obj.optBoolean("ok", false)) break
                 homeGoals = obj.optInt("homeGoals", homeGoals)
                 awayGoals = obj.optInt("awayGoals", awayGoals)
+                val period = obj.optInt("period", currentNativePeriod)
+                currentNativePeriod = period
+                val gSec = obj.optInt("gameSecond", 0)
+                if (gSec > 0) currentGameMinute = (gSec / 60).coerceAtLeast(1)
                 val evs = obj.optJSONArray("newEvents") ?: JSONArray()
                 for (i in 0 until evs.length()) {
-                    evs.optJSONObject(i)?.let { applyEventToStatsAndPlayers(resolveEventNames(MatchEventPayload.fromJson(it))) }
+                    evs.optJSONObject(i)?.let { evObj ->
+                        val rawP = MatchEventPayload.fromJson(evObj)
+                        applyEventToStatsAndPlayers(resolveEventNames(rawP), rawP.actor, rawP.target)
+                    }
                 }
+                syncRostersFromNativeStep(obj)
                 val stage = obj.optString("stage", "IN_HALF")
                 if (obj.optBoolean("isFullTime", false) || stage == "FULL_TIME") {
-                    currentMinuteLabel = "90'"
+                    currentGameMinute = if (currentNativePeriod >= 3) 120 else 90
+                    currentMinuteLabel = "${currentGameMinute}'"
                     enterFullTime()
                     return
                 }
-                syncRostersFromNativeStep(obj)
                 if (stage == "HALF_TIME_BREAK" || stage == "EXTRA_TIME_BREAK") {
                     runCatching { NativeMatchBridge.nativeStartNextPeriod(nativeHandle) }
                 }
             }
+            TalkBackHelpers.announce(scoreboardCard, "Không thể tua nhanh hết trận từ lõi mô phỏng, đã dừng lại tại phút $currentMinuteLabel.")
+            updateControlButtonLabel()
+            refreshScoreboard()
+            return
         }
 
         if (phase == MatchPhase.PRE_MATCH) phase = MatchPhase.FIRST_HALF
@@ -1696,6 +1800,11 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
     private fun saveReportIfNeeded() {
         if (reportSaved || replayMode) return
+        val historyStore = MatchHistoryStore(this, careerId)
+        if (historyStore.isMatchProcessed(bundle.matchId)) {
+            reportSaved = true
+            return
+        }
         reportSaved = true
         val timelineStr = if (timelineEvents.isEmpty()) {
             "Không có sự kiện đáng chú ý."
@@ -1703,6 +1812,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             timelineEvents.joinToString("\n") { it.summaryVi }
         }
         val statsStr = "Sút bóng: ${homeStats.shots} - ${awayStats.shots}. Sút trúng đích: ${homeStats.shotsOnTarget} - ${awayStats.shotsOnTarget}. Phạt góc: ${homeStats.corners} - ${awayStats.corners}. Phạm lỗi: ${homeStats.fouls} - ${awayStats.fouls}."
+        val scorersHomeList = bundle.homePlayers.filter { it.goals > 0 }.map { "${it.displayName} (${it.goals})" }
+        val scorersAwayList = bundle.awayPlayers.filter { it.goals > 0 }.map { "${it.displayName} (${it.goals})" }
         val report = SavedMatchReport(
             matchId = bundle.matchId,
             homeClubId = bundle.homeClubId,
@@ -1717,18 +1828,24 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             weatherVi = bundle.weatherVi,
             timelineSummary = timelineStr,
             statsSummary = statsStr,
-            playedAtMillis = System.currentTimeMillis()
+            playedAtMillis = System.currentTimeMillis(),
+            isInternational = intlFixtureId.isNotBlank(),
+            squadTier = squadTier,
+            fixtureId = fixtureId,
+            homeXg = Math.round(homeStats.xg * 100.0) / 100.0,
+            awayXg = Math.round(awayStats.xg * 100.0) / 100.0,
+            scorersHome = scorersHomeList,
+            scorersAway = scorersAwayList
         )
-        MatchHistoryStore(this, careerId).saveReport(report)
+        historyStore.saveReport(report)
         if (careerId.isNotBlank()) {
             val medEngine = MedicalEngine(this, careerId)
             val devEngine = TrainingDevelopmentEngine(this, careerId)
             val nStore = NewsStore(this, careerId)
             val inbox = nStore.load()
+            var inboxDirty = false
             val epoch = NewsStore.toEpochDay(inbox.currentYear, inbox.currentMonth, inbox.currentDay)
             if (intlFixtureId.isNotBlank()) {
-                val sh = bundle.homePlayers.filter { it.goals > 0 }.map { "${it.displayName} (${it.goals})" }
-                val sa = bundle.awayPlayers.filter { it.goals > 0 }.map { "${it.displayName} (${it.goals})" }
                 InternationalTournamentEngine(this, careerId).recordUserMatchResult(
                     fixtureId = intlFixtureId,
                     homeGoals = homeGoals,
@@ -1736,8 +1853,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                     wentToShootout = wentToShootout,
                     shootoutHomeGoals = shootoutHomeGoals,
                     shootoutAwayGoals = shootoutAwayGoals,
-                    scorersHome = sh,
-                    scorersAway = sa,
+                    scorersHome = scorersHomeList,
+                    scorersAway = scorersAwayList,
                     matchSeed = bundle.seed,
                     currentYear = inbox.currentYear,
                     currentMonth = inbox.currentMonth,
@@ -1745,50 +1862,66 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                     currentEpochDay = epoch,
                     inboxState = inbox
                 )
-                nStore.save(inbox)
-            } else {
+                inboxDirty = true
+            } else if (userIsHome) {
                 FinanceEngine(this, careerId).recordMatchdayGateReceipts(bundle.homeClubId, bundle.attendance)
             }
+
+            val finalMatchMin = if (currentNativePeriod >= 3 || currentGameMinute > 95) 120 else 90
+            fun minutesPlayedFor(lp: LivePlayerState): Int {
+                val participated = lp.onPitch || lp.subbedOff || lp.sentOff || lp.enteredMinute >= 0
+                if (!participated) return 0
+                val startM = lp.enteredMinute.coerceAtLeast(0)
+                val endM = if (lp.exitedMinute > 0) lp.exitedMinute.coerceAtMost(finalMatchMin) else finalMatchMin
+                return (endM - startM).coerceIn(1, finalMatchMin)
+            }
+
             val highIntensity = currentInstructions.pressing || currentInstructions.mentality == CmMentality.ATTACKING
             val prevCount = inbox.items.size
             for (lp in bundle.homePlayers) {
-                if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
-                    val mins = if (lp.onPitch && lp.slotIndex >= 0) 90 else 45
+                val mins = minutesPlayedFor(lp)
+                if (lp.playerId > 0 && mins > 0) {
                     medEngine.applyPostMatchLoad(
                         personId = lp.playerId,
                         minutesPlayed = mins,
-                        highIntensity = highIntensity,
+                        highIntensity = if (userIsHome) highIntensity else false,
                         currentEpochDay = epoch,
                         clubId = bundle.homeClubId,
-                        isUserClub = true,
-                        inboxState = inbox,
+                        isUserClub = userIsHome,
+                        inboxState = if (userIsHome) inbox else null,
                         currentYear = inbox.currentYear,
                         currentMonth = inbox.currentMonth,
                         currentDay = inbox.currentDay,
                         forcedInMatchInjuryKind = inMatchInjuryKinds[lp.playerId]
                     )
-                    devEngine.recordMatchParticipation(lp.playerId, mins, lp.rating)
+                    if (userIsHome) devEngine.recordMatchParticipation(lp.playerId, mins, lp.rating)
                 }
             }
             for (lp in bundle.awayPlayers) {
-                if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
-                    val mins = if (lp.onPitch && lp.slotIndex >= 0) 90 else 45
+                val mins = minutesPlayedFor(lp)
+                if (lp.playerId > 0 && mins > 0) {
                     medEngine.applyPostMatchLoad(
                         personId = lp.playerId,
                         minutesPlayed = mins,
-                        highIntensity = false,
+                        highIntensity = if (!userIsHome) highIntensity else false,
                         currentEpochDay = epoch,
                         clubId = bundle.awayClubId,
-                        isUserClub = false
+                        isUserClub = !userIsHome,
+                        inboxState = if (!userIsHome) inbox else null,
+                        currentYear = inbox.currentYear,
+                        currentMonth = inbox.currentMonth,
+                        currentDay = inbox.currentDay,
+                        forcedInMatchInjuryKind = inMatchInjuryKinds[lp.playerId]
                     )
+                    if (!userIsHome) devEngine.recordMatchParticipation(lp.playerId, mins, lp.rating)
                 }
             }
             val seasonYr = if (inbox.currentMonth >= 7) inbox.currentYear else (inbox.currentYear - 1).coerceAtLeast(2026)
-            val playedAll = (bundle.homePlayers + bundle.awayPlayers).filter { it.playerId > 0 && (it.onPitch || it.slotIndex >= 0) }
+            val playedAll = (bundle.homePlayers + bundle.awayPlayers).filter { it.playerId > 0 && minutesPlayedFor(it) > 0 }
             val motmPid = playedAll.maxByOrNull { it.rating }?.playerId ?: -1
             val statRows = ArrayList<PlayerSeasonStatRow>(playedAll.size)
             for (lp in bundle.homePlayers) {
-                if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
+                if (lp.playerId > 0 && minutesPlayedFor(lp) > 0) {
                     val isGk = lp.positionVi.contains("TM", ignoreCase = true) || lp.positionVi.contains("Thủ môn", ignoreCase = true)
                     statRows.add(
                         PlayerSeasonStatRow(
@@ -1809,7 +1942,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 }
             }
             for (lp in bundle.awayPlayers) {
-                if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
+                if (lp.playerId > 0 && minutesPlayedFor(lp) > 0) {
                     val isGk = lp.positionVi.contains("TM", ignoreCase = true) || lp.positionVi.contains("Thủ môn", ignoreCase = true)
                     statRows.add(
                         PlayerSeasonStatRow(
@@ -1833,19 +1966,23 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 CareerWorldDb.recordPlayerMatchStatsBatch(this, careerId, statRows)
             }
             if (intlFixtureId.isBlank() && squadTier == CareerWorldDb.TIER_FIRST) {
+                val uPlayers = userPlayers()
+                val uClubId = userClubIdResolved()
+                val uGoals = if (userIsHome) homeGoals else awayGoals
+                val oGoals = if (userIsHome) awayGoals else homeGoals
                 val dynEngine = DynamicsEngine(this, careerId)
                 val dynSt = dynEngine.loadState()
                 val resDelta = when {
-                    homeGoals > awayGoals -> 3
-                    homeGoals < awayGoals -> -3
+                    uGoals > oGoals -> 3
+                    uGoals < oGoals -> -3
                     else -> 0
                 }
                 dynSt.atmosphere = (dynSt.atmosphere + resDelta).coerceIn(10, 100)
-                dynSt.cohesion = (dynSt.cohesion + if (homeGoals >= awayGoals) 1 else -1).coerceIn(15, 100)
-                for (lp in bundle.homePlayers) {
-                    if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
+                dynSt.cohesion = (dynSt.cohesion + if (uGoals >= oGoals) 1 else -1).coerceIn(15, 100)
+                for (lp in uPlayers) {
+                    if (lp.playerId > 0 && minutesPlayedFor(lp) > 0) {
                         val cur = dynSt.playerMoraleById[lp.playerId] ?: dynSt.atmosphere
-                        val pDelta = if (usingNativeEngine && lp.moraleDelta != 0) {
+                        val pDelta = if (usingNativeEngine && lp.hasNativeMoraleDelta) {
                             lp.moraleDelta
                         } else {
                             resDelta + when {
@@ -1858,24 +1995,27 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                     }
                 }
                 dynEngine.saveState(dynSt)
-                inbox.lockerMorale = dynSt.atmosphere
+                if (inbox.lockerMorale != dynSt.atmosphere) {
+                    inbox.lockerMorale = dynSt.atmosphere
+                    inboxDirty = true
+                }
 
                 val pStateStore = PlayerStateStore(this, careerId)
-                val playedHomeIds = bundle.homePlayers
-                    .filter { it.playerId > 0 && (it.onPitch || it.slotIndex >= 0) }
+                val playedUserIds = uPlayers
+                    .filter { it.playerId > 0 && minutesPlayedFor(it) > 0 }
                     .map { it.playerId }
                     .toSet()
                 val clubSquadIds = PlayerDatabase
-                    .getSquadForClubByTier(this, bundle.homeClubId, CareerWorldDb.TIER_FIRST)
+                    .getSquadForClubByTier(this, uClubId, CareerWorldDb.TIER_FIRST)
                     .map { it.id }
                     .toSet()
                 for (sid in pStateStore.getAllSuspendedPlayerIds()) {
-                    if (sid in clubSquadIds && sid !in playedHomeIds) {
+                    if (sid in clubSquadIds && sid !in playedUserIds) {
                         pStateStore.decrementSuspensionMatch(sid)
                     }
                 }
                 val newlySuspendedNames = mutableListOf<String>()
-                for (lp in bundle.homePlayers) {
+                for (lp in uPlayers) {
                     if (lp.playerId > 0 && (lp.suspendedNextMatch || lp.sentOff)) {
                         pStateStore.addSuspensionMatches(lp.playerId, 1)
                         newlySuspendedNames.add(lp.displayName)
@@ -1890,23 +2030,25 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                             typeCode = "MATCH_SUSPENSION",
                             category = NewsCategory.INJURIES_BANS,
                             sender = "Ban Kỷ luật Giải đấu",
-                            title = "Án treo giò sau trận gặp ${bundle.awayClubName}",
+                            title = "Án treo giò sau trận gặp ${oppClubName()}",
                             body = "Các cầu thủ sau sẽ bị treo giò ở trận đấu kế tiếp do thẻ phạt: ${newlySuspendedNames.joinToString(", ")}.",
                             dateEpochDay = epoch,
                             dateLabelVi = dateLbl,
                             slice = TimeSlice.EVENING,
                             importance = 2,
                             responseLevel = ResponseLevel.INFO,
-                            relatedClubId = bundle.homeClubId,
+                            relatedClubId = uClubId,
                             isRead = false
                         )
                     )
+                    inboxDirty = true
                 }
             }
-            if (inbox.items.size != prevCount) {
+            if (inboxDirty || inbox.items.size != prevCount) {
                 nStore.save(inbox)
             }
         }
+        historyStore.markMatchProcessed(bundle.matchId)
     }
 
     private fun confirmLeaveMatch() {
@@ -1933,13 +2075,29 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         return when (period) {
             1 -> if (elMin > 45) "45+${elMin - 45}'" else "${totalMin.coerceAtMost(45)}'"
             2 -> if (elMin > 45) "90+${elMin - 45}'" else "${(45 + elMin).coerceIn(46, 90)}'"
+            3 -> if (elMin > 15) "105+${elMin - 15}'" else "${(90 + elMin).coerceIn(91, 105)}'"
+            4 -> if (elMin > 15) "120+${elMin - 15}'" else "${(105 + elMin).coerceIn(106, 120)}'"
             else -> "${totalMin}'"
         }
     }
 
     override fun onPause() {
         super.onPause()
-        if (::director.isInitialized) director.onAppBackgrounded()
+        val activePlay = phase == MatchPhase.FIRST_HALF ||
+            phase == MatchPhase.SECOND_HALF ||
+            phase == MatchPhase.EXTRA_TIME_FIRST ||
+            phase == MatchPhase.EXTRA_TIME_SECOND ||
+            phase == MatchPhase.PENALTY_SHOOTOUT
+        if (activePlay && !isPaused) {
+            isPaused = true
+            updateControlButtonLabel()
+            refreshScoreboard()
+        }
+        cancelSimulationStep()
+        if (::director.isInitialized) {
+            director.pause()
+            director.onAppBackgrounded()
+        }
     }
 
     override fun onResume() {

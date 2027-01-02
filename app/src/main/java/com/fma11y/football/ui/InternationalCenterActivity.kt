@@ -532,8 +532,14 @@ class InternationalCenterActivity : BaseScreenActivity() {
             intlEngine.resolveSquadIdsForNation(state, fx.awayNationCode, fx.maxAge, squadSize, fx.editionYear).toIntArray()
         }
 
+        val userManagedId = when {
+            state.userNationalTeamCode.equals(fx.homeNationCode, ignoreCase = true) -> 900000 + fx.homeNationId
+            state.userNationalTeamCode.equals(fx.awayNationCode, ignoreCase = true) -> 900000 + fx.awayNationId
+            else -> -1
+        }
         val intent = Intent(this, LiveMatchActivity::class.java).apply {
             putExtra(LiveMatchActivity.EXTRA_CAREER_ID, careerId)
+            putExtra(LiveMatchActivity.EXTRA_USER_CLUB_ID, userManagedId)
             putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, 900000 + fx.homeNationId)
             putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, fx.homeNationName)
             putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, 900000 + fx.awayNationId)
