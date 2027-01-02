@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::clock::Period;
 use crate::v4::ball_play::EmittedPlayEvent;
 use crate::v4::events::{EventMetadataV4, EventTypeV4, HighlightTier};
-use crate::v4::input::{AiCoachProfileV4, MatchInputV4, TeamMatchSnapshotV4};
+use crate::v4::input::{AiCoachProfileV4, MatchInputV4, TeamInstructionsV4, TeamMatchSnapshotV4};
 use crate::v4::rules::{CommandLifecycleStatus, PendingSubstitutionItem};
 use crate::v4::spatial::TeamSideV4;
 use crate::v4::state::{compute_position_familiarity, MatchStateV4};
@@ -148,7 +148,8 @@ fn plan_side(
     let profile = to_coach_profile(team_snap.ai_coach_profile);
 
     let base_ti = team_snap.team_instructions.clone();
-    let next_ti = coach_intelligence::propose_tactics_with_profile(
+    let opp_ti = state.active_instructions(opp).clone();
+    let proposed_ti = coach_intelligence::propose_tactics_with_profile(
         base_ti,
         coach_intelligence::CoachObservation {
             goal_diff,
@@ -157,6 +158,15 @@ fn plan_side(
             down_to_ten,
             game_sec,
         },
+        profile,
+    );
+    let next_ti = apply_opponent_counter_adaptation(
+        proposed_ti,
+        &opp_ti,
+        goal_diff,
+        own_xg,
+        opp_xg,
+        game_sec,
         profile,
     );
 
@@ -280,16 +290,29 @@ fn pick_single_ai_substitution(
     let observations: Vec<_> = state
         .players
         .iter()
-        .map(|p| coach_intelligence::SubstitutionCandidateV2 {
-            eligible: p.side == side
-                && p.on_pitch
-                && !p.sent_off
-                && !already_out.contains(&p.player_id),
-            injured: p.injury.is_some(),
-            goalkeeper: p.is_goalkeeper,
-            yellow_cards: p.yellow_cards,
-            aerobic: p.fatigue.aerobic,
-            rating_tenths: p.rating_tenths,
+        .map(|p| {
+            // Phase 4: Booked-player protection after 55' so AI proactively spares yellow-carded
+            // outfield players from a second booking, especially when protecting a lead.
+            let booked_protection_pen = if !injury_only
+                && game_sec >= 3300
+                && p.yellow_cards > 0
+                && !p.is_goalkeeper
+            {
+                if goal_diff >= 1 { 18.0 } else { 14.0 }
+            } else {
+                0.0
+            };
+            coach_intelligence::SubstitutionCandidateV2 {
+                eligible: p.side == side
+                    && p.on_pitch
+                    && !p.sent_off
+                    && !already_out.contains(&p.player_id),
+                injured: p.injury.is_some(),
+                goalkeeper: p.is_goalkeeper,
+                yellow_cards: p.yellow_cards,
+                aerobic: (p.fatigue.aerobic - booked_protection_pen).max(0.0),
+                rating_tenths: p.rating_tenths,
+            }
         })
         .collect();
     let out_idx = coach_intelligence::choose_outgoing_with_profile(
@@ -343,8 +366,11 @@ fn pick_single_ai_substitution(
     let bench_snap = &team_snap.bench[bench_idx];
     let out_id = state.players[out_idx].player_id.clone();
 
+    let out_yellows = state.players[out_idx].yellow_cards;
     let cause = if injury_only {
         "INJURY_FORCED_SUB"
+    } else if game_sec >= 3300 && out_yellows > 0 && !is_replacing_gk {
+        "AI_BOOKED_PROTECTION_SUB"
     } else if goal_diff >= 2 && bench_snap.age <= 21 {
         "AI_YOUTH_SUB"
     } else {
@@ -357,4 +383,110 @@ fn pick_single_ai_substitution(
         player_in_id: bench_snap.player_id.clone(),
         cause,
     })
+}
+
+/// Phase 4: Opponent-aware live tactical counter-adaptation layered on top of
+/// `coach_intelligence::propose_tactics_with_profile`.
+fn apply_opponent_counter_adaptation(
+    mut ti: TeamInstructionsV4,
+    opp_ti: &TeamInstructionsV4,
+    goal_diff: i32,
+    own_xg: f32,
+    opp_xg: f32,
+    game_sec: i32,
+    profile: coach_intelligence::CoachProfile,
+) -> TeamInstructionsV4 {
+    // 1. Exploit opponent high defensive line when level or trailing
+    if opp_ti.line_height >= 72 && goal_diff <= 0 && profile.tactical_flexibility >= 45 {
+        ti.transition_risk = ti.transition_risk.saturating_add(12).min(95);
+        ti.tempo = ti.tempo.saturating_add(8).min(92);
+    }
+
+    // 2. Late lead lockdown under sustained xG siege
+    if goal_diff >= 1 && game_sec >= 4500 && (opp_xg - own_xg) >= 0.70 {
+        ti.line_height = ti.line_height.saturating_sub(14).max(18);
+        ti.time_wasting = ti.time_wasting.max(72).min(90);
+        ti.pressing_intensity = ti.pressing_intensity.saturating_sub(10).max(24);
+        ti.concentration = ti.concentration.saturating_add(10).min(95);
+    }
+
+    // 3. Stretch an ultra-low block when chasing or level in the second half
+    if opp_ti.line_height <= 32
+        && goal_diff <= 0
+        && game_sec >= 2700
+        && profile.tactical_flexibility >= 55
+    {
+        ti.width = ti.width.saturating_add(12).min(90);
+        ti.pressing_intensity = ti.pressing_intensity.saturating_add(8).min(92);
+    }
+
+    ti
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_profile(flexibility: u8) -> coach_intelligence::CoachProfile {
+        coach_intelligence::CoachProfile {
+            attacking_bias: 55,
+            possession_vs_direct: 50,
+            pressing_intensity: 55,
+            tactical_flexibility: flexibility,
+            youth_trust: 60,
+            sub_fitness_threshold: 64,
+            youth_sub_minute: 72,
+            chase_goal_minute: 62,
+            protect_lead_minute: 78,
+        }
+    }
+
+    #[test]
+    fn high_line_opponent_boosts_transition_and_tempo_when_not_leading() {
+        let base = TeamInstructionsV4::default();
+        let opp = TeamInstructionsV4 {
+            line_height: 78,
+            ..TeamInstructionsV4::default()
+        };
+        let adapted =
+            apply_opponent_counter_adaptation(base.clone(), &opp, 0, 0.5, 0.6, 2400, sample_profile(60));
+        assert_eq!(adapted.transition_risk, base.transition_risk + 12);
+        assert_eq!(adapted.tempo, base.tempo + 8);
+    }
+
+    #[test]
+    fn late_lead_under_xg_siege_triggers_lockdown() {
+        let base = TeamInstructionsV4 {
+            line_height: 55,
+            pressing_intensity: 60,
+            time_wasting: 25,
+            concentration: 55,
+            ..TeamInstructionsV4::default()
+        };
+        let opp = TeamInstructionsV4::default();
+        let adapted =
+            apply_opponent_counter_adaptation(base, &opp, 1, 0.4, 1.35, 4800, sample_profile(50));
+        assert!(adapted.line_height <= 41);
+        assert!(adapted.time_wasting >= 72);
+        assert!(adapted.pressing_intensity <= 50);
+        assert!(adapted.concentration >= 65);
+    }
+
+    #[test]
+    fn low_block_opponent_widens_pitch_when_flexible() {
+        let base = TeamInstructionsV4::default();
+        let opp = TeamInstructionsV4 {
+            line_height: 28,
+            ..TeamInstructionsV4::default()
+        };
+        let adapted =
+            apply_opponent_counter_adaptation(base.clone(), &opp, -1, 0.9, 0.4, 3200, sample_profile(68));
+        assert_eq!(adapted.width, base.width + 12);
+        assert_eq!(adapted.pressing_intensity, base.pressing_intensity + 8);
+
+        // Rigid coach (flexibility < 55) should not trigger low-block widening
+        let rigid =
+            apply_opponent_counter_adaptation(base.clone(), &opp, -1, 0.9, 0.4, 3200, sample_profile(40));
+        assert_eq!(rigid.width, base.width);
+    }
 }

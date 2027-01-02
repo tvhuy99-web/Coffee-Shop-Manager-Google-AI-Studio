@@ -20,7 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.fma11y.football.model.StaffSummary
 
-class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 8) {
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 9) {
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         runCatching { db.enableWriteAheadLogging() }
@@ -291,6 +291,17 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_ai_listings_type ON ai_transfer_listings(listing_type, club_id)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS club_ai_state (
+                club_id INTEGER PRIMARY KEY,
+                manager_id INTEGER NOT NULL DEFAULT 0,
+                primary_formation TEXT NOT NULL DEFAULT '',
+                tactical_familiarity INTEGER NOT NULL DEFAULT 72,
+                last_updated_epoch INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
 
 
 
@@ -354,6 +365,14 @@ data class AiTransferListingRow(
     val listingType: String,
     val askingPriceGbp: Int,
     val listedEpochDay: Int
+)
+
+data class ClubAiStateRow(
+    val clubId: Int,
+    val managerId: Int,
+    val primaryFormation: String,
+    val tacticalFamiliarity: Int,
+    val lastUpdatedEpoch: Int
 )
 
 object CareerWorldDb {
@@ -1985,5 +2004,60 @@ object CareerWorldDb {
             }
         }
         return out
+    }
+
+    fun getClubAiState(context: Context, careerId: String, clubId: Int): ClubAiStateRow? {
+        if (careerId.isBlank() || clubId <= 0) return null
+        val db = getWritableDb(context, careerId)
+        db.rawQuery(
+            "SELECT club_id, manager_id, primary_formation, tactical_familiarity, last_updated_epoch FROM club_ai_state WHERE club_id = ? LIMIT 1",
+            arrayOf(clubId.toString())
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return ClubAiStateRow(
+                clubId = c.getInt(0),
+                managerId = c.getInt(1),
+                primaryFormation = c.getString(2) ?: "",
+                tacticalFamiliarity = c.getInt(3),
+                lastUpdatedEpoch = c.getInt(4)
+            )
+        }
+    }
+
+    fun upsertClubAiState(context: Context, careerId: String, row: ClubAiStateRow) {
+        if (careerId.isBlank() || row.clubId <= 0) return
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO club_ai_state (
+                club_id, manager_id, primary_formation, tactical_familiarity, last_updated_epoch
+            ) VALUES (?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                row.clubId,
+                row.managerId,
+                row.primaryFormation,
+                row.tacticalFamiliarity.coerceIn(20, 100),
+                row.lastUpdatedEpoch
+            )
+        )
+    }
+
+    fun bumpClubTacticalFamiliarity(
+        context: Context,
+        careerId: String,
+        clubId: Int,
+        delta: Int,
+        currentEpochDay: Int,
+        maxFamiliarity: Int = 96
+    ): Int {
+        val existing = getClubAiState(context, careerId, clubId) ?: return 0
+        val updated = (existing.tacticalFamiliarity + delta).coerceIn(20, maxFamiliarity)
+        upsertClubAiState(
+            context,
+            careerId,
+            existing.copy(tacticalFamiliarity = updated, lastUpdatedEpoch = currentEpochDay)
+        )
+        return updated
     }
 }

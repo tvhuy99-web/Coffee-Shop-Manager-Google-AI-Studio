@@ -1,6 +1,7 @@
 package com.fma11y.football.data
 
 import android.content.Context
+import com.fma11y.football.ai.AiBrainEngine
 import com.fma11y.football.model.CareerInboxState
 import com.fma11y.football.model.CareerNewsItem
 import com.fma11y.football.model.JobCareerState
@@ -308,6 +309,18 @@ class JobMarketEngine(private val context: Context, private val careerId: String
         val picked = freeManagers.minByOrNull { abs(it.ca - targetCa) }
         if (picked != null) {
             CareerWorldDb.reassignStaffClub(context, careerId, picked.id, vac.clubId, picked.ca, picked.wage.coerceAtLeast(1500), "manager")
+            val newDna = runCatching { AiBrainEngine(context, careerId).buildManagerDna(vac.clubId) }.getOrNull()
+            CareerWorldDb.upsertClubAiState(
+                context = context,
+                careerId = careerId,
+                row = ClubAiStateRow(
+                    clubId = vac.clubId,
+                    managerId = picked.id,
+                    primaryFormation = newDna?.preferredFormation ?: "",
+                    tacticalFamiliarity = 42,
+                    lastUpdatedEpoch = currentEpochDay
+                )
+            )
             inboxState.items.add(
                 0,
                 CareerNewsItem(

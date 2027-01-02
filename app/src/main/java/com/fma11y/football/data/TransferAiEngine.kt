@@ -142,6 +142,42 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
         }
     }
 
+    
+    companion object {
+        /**
+         * Phase 4: 2-year Squad Planner urgency score with anti-position-hoarding cap.
+         * - Hard cap: if currentCount >= targetCount + 2, urgency is 0 (no position hoarding).
+         * - 2-year horizon: expiring starters (<= 12 months) and aging starters (>= 31) boost urgency early.
+         */
+        fun computePositionGapUrgency(
+            currentCount: Int,
+            targetCount: Int,
+            avgBucketCa: Double,
+            avgFirstCa: Double,
+            agingCount: Int,
+            expiringStartersCount: Int,
+            youthReady: Boolean,
+            youthTrust: Int
+        ): Int {
+            if (currentCount >= targetCount + 2) return 0
+            var urgency = 0
+            if (currentCount < targetCount) urgency += (targetCount - currentCount) * 24
+            if (avgBucketCa < avgFirstCa - 6.0) urgency += ((avgFirstCa - avgBucketCa) * 2.2).roundToInt()
+            if (agingCount >= 2) {
+                urgency += 18
+            } else if (agingCount == 1 && !youthReady) {
+                urgency += 8
+            }
+            if (expiringStartersCount > 0) {
+                urgency += (expiringStartersCount * 14).coerceAtMost(28)
+            }
+            if (youthReady) {
+                urgency = (urgency - (12 + youthTrust / 6)).coerceAtLeast(0)
+            }
+            return urgency.coerceAtLeast(0)
+        }
+    }
+
     private fun posBucket(posLabelVi: String): Int = when {
         posLabelVi.startsWith("TM") -> 0
         posLabelVi.startsWith("HV") || posLabelVi.startsWith("SW") -> 1
@@ -167,7 +203,8 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
         defTarget: Int,
         midTarget: Int,
         fwdTarget: Int,
-        youthTrust: Int
+        youthTrust: Int,
+        currentMonth: Int = 6
     ): SquadGapReport {
         val archetype = classifyClubArchetype(clubId)
         val firstTeam = PlayerDatabase.getSquadForClubByTier(context, clubId, CareerWorldDb.TIER_FIRST)
@@ -180,19 +217,29 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
         val gaps = mutableListOf<PositionGap>()
 
         for (b in 0..3) {
-            val inBucket = firstTeam.filter { posBucket(it.positionLabelVi) == b }
-            val avgBucketCa = if (inBucket.isNotEmpty()) inBucket.take(3).map { it.ca }.average() else avgFirstCa - 25.0
-            val agingCount = inBucket.take(3).count { (currentYear - it.birthYear) >= 30 }
+            val inBucket = firstTeam.filter { posBucket(it.positionLabelVi) == b }.sortedByDescending { it.ca }
+            val topStarters = inBucket.take(3)
+            val avgBucketCa = if (topStarters.isNotEmpty()) topStarters.map { it.ca }.average() else avgFirstCa - 25.0
+            val agingCount = topStarters.count { (currentYear - it.birthYear) >= 31 }
+            val expiringStartersCount = topStarters.count { starter ->
+                val (_, monthsLeft) = computeContractMonthsLeft(starter.id, currentYear, currentMonth)
+                monthsLeft <= 12
+            }
             val youthBestPa = youthPool
                 .filter { posBucket(it.positionLabelVi) == b }
                 .maxOfOrNull { it.pa } ?: 0
             val youthReady = youthBestPa >= (avgFirstCa + 5.0).roundToInt()
 
-            var urgency = 0
-            if (inBucket.size < targets[b]) urgency += (targets[b] - inBucket.size) * 24
-            if (avgBucketCa < avgFirstCa - 6.0) urgency += ((avgFirstCa - avgBucketCa) * 2.2).roundToInt()
-            if (agingCount >= 2) urgency += 18
-            if (youthReady) urgency = (urgency - (12 + youthTrust / 6)).coerceAtLeast(0)
+            val urgency = computePositionGapUrgency(
+                currentCount = inBucket.size,
+                targetCount = targets[b],
+                avgBucketCa = avgBucketCa,
+                avgFirstCa = avgFirstCa,
+                agingCount = agingCount,
+                expiringStartersCount = expiringStartersCount,
+                youthReady = youthReady,
+                youthTrust = youthTrust
+            )
 
             gaps.add(
                 PositionGap(

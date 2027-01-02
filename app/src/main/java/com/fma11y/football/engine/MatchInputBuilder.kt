@@ -19,6 +19,8 @@ import com.fma11y.football.data.WorldExtraRepository
 import com.fma11y.football.model.CmSlotPlayerInstruction
 import com.fma11y.football.model.CmSlotSpec
 import com.fma11y.football.model.CmTacticPreset
+import com.fma11y.football.model.CmMentality
+import com.fma11y.football.model.CmPassingStyle
 import com.fma11y.football.model.CmTeamInstructions
 import com.fma11y.football.model.LivePlayerState
 import com.fma11y.football.model.MatchEventMetadata
@@ -116,14 +118,25 @@ object MatchInputBuilder {
             !aiHomeManager && savedHomeTactic != null -> TacticsRepository.findByName(context, savedHomeTactic.presetName)
             else -> pickPresetForFormation(context, allPresets, homeDirectives.formation)
         }
-        val homeInstructions = homeInstructionsOverride ?: savedHomeTactic?.instructions ?: homePreset.instructions
+        val baseHomeInstructions = homeInstructionsOverride ?: savedHomeTactic?.instructions ?: homePreset.instructions
 
         val awayPreset = when {
             awayPresetOverride != null -> TacticsRepository.findByName(context, awayPresetOverride)
             !aiAwayManager && savedAwayTactic != null -> TacticsRepository.findByName(context, savedAwayTactic.presetName)
             else -> pickPresetForFormation(context, allPresets, awayDirectives.formation)
         }
-        val awayInstructions = awayInstructionsOverride ?: savedAwayTactic?.instructions ?: awayPreset.instructions
+        val baseAwayInstructions = awayInstructionsOverride ?: savedAwayTactic?.instructions ?: awayPreset.instructions
+
+        val homeInstructions = if (aiHomeManager && homeInstructionsOverride == null) {
+            applyPreMatchCounterTactics(baseHomeInstructions, baseAwayInstructions, homeDirectives)
+        } else {
+            baseHomeInstructions
+        }
+        val awayInstructions = if (aiAwayManager && awayInstructionsOverride == null) {
+            applyPreMatchCounterTactics(baseAwayInstructions, baseHomeInstructions, awayDirectives)
+        } else {
+            baseAwayInstructions
+        }
 
         val currentYear = if (careerId.isNotBlank()) {
             runCatching { NewsStore(context, careerId).load().currentYear }.getOrDefault(2026)
@@ -162,13 +175,34 @@ object MatchInputBuilder {
         val awayDynamics = if (!aiAwayManager) userDynamics else null
         val userCaptainId = userDynamics?.loadState()?.captainPlayerId?.takeIf { it > 0 } ?: -1
 
+        val medicalMap = if (careerId.isNotBlank()) {
+            runCatching { CareerWorldDb.getMedicalStatesMap() }.getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
         val homeIdsPair = if (aiHomeManager || homePresetOverride != null || squadTier != CareerWorldDb.TIER_FIRST || !customHomePlayerIds.isNullOrEmpty()) {
-            TacticsRepository.autoPickLineup(homePreset, homeSquad, 7)
+            pickSmartAiLineup(
+                preset = homePreset,
+                squad = homeSquad,
+                medicalMap = medicalMap,
+                currentYear = currentYear,
+                knockoutRules = knockoutRules,
+                youthTrust = homeDirectives.youthTrust,
+                maxSubs = 7
+            )
         } else {
             resolveLineupIds(homePreset, homeSquad, savedHomeTactic?.starterPlayerIds, savedHomeTactic?.subPlayerIds)
         }
         val awayIdsPair = if (aiAwayManager || awayPresetOverride != null || squadTier != CareerWorldDb.TIER_FIRST || !customAwayPlayerIds.isNullOrEmpty()) {
-            TacticsRepository.autoPickLineup(awayPreset, awaySquad, 7)
+            pickSmartAiLineup(
+                preset = awayPreset,
+                squad = awaySquad,
+                medicalMap = medicalMap,
+                currentYear = currentYear,
+                knockoutRules = knockoutRules,
+                youthTrust = awayDirectives.youthTrust,
+                maxSubs = 7
+            )
         } else {
             resolveLineupIds(awayPreset, awaySquad, savedAwayTactic?.starterPlayerIds, savedAwayTactic?.subPlayerIds)
         }
@@ -1245,5 +1279,112 @@ object MatchInputBuilder {
             }
         }
         return list
+    }
+
+    /**
+     * Phase 4: Pre-match opponent-aware Counter-Tactics for AI managers with tacticalFlexibility >= 50.
+     */
+    fun applyPreMatchCounterTactics(
+        base: CmTeamInstructions,
+        opponent: CmTeamInstructions,
+        directives: AiMatchDirectives
+    ): CmTeamInstructions {
+        if (directives.tacticalFlexibility < 50) return base
+        var out = base
+
+        // Against high-risk aggressive press: exploit space in behind on the break
+        if (opponent.mentality == CmMentality.ATTACKING && opponent.pressing) {
+            if (directives.attackingBias <= 62) {
+                val nextPassing = when {
+                    out.passing == CmPassingStyle.SHORT -> CmPassingStyle.DIRECT
+                    out.passing == CmPassingStyle.MIXED && directives.tacticalFlexibility >= 68 -> CmPassingStyle.DIRECT
+                    else -> out.passing
+                }
+                out = out.copy(counterAttack = true, passing = nextPassing)
+            }
+        }
+
+        // Against ultra-defensive low block: step up press and commit more forward
+        if (opponent.mentality == CmMentality.DEFENSIVE && opponent.menBehindBall) {
+            if (directives.attackingBias >= 52) {
+                val nextMentality = if (out.mentality == CmMentality.NORMAL && directives.tacticalFlexibility >= 65) {
+                    CmMentality.ATTACKING
+                } else {
+                    out.mentality
+                }
+                out = out.copy(mentality = nextMentality, pressing = true, menBehindBall = false)
+            }
+        }
+
+        // Against offside trap: direct vertical runs in behind
+        if (opponent.offsideTrap && directives.tacticalFlexibility >= 60) {
+            val nextPassing = if (out.passing == CmPassingStyle.LONG_BALL) CmPassingStyle.DIRECT else out.passing
+            out = out.copy(counterAttack = true, passing = nextPassing)
+        }
+        return out
+    }
+
+    /**
+     * Phase 4: Fatigue/injury-aware & youth-rotation AI matchday lineup selection.
+     * - Filters out injured players when >= 11 healthy players exist.
+     * - Penalizes low condition / high fatigue / low sharpness so AI rotates naturally across fixture congestion.
+     * - Boosts high-PA young players (<= 21, PA >= CA + 15) in non-knockout matches for high-youthTrust managers.
+     */
+    fun pickSmartAiLineup(
+        preset: CmTacticPreset,
+        squad: List<PlayerSummary>,
+        medicalMap: Map<Int, PlayerMedicalState>,
+        currentYear: Int,
+        knockoutRules: Boolean,
+        youthTrust: Int,
+        maxSubs: Int = 7
+    ): Pair<List<Int>, List<Int>> {
+        val healthy = squad.filter { p ->
+            val med = medicalMap[p.id]
+            med == null || med.injuryDaysLeft <= 0
+        }
+        val pool = (if (healthy.size >= 11) healthy else squad).toMutableList()
+
+        fun matchdayScore(p: PlayerSummary): Double {
+            var score = p.ca.toDouble()
+            val med = medicalMap[p.id]
+            if (med != null) {
+                if (med.injuryDaysLeft > 0) score -= 60.0
+                if (med.condition < 85) score -= (85 - med.condition) * 0.75
+                if (med.fatigue > 35) score -= (med.fatigue - 35) * 0.45
+                if (med.sharpness < 70) score -= (70 - med.sharpness) * 0.15
+            }
+            val age = (currentYear - p.birthYear).coerceAtLeast(15)
+            if (!knockoutRules && age <= 21 && p.pa >= p.ca + 15) {
+                score += (youthTrust - 45).coerceAtLeast(0) * 0.18
+            }
+            return score
+        }
+
+        val starters = MutableList(11) { -1 }
+        preset.slots.take(11).forEachIndexed { idx, slot ->
+            val needGk = (slot.posCode and 127) == 1
+            val pick = if (needGk) {
+                pool.filter { it.positionLabelVi.startsWith("TM") }.maxByOrNull { matchdayScore(it) }
+                    ?: pool.maxByOrNull { matchdayScore(it) }
+            } else {
+                val roleKey = when (slot.posCode and 127) {
+                    2, 4 -> "HV"
+                    8, 16, 32 -> "TV"
+                    64 -> "TĐ"
+                    else -> ""
+                }
+                pool.filter { !it.positionLabelVi.startsWith("TM") && (roleKey.isEmpty() || it.positionLabelVi.startsWith(roleKey)) }
+                    .maxByOrNull { matchdayScore(it) }
+                    ?: pool.filterNot { it.positionLabelVi.startsWith("TM") }.maxByOrNull { matchdayScore(it) }
+                    ?: pool.maxByOrNull { matchdayScore(it) }
+            }
+            if (pick != null) {
+                starters[idx] = pick.id
+                pool.remove(pick)
+            }
+        }
+        val subs = pool.sortedByDescending { matchdayScore(it) }.take(maxSubs).map { it.id }
+        return starters to subs
     }
 }

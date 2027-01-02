@@ -3,6 +3,7 @@ package com.fma11y.football.ai
 import android.content.Context
 import com.fma11y.football.data.CalendarDataRepository
 import com.fma11y.football.data.CareerWorldDb
+import com.fma11y.football.data.ClubAiStateRow
 import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
@@ -739,8 +740,10 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
 
     fun buildFastMatchDirectives(clubId: Int, knockoutRules: Boolean): AiMatchDirectives {
         val dna = buildManagerDna(clubId)
+        val persisted = if (careerId.isNotBlank()) CareerWorldDb.getClubAiState(context, careerId, clubId) else null
+        val effectiveFormation = persisted?.primaryFormation?.takeIf { it.isNotBlank() } ?: dna.preferredFormation
         val importance = if (knockoutRules) MatchImportance.HIGH_STAKES else MatchImportance.STANDARD
-        return buildDirectivesFromDna(clubId, dna.preferredFormation, dna.secondaryFormation, dna, importance)
+        return buildDirectivesFromDna(clubId, effectiveFormation, dna.secondaryFormation, dna, importance)
     }
 
     fun buildMatchDirectives(blackboard: ClubBlackboard, importance: MatchImportance): AiMatchDirectives {
@@ -775,6 +778,41 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         var actionsApplied = 0
         for (cid in activeToday) {
             val bb = buildClubBlackboard(cid, currentYear, currentMonth, currentDay, currentEpochDay)
+            val existingAiState = CareerWorldDb.getClubAiState(context, careerId, cid)
+            if (existingAiState == null) {
+                CareerWorldDb.upsertClubAiState(
+                    context = context,
+                    careerId = careerId,
+                    row = ClubAiStateRow(
+                        clubId = cid,
+                        managerId = bb.managerDna.staffId,
+                        primaryFormation = bb.blueprint.primaryFormation,
+                        tacticalFamiliarity = 72,
+                        lastUpdatedEpoch = currentEpochDay
+                    )
+                )
+            } else if (existingAiState.managerId != bb.managerDna.staffId) {
+                CareerWorldDb.upsertClubAiState(
+                    context = context,
+                    careerId = careerId,
+                    row = ClubAiStateRow(
+                        clubId = cid,
+                        managerId = bb.managerDna.staffId,
+                        primaryFormation = bb.blueprint.primaryFormation,
+                        tacticalFamiliarity = 42,
+                        lastUpdatedEpoch = currentEpochDay
+                    )
+                )
+            } else {
+                CareerWorldDb.bumpClubTacticalFamiliarity(
+                    context = context,
+                    careerId = careerId,
+                    clubId = cid,
+                    delta = 2,
+                    currentEpochDay = currentEpochDay,
+                    maxFamiliarity = 96
+                )
+            }
             val moves = evaluateThreeTierMovement(bb, currentYear, currentEpochDay)
             moves.take(1).forEach {
                 applyYouthMovementAction(it)
