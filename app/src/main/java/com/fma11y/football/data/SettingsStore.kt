@@ -456,7 +456,6 @@ class SettingsStore(private val context: Context) {
     fun loadData(): DataSettings = DataSettings(
         baseDataUri = prefs.getString("data_base_uri", "") ?: "",
         defaultSeason = prefs.getString("data_season", "2026/27") ?: "2026/27",
-        databaseSize = DatabaseSize.fromKey(prefs.getString("data_db_size", null)),
         autoSave = AutoSaveInterval.fromKey(prefs.getString("data_autosave", null)),
         keepThreeBackups = prefs.getBoolean("data_backups", true),
         lastSaveLabel = prefs.getString("data_last_save", "") ?: ""
