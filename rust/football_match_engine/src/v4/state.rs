@@ -417,7 +417,13 @@ pub fn compute_position_familiarity(primary: &str, secondary: &str, slot_id: &st
     let p = canonical_role(primary);
     let s = canonical_role(secondary);
     let slot = canonical_role(slot_id);
-    if p == slot {
+    if slot.is_empty() || p.is_empty() {
+        if slot == "GK" || p == "GK" {
+            0.55
+        } else {
+            0.65
+        }
+    } else if p == slot {
         1.0
     } else if !s.is_empty() && s == slot {
         0.92
@@ -431,7 +437,12 @@ pub fn compute_position_familiarity(primary: &str, secondary: &str, slot_id: &st
 }
 
 fn canonical_role(raw: &str) -> &'static str {
-    let u = raw.trim().to_ascii_uppercase();
+    let trimmed = raw.trim();
+    let base = match trimmed.rsplit_once('_') {
+        Some((head, tail)) if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) => head,
+        _ => trimmed,
+    };
+    let u = base.to_ascii_uppercase();
     match u.as_str() {
         "GK" => "GK",
         "CB" | "LCB" | "RCB" | "SW" | "B" => "CB",

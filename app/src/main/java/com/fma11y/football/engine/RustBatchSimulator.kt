@@ -57,6 +57,7 @@ object RustBatchSimulator {
     fun simulateBatch(context: Context, requests: List<BatchMatchRequest>): Map<String, BatchMatchOutcome> {
         if (requests.isEmpty() || !NativeMatchBridge.isAvailable()) return emptyMap()
         val startMs = SystemClock.elapsedRealtime()
+        val activeCareerId = CareerWorldDb.getActiveCareerId().orEmpty()
         val out = HashMap<String, BatchMatchOutcome>(requests.size)
 
         var offset = 0
@@ -71,7 +72,7 @@ object RustBatchSimulator {
                 val bundle = runCatching {
                     MatchInputBuilder.prepareMatch(
                         context = context,
-                        careerId = "",
+                        careerId = activeCareerId,
                         homeClubId = req.homeClubId,
                         homeClubName = req.homeName,
                         awayClubId = req.awayClubId,

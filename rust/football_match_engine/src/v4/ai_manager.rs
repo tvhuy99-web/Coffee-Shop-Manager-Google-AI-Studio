@@ -118,8 +118,11 @@ fn evaluate_side(
 
     let subs_used = state.team_state(side).substitutions_used;
     let windows_used = state.team_state(side).substitution_windows_used;
+    let ruleset = input.effective_ruleset();
+    let max_subs = ruleset.max_substitutions_for_period(state.des_clock.period);
+    let max_windows = ruleset.max_in_play_sub_windows_for_period(state.des_clock.period);
 
-    if subs_used < MAX_SUBSTITUTIONS && windows_used < MAX_SUBSTITUTION_WINDOWS {
+    if subs_used < max_subs && windows_used < max_windows {
         if let Some(inj_sub) = try_make_substitution(
             state,
             input,
@@ -194,6 +197,15 @@ fn try_make_substitution(
     let target_slot = state.players[out_idx].slot_id.clone();
     let is_replacing_gk = state.players[out_idx].is_goalkeeper;
 
+    let has_eligible_bench_gk = is_replacing_gk
+        && team_snap.bench.iter().any(|bp| {
+            !bp.injured
+                && bp.eligible
+                && !state.players.iter().any(|rp| rp.player_id == bp.player_id)
+                && (bp.primary_position.trim().eq_ignore_ascii_case("GK")
+                    || bp.secondary_position.trim().eq_ignore_ascii_case("GK"))
+        });
+
     let candidates: Vec<_> = team_snap
         .bench
         .iter()
@@ -201,6 +213,12 @@ fn try_make_substitution(
             if bp.injured
                 || !bp.eligible
                 || state.players.iter().any(|rp| rp.player_id == bp.player_id)
+            {
+                return None;
+            }
+            if has_eligible_bench_gk
+                && !bp.primary_position.trim().eq_ignore_ascii_case("GK")
+                && !bp.secondary_position.trim().eq_ignore_ascii_case("GK")
             {
                 return None;
             }

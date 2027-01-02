@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.35.0-audit-fixes"
+        versionCode = 31
+        versionName = "0.36.0-engine-fixes"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

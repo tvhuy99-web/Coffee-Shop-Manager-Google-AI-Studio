@@ -45,7 +45,9 @@ fn apply_manual_substitution_single(
     player_out_id: &str,
     player_in_id: &str,
 ) -> Result<EmittedPlayEvent, &'static str> {
-    if state.team_state(side).substitutions_used >= MAX_SUBSTITUTIONS {
+    let ruleset = input.effective_ruleset();
+    let max_subs = ruleset.max_substitutions_for_period(state.des_clock.period);
+    if state.team_state(side).substitutions_used >= max_subs {
         return Err("substitution limit reached");
     }
     let out_idx = state
@@ -148,14 +150,17 @@ pub fn apply_manual_substitution_group(
     if changes.is_empty() {
         return Err("substitution group cannot be empty");
     }
-    if changes.len() > MAX_SUBSTITUTIONS as usize {
+    let ruleset = input.effective_ruleset();
+    let max_subs = ruleset.max_substitutions_for_period(state.des_clock.period);
+    let max_windows = ruleset.max_in_play_sub_windows_for_period(state.des_clock.period);
+    if changes.len() > max_subs as usize {
         return Err("too many substitutions in one stoppage");
     }
     let team = state.team_state(side);
-    if usize::from(team.substitutions_used) + changes.len() > usize::from(MAX_SUBSTITUTIONS) {
+    if usize::from(team.substitutions_used) + changes.len() > usize::from(max_subs) {
         return Err("substitution limit reached");
     }
-    if !during_interval && team.substitution_windows_used >= MAX_SUBSTITUTION_WINDOWS {
+    if !during_interval && team.substitution_windows_used >= max_windows {
         return Err("substitution window limit reached");
     }
     let mut outs = std::collections::HashSet::new();

@@ -472,6 +472,7 @@ class QuickTestActivity : BaseScreenActivity() {
             var totalAwayGoals = 0
             var totalHomeShots = 0
             var totalAwayShots = 0
+            var completedCount = 0
             var engineLabel = "Lõi Rust V4 FastBatch"
 
             if (NativeMatchBridge.isAvailable()) {
@@ -490,7 +491,8 @@ class QuickTestActivity : BaseScreenActivity() {
                         awayInstructionsOverride = awayInstr,
                         knockoutRules = knockoutRules,
                         fixedSeed = baseSeed + i,
-                        fastBatchMode = true
+                        fastBatchMode = true,
+                        aiHomeManager = true
                     )
                     arr.put(JSONObject(b.matchInputJson))
                 }
@@ -500,6 +502,7 @@ class QuickTestActivity : BaseScreenActivity() {
                 if (results != null && results.length() > 0) {
                     for (i in 0 until results.length()) {
                         val res = results.optJSONObject(i) ?: continue
+                        if (!res.optBoolean("ok", true)) continue
                         val sum = res.optJSONObject("summary") ?: continue
                         val h = sum.optJSONObject("home") ?: continue
                         val a = sum.optJSONObject("away") ?: continue
@@ -509,6 +512,7 @@ class QuickTestActivity : BaseScreenActivity() {
                         totalAwayGoals += ag
                         totalHomeShots += h.optInt("shots", 0)
                         totalAwayShots += a.optInt("shots", 0)
+                        completedCount++
                         when {
                             hg > ag -> homeWins++
                             hg < ag -> awayWins++
@@ -534,7 +538,8 @@ class QuickTestActivity : BaseScreenActivity() {
                     awayInstructionsOverride = awayInstr,
                     knockoutRules = knockoutRules,
                     fixedSeed = baseSeed,
-                    fastBatchMode = true
+                    fastBatchMode = true,
+                    aiHomeManager = true
                 )
                 val hCa = baseBundle.homePlayers.filter { it.onPitch }.map { it.ca }.average()
                 val aCa = baseBundle.awayPlayers.filter { it.onPitch }.map { it.ca }.average()
@@ -546,6 +551,7 @@ class QuickTestActivity : BaseScreenActivity() {
                     totalAwayGoals += ag
                     totalHomeShots += 8 + rng.nextInt(10)
                     totalAwayShots += 7 + rng.nextInt(10)
+                    completedCount++
                     when {
                         hg > ag -> homeWins++
                         hg < ag -> awayWins++
@@ -555,14 +561,15 @@ class QuickTestActivity : BaseScreenActivity() {
             }
 
             val elapsed = SystemClock.elapsedRealtime() - startMs
-            AppLogger.metric("QUICK_TEST", "batch_20", "engine=$engineLabel elapsed=${elapsed}ms W=$homeWins D=$draws L=$awayWins goals=$totalHomeGoals-$totalAwayGoals shots=$totalHomeShots-$totalAwayShots")
-            val avgHg = totalHomeGoals.toDouble() / matchCount
-            val avgAg = totalAwayGoals.toDouble() / matchCount
-            val avgHs = totalHomeShots.toDouble() / matchCount
-            val avgAs = totalAwayShots.toDouble() / matchCount
+            val divisor = completedCount.coerceAtLeast(1)
+            AppLogger.metric("QUICK_TEST", "batch_20", "engine=$engineLabel completed=$completedCount/$matchCount elapsed=${elapsed}ms W=$homeWins D=$draws L=$awayWins goals=$totalHomeGoals-$totalAwayGoals shots=$totalHomeShots-$totalAwayShots")
+            val avgHg = totalHomeGoals.toDouble() / divisor
+            val avgAg = totalAwayGoals.toDouble() / divisor
+            val avgHs = totalHomeShots.toDouble() / divisor
+            val avgAs = totalAwayShots.toDouble() / divisor
 
             val report = buildString {
-                append("${home.name} đối đầu ${away.name} ($matchCount trận)\n")
+                append("${home.name} đối đầu ${away.name} ($completedCount/$matchCount trận hợp lệ)\n")
                 append("Chế độ lõi: $engineLabel\n")
                 append("Thời gian chạy: ${elapsed} ms\n\n")
                 append("${home.name} thắng: $homeWins trận\n")

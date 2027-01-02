@@ -67,31 +67,46 @@ pub extern "system" fn Java_pl_mkrstudio_truefootball3_lab_NativeBridge_nativeSi
             Ok(s) => s.to_string_lossy().into_owned(),
             Err(e) => return v4_error_json(&format!("JNI string read error: {e}")),
         };
-        let inputs: Vec<v4::MatchInputV4> = match serde_json::from_str(&raw) {
+        let raw_items: Vec<serde_json::Value> = match serde_json::from_str(&raw) {
             Ok(list) => list,
             Err(e) => return v4_error_json(&format!("V4 batch JSON parse error: {e}")),
         };
-        let total = inputs.len();
-        let outcomes = v4::simulate_batch_fast_v4(inputs);
+        let total = raw_items.len();
+        let mut valid_indices: Vec<usize> = Vec::with_capacity(total);
+        let mut valid_inputs: Vec<v4::MatchInputV4> = Vec::with_capacity(total);
+        let mut results: Vec<serde_json::Value> = vec![serde_json::Value::Null; total];
         let mut succeeded = 0usize;
         let mut failed = 0usize;
-        let mut results = Vec::with_capacity(total);
-        for outcome in outcomes {
-            match outcome {
-                Ok(res) => {
-                    succeeded += 1;
-                    results.push(
-                        serde_json::to_value(res).unwrap_or_else(|e| {
-                            serde_json::json!({"ok": false, "error": e.to_string()})
-                        }),
-                    );
+        for (idx, item) in raw_items.into_iter().enumerate() {
+            match serde_json::from_value::<v4::MatchInputV4>(item) {
+                Ok(parsed) => {
+                    valid_indices.push(idx);
+                    valid_inputs.push(parsed);
                 }
                 Err(e) => {
                     failed += 1;
-                    results.push(serde_json::json!({
+                    results[idx] = serde_json::json!({
+                        "ok": false,
+                        "error": format!("V4 match JSON parse error: {e}")
+                    });
+                }
+            }
+        }
+        let outcomes = v4::simulate_batch_fast_v4(valid_inputs);
+        for (orig_idx, outcome) in valid_indices.into_iter().zip(outcomes.into_iter()) {
+            match outcome {
+                Ok(res) => {
+                    succeeded += 1;
+                    results[orig_idx] = serde_json::to_value(res).unwrap_or_else(|e| {
+                        serde_json::json!({"ok": false, "error": e.to_string()})
+                    });
+                }
+                Err(e) => {
+                    failed += 1;
+                    results[orig_idx] = serde_json::json!({
                         "ok": false,
                         "error": e.to_string()
-                    }));
+                    });
                 }
             }
         }
@@ -621,11 +636,18 @@ pub extern "system" fn Java_com_fma11y_football_engine_NativeMatchBridge_nativeC
             Err(e) => return v4_error_json(&format!("CM0102 JSON parse error: {e}")),
         };
         let engine_attrs = cm.to_engine_attributes();
+        let pref_foot = match cm.preferred_foot_label() {
+            "BOTH" => "EITHER",
+            other => other,
+        };
+        let weak_raw = cm.weak_foot_rating();
+        let weak_scaled = ((weak_raw.saturating_add(3)) / 4).clamp(1, 5);
         serde_json::json!({
             "ok": true,
             "attributes": engine_attrs,
-            "preferred_foot": cm.preferred_foot_label(),
-            "weak_foot": cm.weak_foot_rating(),
+            "preferred_foot": pref_foot,
+            "weak_foot": weak_scaled,
+            "weak_foot_raw": weak_raw,
             "dirtiness_foul_multiplier": cm.dirtiness_foul_multiplier(),
             "versatility_familiarity_bonus": cm.versatility_familiarity_bonus(),
             "throw_in_range_multiplier": cm.throw_in_range_multiplier(),

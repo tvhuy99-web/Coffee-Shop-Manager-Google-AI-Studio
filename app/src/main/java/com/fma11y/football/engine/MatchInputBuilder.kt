@@ -26,6 +26,8 @@ import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerSummary
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 data class PreparedMatchBundle(
@@ -50,6 +52,7 @@ data class PreparedMatchBundle(
 )
 
 object MatchInputBuilder {
+    private val convertedAttrCache = ConcurrentHashMap<Long, Triple<String, String, Int>>()
     private val attrKeys = arrayOf(
         "acceleration", "aggression", "agility", "anticipation", "balance", "bravery",
         "consistency", "corners", "crossing", "decisions", "dirtiness", "dribbling",
@@ -486,13 +489,16 @@ object MatchInputBuilder {
         val slotInstructionsJson = JSONArray()
 
         val slotIdByPlayerId = mutableMapOf<Int, String>()
+        val usedSlotIds = HashSet<String>(16)
+        val slotIdsByIdx = ArrayList<String>(11)
         var gkEngineId = ""
 
         val cachedDynState = dynamicsEngine?.loadState()
         for (idx in 0 until 11) {
             val player = chosenStarters[idx]
             val slotSpec = preset.slots.getOrNull(idx) ?: CmSlotSpec(idx, if (idx == 0) 1 else 16, 16, 0L, 0L, 2)
-            val slotId = "slot_$idx"
+            val slotId = uniqueSlotId(resolveCanonicalSlotRole(slotSpec, idx), usedSlotIds)
+            slotIdsByIdx.add(slotId)
             val engId = uniqueEngineId(sidePrefix, player.id, usedEngineIds)
             if (idx == 0) gkEngineId = engId
             slotIdByPlayerId[player.id] = slotId
@@ -549,17 +555,18 @@ object MatchInputBuilder {
         }
 
         val teamInstructionsJson = convertTeamInstructionsToV4Json(preset, instructions)
+        fun slotAt(index: Int): String = slotIdsByIdx.getOrElse(index) { slotIdsByIdx.lastOrNull() ?: "CM" }
         val setPiecePlan = JSONObject().apply {
-            val penSlot = slotIdByPlayerId[penaltyId] ?: "slot_10"
-            val fkSlot = slotIdByPlayerId[freeKickId] ?: "slot_7"
-            val corSlot = slotIdByPlayerId[cornerId] ?: "slot_6"
-            val capSlot = slotIdByPlayerId[captainId] ?: "slot_4"
-            put("penaltyTakerSlotIds", JSONArray(listOf(penSlot, "slot_9", "slot_8")))
-            put("cornerTakerSlotIds", JSONArray(listOf(corSlot, "slot_7")))
-            put("closeFreeKickTakerSlotIds", JSONArray(listOf(fkSlot, "slot_9")))
-            put("farFreeKickTakerSlotIds", JSONArray(listOf(fkSlot, "slot_6")))
-            put("captainSlotIds", JSONArray(listOf(capSlot, "slot_0")))
-            val boxTargets = listOf("slot_2", "slot_3", "slot_9", "slot_10")
+            val penSlot = slotIdByPlayerId[penaltyId] ?: slotAt(10)
+            val fkSlot = slotIdByPlayerId[freeKickId] ?: slotAt(7)
+            val corSlot = slotIdByPlayerId[cornerId] ?: slotAt(6)
+            val capSlot = slotIdByPlayerId[captainId] ?: slotAt(4)
+            put("penaltyTakerSlotIds", JSONArray(listOf(penSlot, slotAt(9), slotAt(8)).distinct()))
+            put("cornerTakerSlotIds", JSONArray(listOf(corSlot, slotAt(7)).distinct()))
+            put("closeFreeKickTakerSlotIds", JSONArray(listOf(fkSlot, slotAt(9)).distinct()))
+            put("farFreeKickTakerSlotIds", JSONArray(listOf(fkSlot, slotAt(6)).distinct()))
+            put("captainSlotIds", JSONArray(listOf(capSlot, slotAt(0)).distinct()))
+            val boxTargets = listOf(slotAt(2), slotAt(3), slotAt(9), slotAt(10)).distinct()
             put("cornerBoxSlotIds", JSONArray(boxTargets))
             put("closeFreeKickBoxSlotIds", JSONArray(boxTargets))
             put("farFreeKickBoxSlotIds", JSONArray(boxTargets))
@@ -625,15 +632,9 @@ object MatchInputBuilder {
     ): JSONObject {
         val attrBlob = detail?.attributes ?: ByteArray(0)
         val persBlob = detail?.personality ?: ByteArray(0)
-        val (attrsJson, prefFoot, weakFoot) = convertPlayerAttributes(attrBlob, persBlob, summary.ca)
+        val (attrsJson, prefFoot, weakFoot) = convertPlayerAttributes(summary.id, attrBlob, persBlob, summary.ca)
         val age = (currentYear - summary.birthYear).coerceIn(16, 44)
-        val primaryPos = when {
-            slotSpec != null && (slotSpec.posCode and 127) == 1 -> "GK"
-            summary.positionLabelVi.startsWith("TM") -> "GK"
-            summary.positionLabelVi.startsWith("HV") -> "DEF"
-            summary.positionLabelVi.startsWith("TĐ") -> "FWD"
-            else -> "MID"
-        }
+        val (primaryPos, secondaryPos) = resolvePlayerCanonicalPositions(summary, detail?.positions)
         return JSONObject().apply {
             put("playerId", enginePlayerId)
             put("displayName", summary.displayName)
@@ -644,7 +645,7 @@ object MatchInputBuilder {
             val jumpVal = if (19 < attrBlob.size) (attrBlob[19].toInt() and 0xFF).coerceIn(1, 20) else 11
             val heightBase = when (primaryPos) {
                 "GK" -> 185 + (jumpVal / 3) + (summary.id.and(3))
-                "DEF" -> 179 + (jumpVal / 2) + (summary.id.and(3))
+                "CB", "LB", "RB" -> 179 + (jumpVal / 2) + (summary.id.and(3))
                 else -> 171 + (jumpVal / 2) + (summary.id.and(5))
             }.coerceIn(166, 201)
             put("morale", (moraleOverride ?: 70).coerceIn(15, 100))
@@ -655,7 +656,7 @@ object MatchInputBuilder {
             put("injured", rustInjured)
             put("eligible", rustEligible)
             put("primaryPosition", primaryPos)
-            put("secondaryPosition", "")
+            put("secondaryPosition", secondaryPos)
             put("preferredFoot", prefFoot)
             put("weakFoot", weakFoot.coerceIn(1, 5))
             put("heightCm", heightBase)
@@ -663,10 +664,22 @@ object MatchInputBuilder {
     }
 
     private fun convertPlayerAttributes(
+        playerId: Int,
         attrBlob: ByteArray,
         persBlob: ByteArray,
         ca: Int
     ): Triple<JSONObject, String, Int> {
+        val cacheKey = if (playerId > 0 && attrBlob.isNotEmpty()) {
+            (playerId.toLong() shl 16) xor (ca.toLong() and 0xFFFFL)
+        } else {
+            0L
+        }
+        if (cacheKey != 0L) {
+            convertedAttrCache[cacheKey]?.let { cached ->
+                return Triple(JSONObject(cached.first), cached.second, cached.third)
+            }
+        }
+
         val defaultVal = ((ca.coerceIn(40, 190) - 20) / 10).coerceIn(6, 16)
         fun a(i: Int): Int {
             val v = if (i < attrBlob.size) (attrBlob[i].toInt() and 0xFF) else 0
@@ -687,8 +700,14 @@ object MatchInputBuilder {
                 if (obj?.optBoolean("ok", false) == true) {
                     val attrs = obj.optJSONObject("attributes")
                     if (attrs != null) {
-                        val foot = obj.optString("preferred_foot", "RIGHT")
-                        val wf = obj.optInt("weak_foot", 3).coerceIn(1, 5)
+                        val rawFoot = obj.optString("preferred_foot", "RIGHT").uppercase(Locale.US)
+                        val foot = if (rawFoot == "BOTH") "EITHER" else rawFoot
+                        val rawWf = obj.optInt("weak_foot", 3)
+                        val wf = if (rawWf > 5) ((rawWf + 3) / 4).coerceIn(1, 5) else rawWf.coerceIn(1, 5)
+                        if (cacheKey != 0L) {
+                            if (convertedAttrCache.size > 4096) convertedAttrCache.clear()
+                            convertedAttrCache[cacheKey] = Triple(attrs.toString(), foot, wf)
+                        }
                         return Triple(attrs, foot, wf)
                     }
                 }
@@ -828,9 +847,133 @@ object MatchInputBuilder {
         }
     }
 
+    private fun uniqueSlotId(baseRole: String, used: MutableSet<String>): String {
+        if (used.add(baseRole)) return baseRole
+        var suffix = 2
+        while (true) {
+            val candidate = "${baseRole}_$suffix"
+            if (used.add(candidate)) return candidate
+            suffix++
+        }
+    }
+
+    private fun resolveCanonicalSlotRole(spec: CmSlotSpec, idx: Int): String {
+        val role = spec.posCode and 127
+        val wideLeft = (spec.posCode and 2048) != 0
+        val wideRight = (spec.posCode and 128) != 0
+        val innerLeft = (spec.posCode and 256) != 0
+        val innerRight = (spec.posCode and 1024) != 0
+        return when (role) {
+            1 -> "GK"
+            2 -> "SW"
+            4 -> when {
+                wideLeft -> "LB"
+                wideRight -> "RB"
+                innerLeft -> "LCB"
+                innerRight -> "RCB"
+                else -> "CB"
+            }
+            8 -> when {
+                wideLeft || innerLeft -> "LDM"
+                wideRight || innerRight -> "RDM"
+                else -> "DM"
+            }
+            16 -> when {
+                wideLeft -> "LW"
+                wideRight -> "RW"
+                innerLeft -> "LCM"
+                innerRight -> "RCM"
+                else -> "CM"
+            }
+            32 -> when {
+                wideLeft -> "LW"
+                wideRight -> "RW"
+                innerLeft -> "LAM"
+                innerRight -> "RAM"
+                else -> "AM"
+            }
+            64 -> when {
+                wideLeft || innerLeft -> "LS"
+                wideRight || innerRight -> "RS"
+                else -> "CF"
+            }
+            else -> if (idx == 0) "GK" else "CM"
+        }
+    }
+
+    private fun resolvePlayerCanonicalPositions(
+        summary: PlayerSummary,
+        posBlob: ByteArray?
+    ): Pair<String, String> {
+        if (posBlob != null && posBlob.size >= 11) {
+            fun v(i: Int): Int = posBlob[i].toInt() and 0xFF
+            if (v(0) >= 15) return "GK" to ""
+            val left = v(9)
+            val right = v(8)
+            val center = v(10)
+            val scored = ArrayList<Pair<String, Int>>(8)
+            fun addIf(role: String, score: Int) {
+                if (score >= 10) scored.add(role to score)
+            }
+            val d = maxOf(v(2), v(1))
+            val wb = v(7)
+            val dm = v(3)
+            val m = v(4)
+            val am = v(5)
+            val st = v(6)
+            if (d >= 10 || wb >= 10) {
+                val fbScore = maxOf(d, wb)
+                if (left >= 15) addIf("LB", fbScore + left)
+                if (right >= 15) addIf("RB", fbScore + right)
+                if (center >= 15 || (left < 15 && right < 15)) addIf("CB", d + maxOf(center, 12))
+            }
+            if (dm >= 10) addIf("DM", dm + maxOf(center, 12))
+            if (m >= 10) {
+                if (left >= 15) addIf("LW", m + left)
+                if (right >= 15) addIf("RW", m + right)
+                if (center >= 15 || (left < 15 && right < 15)) addIf("CM", m + maxOf(center, 12))
+            }
+            if (am >= 10) {
+                if (left >= 15) addIf("LW", am + left)
+                if (right >= 15) addIf("RW", am + right)
+                if (center >= 15 || (left < 15 && right < 15)) addIf("AM", am + maxOf(center, 12))
+            }
+            if (st >= 10) addIf("CF", st + maxOf(center, 14))
+            val ordered = scored.sortedByDescending { it.second }.map { it.first }.distinct()
+            if (ordered.isNotEmpty()) {
+                return ordered[0] to ordered.getOrElse(1) { "" }
+            }
+        }
+        val label = summary.positionLabelVi.uppercase(Locale.US)
+        val hasLeft = label.contains("(T") || label.contains("T)")
+        val hasRight = label.contains("P") && label.contains("(")
+        val primary = when {
+            label.startsWith("TM") -> "GK"
+            label.startsWith("SW") -> "CB"
+            label.startsWith("HV") -> when {
+                hasLeft && !hasRight -> "LB"
+                hasRight && !hasLeft -> "RB"
+                else -> "CB"
+            }
+            label.startsWith("TV PN") -> "DM"
+            label.startsWith("TV TC") -> when {
+                hasLeft && !hasRight -> "LW"
+                hasRight && !hasLeft -> "RW"
+                else -> "AM"
+            }
+            label.startsWith("TĐ") -> "CF"
+            else -> when {
+                hasLeft && !hasRight -> "LW"
+                hasRight && !hasLeft -> "RW"
+                else -> "CM"
+            }
+        }
+        return primary to ""
+    }
+
     private fun buildTacticalSlotJson(slotId: String, spec: CmSlotSpec, idx: Int): JSONObject {
         val role = spec.posCode and 127
-        val baseX = when (role) {
+        val baseDepthY = when (role) {
             1 -> 6
             2 -> 18
             4 -> 26
@@ -840,7 +983,7 @@ object MatchInputBuilder {
             64 -> 82
             else -> 50
         }
-        val baseY = when {
+        val baseWidthX = when {
             role == 1 -> 50
             (spec.posCode and 2048) != 0 -> 18
             (spec.posCode and 128) != 0 -> 82
@@ -848,13 +991,15 @@ object MatchInputBuilder {
             (spec.posCode and 1024) != 0 -> 64
             else -> (24 + ((idx * 17) % 52))
         }
-        val inX = (baseX + if (spec.isForwardRuns()) 10 else 4).coerceIn(5, 95)
+        val outWidthX = baseWidthX.coerceIn(10, 90)
+        val outDepthY = baseDepthY.coerceIn(5, 95)
+        val inDepthY = (baseDepthY + if (role == 1) 2 else if (spec.isForwardRuns()) 10 else 4).coerceIn(5, 95)
         return JSONObject().apply {
             put("slotId", slotId)
-            put("outX", baseX.coerceIn(5, 95))
-            put("outY", baseY.coerceIn(10, 90))
-            put("inX", inX)
-            put("inY", baseY.coerceIn(10, 90))
+            put("outX", outWidthX)
+            put("outY", outDepthY)
+            put("inX", outWidthX)
+            put("inY", inDepthY)
         }
     }
 

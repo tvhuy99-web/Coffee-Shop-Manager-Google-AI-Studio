@@ -72,6 +72,7 @@ pub enum PreferredFoot {
     #[default]
     Right,
     Left,
+    #[serde(alias = "BOTH")]
     Either,
 }
 
@@ -507,6 +508,22 @@ impl TeamMatchSnapshotV4 {
             h = fingerprints::mix_i32(h, si.support_distance as i32);
             h = fingerprints::mix_i32(h, si.roaming as i32);
             h = fingerprints::mix_i32(h, si.shooting_tendency as i32);
+        }
+        let sp = &self.set_piece_plan;
+        for list in [
+            &sp.penalty_taker_slot_ids,
+            &sp.corner_taker_slot_ids,
+            &sp.close_free_kick_taker_slot_ids,
+            &sp.far_free_kick_taker_slot_ids,
+            &sp.captain_slot_ids,
+            &sp.corner_box_slot_ids,
+            &sp.close_free_kick_box_slot_ids,
+            &sp.far_free_kick_box_slot_ids,
+        ] {
+            h = fingerprints::mix_i32(h, list.len() as i32);
+            for sid in list {
+                h = fingerprints::mix_string(h, Some(sid));
+            }
         }
         h = fingerprints::mix_i32(h, self.collective_state.cohesion as i32);
         h = fingerprints::mix_i32(h, self.collective_state.system_familiarity as i32);

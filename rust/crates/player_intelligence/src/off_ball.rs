@@ -64,7 +64,10 @@ pub fn select_movement_target(observation: MovementObservation<'_>, rng: &mut im
                 TeamSideV4::Away => -1.0f32,
             };
             let ball_prog_team = attacking_progress_m(side, ball_xy);
-            let sid = slot_id;
+            let sid = match slot_id.rsplit_once('_') {
+                Some((head, tail)) if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) => head,
+                _ => slot_id,
+            };
             let (mut cut_in, mut extra_fwd) = (0.0f32, 0.0f32);
             if (sid == "LW" || sid == "RW") && ball_prog_team > 52.0 {
                 cut_in = (34.0 - anchor.y) * (0.38 + otb * 0.25);
