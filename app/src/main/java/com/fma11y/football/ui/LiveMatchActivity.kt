@@ -28,6 +28,7 @@ import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.MatchCommentaryRepository
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
+import com.fma11y.football.data.DynamicsEngine
 import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.FinanceEngine
 import com.fma11y.football.data.InternationalTournamentEngine
@@ -82,6 +83,10 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         FIRST_HALF,
         HALF_TIME,
         SECOND_HALF,
+        EXTRA_TIME_BREAK,
+        EXTRA_TIME_FIRST,
+        EXTRA_TIME_SECOND,
+        PENALTY_SHOOTOUT,
         FULL_TIME
     }
 
@@ -108,6 +113,11 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private var isPaused: Boolean = true
     private var homeGoals: Int = 0
     private var awayGoals: Int = 0
+    private var wentToShootout: Boolean = false
+    private var shootoutHomeGoals: Int = 0
+    private var shootoutAwayGoals: Int = 0
+    private var currentNativePeriod: Int = 1
+    private val inMatchInjuryKinds = mutableMapOf<Int, String>()
     private var currentMinuteLabel: String = "0'"
     private var fallbackMinute: Int = 0
     private var fallbackSeq: Int = 1
@@ -573,11 +583,37 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 updateControlButtonLabel()
                 scheduleNextSimulationStep(250L)
             }
+            MatchPhase.EXTRA_TIME_BREAK -> {
+                if (usingNativeEngine && nativeHandle > 0L) {
+                    runCatching { NativeMatchBridge.nativeStartNextPeriod(nativeHandle) }
+                }
+                phase = when {
+                    currentNativePeriod <= 2 -> MatchPhase.EXTRA_TIME_FIRST
+                    currentNativePeriod == 3 -> MatchPhase.EXTRA_TIME_SECOND
+                    else -> MatchPhase.PENALTY_SHOOTOUT
+                }
+                isPaused = false
+                director.setMatchActive(true)
+                director.resume()
+                val resumeMsg = when (phase) {
+                    MatchPhase.EXTRA_TIME_FIRST -> "Hiệp phụ thứ nhất bắt đầu! Tỷ số đang là ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}."
+                    MatchPhase.EXTRA_TIME_SECOND -> "Hiệp phụ thứ hai bắt đầu! Tỷ số đang là ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}."
+                    else -> "Loạt sút luân lưu cân não chuẩn bị bắt đầu!"
+                }
+                val minLbl = when (phase) {
+                    MatchPhase.EXTRA_TIME_FIRST -> "91'"
+                    MatchPhase.EXTRA_TIME_SECOND -> "106'"
+                    else -> "PEN"
+                }
+                appendManualCommentary(minLbl, resumeMsg, "whistle", true)
+                updateControlButtonLabel()
+                scheduleNextSimulationStep(250L)
+            }
             MatchPhase.FULL_TIME -> {
                 saveReportIfNeeded()
                 finish()
             }
-            MatchPhase.FIRST_HALF, MatchPhase.SECOND_HALF -> {
+            MatchPhase.FIRST_HALF, MatchPhase.SECOND_HALF, MatchPhase.EXTRA_TIME_FIRST, MatchPhase.EXTRA_TIME_SECOND, MatchPhase.PENALTY_SHOOTOUT -> {
                 if (isPaused) {
                     isPaused = false
                     director.resume()
@@ -600,8 +636,13 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         val label = when (phase) {
             MatchPhase.PRE_MATCH -> getString(R.string.live_btn_kickoff)
             MatchPhase.HALF_TIME -> getString(R.string.live_btn_second_half)
+            MatchPhase.EXTRA_TIME_BREAK -> when {
+                currentNativePeriod <= 2 -> "Bắt đầu Hiệp phụ 1"
+                currentNativePeriod == 3 -> "Bắt đầu Hiệp phụ 2"
+                else -> "Bắt đầu Luân lưu"
+            }
             MatchPhase.FULL_TIME -> getString(R.string.live_btn_finish)
-            MatchPhase.FIRST_HALF, MatchPhase.SECOND_HALF -> {
+            MatchPhase.FIRST_HALF, MatchPhase.SECOND_HALF, MatchPhase.EXTRA_TIME_FIRST, MatchPhase.EXTRA_TIME_SECOND, MatchPhase.PENALTY_SHOOTOUT -> {
                 if (isPaused) getString(R.string.live_btn_resume) else getString(R.string.live_btn_pause)
             }
         }
@@ -652,28 +693,35 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     }
 
     private fun handleNativeStepResult(obj: JSONObject) {
-        homeGoals = obj.optInt("homeGoals", homeGoals)
-        awayGoals = obj.optInt("awayGoals", awayGoals)
-        val period = obj.optInt("period", 1)
+        val finalHomeGoals = obj.optInt("homeGoals", homeGoals)
+        val finalAwayGoals = obj.optInt("awayGoals", awayGoals)
+        val period = obj.optInt("period", currentNativePeriod)
+        currentNativePeriod = period
         val gameSec = obj.optInt("gameSecond", 0)
         val pElapsed = obj.optInt("periodElapsedSecond", 0)
-        currentMinuteLabel = formatMinute(period, gameSec, pElapsed)
+        currentMinuteLabel = if (period == 5) "Luân lưu" else formatMinute(period, gameSec, pElapsed)
 
         val newEventsArr = obj.optJSONArray("newEvents") ?: JSONArray()
         val renderedBatch = mutableListOf<RenderedCommentary>()
         val level = settingsStore.loadMatch().commentaryLevel
-        val matchCtx = buildMatchContext()
 
         for (i in 0 until newEventsArr.length()) {
             val evObj = newEventsArr.optJSONObject(i) ?: continue
             val payload = resolveEventNames(MatchEventPayload.fromJson(evObj))
             totalResolvedEvents++
+            if (payload.kind == "GOAL") {
+                if (payload.side.equals("HOME", true)) homeGoals++ else awayGoals++
+            } else if (payload.kind == "OWN_GOAL") {
+                if (payload.side.equals("HOME", true)) awayGoals++ else homeGoals++
+            }
             applyEventToStatsAndPlayers(payload)
             logNotableEvent(payload)
             if (commentaryRepo.shouldInclude(payload, level)) {
-                commentaryRepo.render(payload, matchCtx)?.let { renderedBatch.add(it) }
+                commentaryRepo.render(payload, buildMatchContext())?.let { renderedBatch.add(it) }
             }
         }
+        homeGoals = finalHomeGoals
+        awayGoals = finalAwayGoals
         logHeartbeatIfDue(gameSec)
 
         if (renderedBatch.isNotEmpty()) {
@@ -692,8 +740,25 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         when {
             isFullTime || stage == "FULL_TIME" -> enterFullTime()
             stage == "HALF_TIME_BREAK" -> enterHalfTime()
+            stage == "EXTRA_TIME_BREAK" -> enterExtraTimeBreak()
             else -> scheduleNextSimulationStep(if (renderedBatch.isEmpty()) 260L else 520L)
         }
+    }
+
+    private fun enterExtraTimeBreak() {
+        phase = MatchPhase.EXTRA_TIME_BREAK
+        isPaused = true
+        cancelSimulationStep()
+        director.setMatchActive(false)
+        updateControlButtonLabel()
+        refreshScoreboard()
+        val msg = when {
+            currentNativePeriod <= 2 -> "Hết 90 phút chính thức! Tỷ số hòa $homeGoals - $awayGoals. Hai đội sẽ bước vào hiệp phụ. Nhấn Bắt đầu Hiệp phụ 1 khi sẵn sàng."
+            currentNativePeriod == 3 -> "Hết hiệp phụ thứ nhất! Tỷ số hiện tại: ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}. Nhấn Bắt đầu Hiệp phụ 2."
+            else -> "Hết 120 phút! Hai đội hòa $homeGoals - $awayGoals và sẽ phân định thắng thua trên chấm luân lưu 11m. Nhấn Bắt đầu Luân lưu."
+        }
+        appendManualCommentary("ET", msg, "whistle", true)
+        TalkBackHelpers.announce(scoreboardCard, msg)
     }
 
     private fun runFallbackStep() {
@@ -786,7 +851,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         refreshStatsTab()
         refreshRatingsTab()
         saveReportIfNeeded()
-        val msg = "Hết giờ! Kết quả chung cuộc: ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}."
+        val penSuffix = if (wentToShootout) " (Luân lưu: $shootoutHomeGoals - $shootoutAwayGoals)" else ""
+        val msg = "Hết giờ! Kết quả chung cuộc: ${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}$penSuffix."
         appendManualCommentary("FT", msg, "whistle", true)
         TalkBackHelpers.announce(scoreboardCard, msg)
     }
@@ -827,6 +893,15 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             awayStats.passesCompleted = a.optInt("passesCompleted", awayStats.passesCompleted)
             awayStats.possessionPctOverride = a.optDouble("possessionPct", 50.0)
             awayStats.xg = a.optDouble("xg", awayStats.xg)
+        }
+        if (summary.optBoolean("wentToShootout", false)) {
+            wentToShootout = true
+            if (summary.has("shootoutHomeGoals") && !summary.isNull("shootoutHomeGoals")) {
+                shootoutHomeGoals = summary.optInt("shootoutHomeGoals", shootoutHomeGoals)
+            }
+            if (summary.has("shootoutAwayGoals") && !summary.isNull("shootoutAwayGoals")) {
+                shootoutAwayGoals = summary.optInt("shootoutAwayGoals", shootoutAwayGoals)
+            }
         }
         val playersArr = summary.optJSONArray("players") ?: return
         val byEng = (bundle.homePlayers + bundle.awayPlayers).associateBy { it.enginePlayerId }
@@ -915,9 +990,11 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
         when (ev.kind) {
             "GOAL" -> {
-                teamStats.shots++
-                teamStats.shotsOnTarget++
-                teamStats.xg += 0.38
+                if (!usingNativeEngine) {
+                    teamStats.shots++
+                    teamStats.shotsOnTarget++
+                    teamStats.xg += ev.metadata.xg ?: 0.38
+                }
                 teamStats.zoneAttTicks += 2
                 oppStats.zoneDefTicks += 2
                 actorState?.let {
@@ -936,25 +1013,30 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             }
             "SHOT" -> {
                 teamStats.shots++
-                teamStats.xg += 0.12
+                teamStats.xg += ev.metadata.xg ?: 0.10
                 teamStats.zoneAttTicks++
-                actorState?.let { it.rating = (it.rating + 0.1).coerceAtMost(10.0) }
+                actorState?.let { it.rating = (it.rating + 0.08).coerceAtMost(10.0) }
             }
-            "SHOT_OFF_TARGET" -> {
-                teamStats.shots++
+            "SHOT_ON_TARGET" -> {
+                teamStats.shotsOnTarget++
+                teamStats.zoneAttTicks++
+            }
+            "SHOT_OFF_TARGET", "HEADER" -> {
+                if (!usingNativeEngine) {
+                    teamStats.shots++
+                    teamStats.xg += ev.metadata.xg ?: 0.08
+                }
                 teamStats.shotsOffTarget++
-                teamStats.xg += 0.08
                 teamStats.zoneAttTicks++
             }
-            "SHOT_BLOCKED" -> {
-                teamStats.shots++
-                teamStats.shotsBlocked++
-                teamStats.zoneAttTicks++
-                oppStats.zoneDefTicks++
+            "BLOCK", "SHOT_BLOCKED" -> {
+                oppStats.shotsBlocked++
+                teamStats.zoneDefTicks++
+                oppStats.zoneAttTicks++
             }
             "SAVE" -> {
                 teamStats.saves++
-                oppStats.shotsOnTarget++
+                if (!usingNativeEngine) oppStats.shotsOnTarget++
                 teamStats.zoneDefTicks++
                 actorState?.let { it.rating = (it.rating + 0.35).coerceAtMost(10.0) }
             }
@@ -995,18 +1077,32 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 actorState?.let {
                     it.injured = true
                     it.fitnessPct = (it.fitnessPct - 18).coerceAtLeast(20)
+                    if (it.playerId > 0) {
+                        inMatchInjuryKinds[it.playerId] = ev.metadata.injuryKind.ifBlank { "IMPACT" }
+                    }
                 }
                 timelineEvents.add(
                     LiveTimelineEvent(minuteLabel, ev.side, "INJURY", "$minuteLabel' — Chấn thương: ${ev.actor.ifBlank { "Cầu thủ" }} ($teamName)")
                 )
             }
-            "PASS_COMPLETED" -> {
+            "PENALTY_SHOOTOUT_KICK" -> {
+                wentToShootout = true
+                val scored = ev.metadata.scored == true
+                if (scored) {
+                    if (isHome) shootoutHomeGoals++ else shootoutAwayGoals++
+                }
+                val resVi = if (scored) "VÀO" else "HỎNG"
+                timelineEvents.add(
+                    LiveTimelineEvent("Luân lưu", ev.side, "PENALTY_SHOOTOUT_KICK", "Luân lưu — ${ev.actor.ifBlank { "Cầu thủ" }} ($teamName): $resVi ($shootoutHomeGoals-$shootoutAwayGoals)")
+                )
+            }
+            "PASS_COMPLETED", "THROUGH_BALL" -> {
                 teamStats.passesAttempted++
                 teamStats.passesCompleted++
                 teamStats.zoneMidTicks++
                 actorState?.let { it.rating = (it.rating + 0.03).coerceAtMost(9.5) }
             }
-            "PASS_INTERCEPTED", "PASS_OUT" -> {
+            "PASS_FAILED", "INTERCEPTION", "PASS_INTERCEPTED", "PASS_OUT" -> {
                 teamStats.passesAttempted++
                 teamStats.zoneMidTicks++
             }
@@ -1083,7 +1179,12 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     }
 
     override fun onQueueIdle() {
-        if (!isPaused && (phase == MatchPhase.FIRST_HALF || phase == MatchPhase.SECOND_HALF)) {
+        val activePlay = phase == MatchPhase.FIRST_HALF ||
+            phase == MatchPhase.SECOND_HALF ||
+            phase == MatchPhase.EXTRA_TIME_FIRST ||
+            phase == MatchPhase.EXTRA_TIME_SECOND ||
+            phase == MatchPhase.PENALTY_SHOOTOUT
+        if (!isPaused && activePlay) {
             scheduleNextSimulationStep(180L)
         }
     }
@@ -1094,6 +1195,10 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             MatchPhase.FIRST_HALF -> if (isPaused) "Hiệp 1 (Tạm dừng)" else "Hiệp 1"
             MatchPhase.HALF_TIME -> "Nghỉ giữa hiệp"
             MatchPhase.SECOND_HALF -> if (isPaused) "Hiệp 2 (Tạm dừng)" else "Hiệp 2"
+            MatchPhase.EXTRA_TIME_BREAK -> "Nghỉ chuyển hiệp phụ"
+            MatchPhase.EXTRA_TIME_FIRST -> if (isPaused) "Hiệp phụ 1 (Tạm dừng)" else "Hiệp phụ 1"
+            MatchPhase.EXTRA_TIME_SECOND -> if (isPaused) "Hiệp phụ 2 (Tạm dừng)" else "Hiệp phụ 2"
+            MatchPhase.PENALTY_SHOOTOUT -> "Loạt sút luân lưu"
             MatchPhase.FULL_TIME -> "Hết giờ"
         }
         val tierLabel = when (squadTier) {
@@ -1102,7 +1207,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             else -> ""
         }
         val replayPrefix = if (replayMode) "[XEM LẠI$tierLabel] " else if (tierLabel.isNotBlank()) "[$tierLabel] " else ""
-        val title = "$replayPrefix${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}"
+        val penLabel = if (wentToShootout) " (Pen $shootoutHomeGoals-$shootoutAwayGoals)" else ""
+        val title = "$replayPrefix${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}$penLabel"
         val detail = "Phút $currentMinuteLabel • $phaseVi • Đã thay $subsUsed/$MAX_SUBS"
         scoreboardCard.text = "$title\n$detail"
         scoreboardCard.contentDescription = "$title, $detail"
@@ -1562,9 +1668,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                     fixtureId = intlFixtureId,
                     homeGoals = homeGoals,
                     awayGoals = awayGoals,
-                    wentToShootout = false,
-                    shootoutHomeGoals = 0,
-                    shootoutAwayGoals = 0,
+                    wentToShootout = wentToShootout,
+                    shootoutHomeGoals = shootoutHomeGoals,
+                    shootoutAwayGoals = shootoutAwayGoals,
                     scorersHome = sh,
                     scorersAway = sa,
                     matchSeed = bundle.seed,
@@ -1593,7 +1699,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                         inboxState = inbox,
                         currentYear = inbox.currentYear,
                         currentMonth = inbox.currentMonth,
-                        currentDay = inbox.currentDay
+                        currentDay = inbox.currentDay,
+                        forcedInMatchInjuryKind = inMatchInjuryKinds[lp.playerId]
                     )
                     devEngine.recordMatchParticipation(lp.playerId, mins, lp.rating)
                 }
@@ -1659,6 +1766,30 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             }
             if (statRows.isNotEmpty()) {
                 CareerWorldDb.recordPlayerMatchStatsBatch(this, careerId, statRows)
+            }
+            if (intlFixtureId.isBlank() && squadTier == CareerWorldDb.TIER_FIRST) {
+                val dynEngine = DynamicsEngine(this, careerId)
+                val dynSt = dynEngine.loadState()
+                val resDelta = when {
+                    homeGoals > awayGoals -> 3
+                    homeGoals < awayGoals -> -3
+                    else -> 0
+                }
+                dynSt.atmosphere = (dynSt.atmosphere + resDelta).coerceIn(10, 100)
+                dynSt.cohesion = (dynSt.cohesion + if (homeGoals >= awayGoals) 1 else -1).coerceIn(15, 100)
+                for (lp in bundle.homePlayers) {
+                    if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
+                        val cur = dynSt.playerMoraleById[lp.playerId] ?: dynSt.atmosphere
+                        val pDelta = resDelta + when {
+                            lp.rating >= 7.5 -> 4
+                            lp.rating <= 5.8 -> -4
+                            else -> 0
+                        }
+                        dynSt.playerMoraleById[lp.playerId] = (cur + pDelta).coerceIn(10, 100)
+                    }
+                }
+                dynEngine.saveState(dynSt)
+                inbox.lockerMorale = dynSt.atmosphere
             }
             if (inbox.items.size != prevCount) {
                 nStore.save(inbox)

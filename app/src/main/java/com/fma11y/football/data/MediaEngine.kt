@@ -197,7 +197,7 @@ class MediaEngine(private val context: Context, private val careerId: String) {
     ) {
         val newsStore = NewsStore(context, careerId)
         val inbox = inboxStateOverride ?: newsStore.load()
-        inbox.news.add(
+        inbox.items.add(
             0,
             CareerNewsItem(
                 id = inbox.nextNewsId++,

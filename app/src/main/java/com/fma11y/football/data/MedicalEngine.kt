@@ -160,7 +160,8 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
         inboxState: CareerInboxState? = null,
         currentYear: Int = 2026,
         currentMonth: Int = 8,
-        currentDay: Int = 1
+        currentDay: Int = 1,
+        forcedInMatchInjuryKind: String? = null
     ): PlayerMedicalState {
         val min = minutesPlayed.coerceIn(1, 120)
         val current = getOrInitState(personId, false, currentEpochDay)
@@ -218,7 +219,7 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
             val relapseFactor = current.recurrenceCount * 0.006
             val prob = (0.012 + lowCondFactor + fatFactor + proneFactor + relapseFactor).coerceIn(0.008, 0.18)
 
-            if (rng.nextDouble() < prob) {
+            if (!forcedInMatchInjuryKind.isNullOrBlank() || rng.nextDouble() < prob) {
                 val entry = pickWeightedInjury(forMatch = true, rng = rng)
                 if (entry != null) {
                     val bonusPct = getClubMedicalBonusPct(clubId)

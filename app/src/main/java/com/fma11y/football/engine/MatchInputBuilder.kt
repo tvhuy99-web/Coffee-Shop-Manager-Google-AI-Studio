@@ -7,6 +7,9 @@ import com.fma11y.football.ai.AiMatchDirectives
 import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.MedicalEngine
+import com.fma11y.football.data.DynamicsEngine
+import com.fma11y.football.data.NewsStore
+import com.fma11y.football.data.SquadRegistrationEngine
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.model.PlayerMedicalState
 import com.fma11y.football.data.TacticsRepository
@@ -110,10 +113,38 @@ object MatchInputBuilder {
         }
         val awayInstructions = awayInstructionsOverride ?: awayPreset.instructions
 
-        val homeSquad = if (!customHomePlayerIds.isNullOrEmpty()) {
+        val currentYear = if (careerId.isNotBlank()) {
+            runCatching { NewsStore(context, careerId).load().currentYear }.getOrDefault(2026)
+        } else {
+            2026
+        }
+        val rawHomeSquad = if (!customHomePlayerIds.isNullOrEmpty()) {
             PlayerDatabase.getPlayersByIds(context, customHomePlayerIds)
         } else {
             PlayerDatabase.getSquadForClubByTier(context, homeClubId, squadTier)
+        }
+        val homeSquad = if (
+            careerId.isNotBlank() &&
+            !aiHomeManager &&
+            squadTier == CareerWorldDb.TIER_FIRST &&
+            customHomePlayerIds.isNullOrEmpty()
+        ) {
+            val reg = runCatching { SquadRegistrationEngine(context, careerId).loadState(currentYear) }.getOrNull()
+            if (reg != null && reg.registeredPlayerIds.size >= 11) {
+                val eligible = rawHomeSquad.filter { p ->
+                    p.id in reg.registeredPlayerIds || (currentYear - p.birthYear) <= 21
+                }
+                if (eligible.size >= 11) eligible else rawHomeSquad
+            } else {
+                rawHomeSquad
+            }
+        } else {
+            rawHomeSquad
+        }
+        val userDynamics = if (careerId.isNotBlank() && !aiHomeManager) {
+            runCatching { DynamicsEngine(context, careerId) }.getOrNull()
+        } else {
+            null
         }
         val awaySquad = if (!customAwayPlayerIds.isNullOrEmpty()) {
             PlayerDatabase.getPlayersByIds(context, customAwayPlayerIds)
@@ -144,7 +175,9 @@ object MatchInputBuilder {
             freeKickId = savedHomeTactic?.freeKickTakerId ?: -1,
             cornerId = savedHomeTactic?.cornerTakerId ?: -1,
             usedEngineIds = usedIds,
-            aiDirectives = homeDirectives
+            aiDirectives = homeDirectives,
+            currentYear = currentYear,
+            dynamicsEngine = userDynamics
         )
 
         val awayBuilt = buildTeamSnapshot(
@@ -162,7 +195,9 @@ object MatchInputBuilder {
             freeKickId = -1,
             cornerId = -1,
             usedEngineIds = usedIds,
-            aiDirectives = awayDirectives
+            aiDirectives = awayDirectives,
+            currentYear = currentYear,
+            dynamicsEngine = null
         )
 
         val officials = WorldExtraRepository.loadOfficials(context)
@@ -180,11 +215,28 @@ object MatchInputBuilder {
 
         val weatherPool = listOf(
             "CLEAR" to "Trời quang, nắng nhẹ",
-            "CLOUDY" to "Nhiều mây, mát mẻ",
-            "RAIN" to "Mưa nhẹ, mặt sân ướt",
-            "WINDY" to "Có gió khá mạnh"
+            "LIGHT_RAIN" to "Mưa nhẹ, mặt sân hơi ướt",
+            "HEAVY_RAIN" to "Mưa to, mặt sân trơn trượt",
+            "WINDY" to "Gió khá mạnh",
+            "HOT" to "Trời nắng nóng"
         )
         val (weatherCode, weatherVi) = weatherPool[rng.nextInt(weatherPool.size)]
+        val pitchQuality = when (weatherCode) {
+            "HEAVY_RAIN" -> "HEAVY"
+            "CLEAR" -> if (rng.nextInt(100) < 45) "EXCELLENT" else "GOOD"
+            else -> "GOOD"
+        }
+        val crowdIntensity = ((attendance * 100) / maxCap.coerceAtLeast(1)).coerceIn(35, 95)
+        val matchImportance = when {
+            !competitionContextLabel.isNullOrBlank() && (
+                competitionContextLabel.contains("Chung kết", ignoreCase = true) ||
+                competitionContextLabel.contains("World Cup", ignoreCase = true) ||
+                competitionContextLabel.contains("ASEAN", ignoreCase = true) ||
+                competitionContextLabel.contains("Cup", ignoreCase = true)
+            ) -> 85
+            knockoutRules -> 78
+            else -> 58
+        }
 
         val protocolVersion = NativeMatchBridge.safeProtocolVersion().let { if (it > 0) it else 4 }
         val inputObj = JSONObject().apply {
@@ -199,10 +251,14 @@ object MatchInputBuilder {
             put("aiAwayManager", true)
             put("matchEnvironment", JSONObject().apply {
                 put("weather", weatherCode)
-                put("pitchQuality", "GOOD")
-                put("windStrength", if (weatherCode == "WINDY") 55 else 18)
-                put("homeCrowdIntensity", 68)
-                put("matchImportance", 55)
+                put("pitchQuality", pitchQuality)
+                put("windStrength", when (weatherCode) {
+                    "WINDY" -> 58
+                    "HEAVY_RAIN" -> 38
+                    else -> 16
+                })
+                put("homeCrowdIntensity", crowdIntensity)
+                put("matchImportance", matchImportance)
             })
             put("refereeProfile", JSONObject().apply {
                 put("strictness", 45 + rng.nextInt(25))
@@ -282,7 +338,9 @@ object MatchInputBuilder {
         freeKickId: Int,
         cornerId: Int,
         usedEngineIds: MutableSet<String>,
-        aiDirectives: AiMatchDirectives? = null
+        aiDirectives: AiMatchDirectives? = null,
+        currentYear: Int = 2026,
+        dynamicsEngine: DynamicsEngine? = null
     ): Pair<JSONObject, MutableList<LivePlayerState>> {
         val activeCareerId = CareerWorldDb.getActiveCareerId()
         val medicalEngine = if (activeCareerId.isNotBlank()) MedicalEngine(context, activeCareerId) else null
@@ -368,7 +426,7 @@ object MatchInputBuilder {
 
             val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
             val medState = if (player.id > 0 && medicalEngine != null) medicalEngine.getOrInitState(player.id) else null
-            lineupJson.put(buildPlayerSnapshotJson(engId, player, detail, slotSpec, medState))
+            lineupJson.put(buildPlayerSnapshotJson(engId, player, detail, slotSpec, medState, currentYear, dynamicsEngine?.getPlayerMorale(player.id)))
             assignmentsJson.put(JSONObject().apply {
                 put("playerId", engId)
                 put("slotId", slotId)
@@ -395,7 +453,7 @@ object MatchInputBuilder {
             val engId = uniqueEngineId(sidePrefix, player.id, usedEngineIds)
             val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
             val medState = if (player.id > 0 && medicalEngine != null) medicalEngine.getOrInitState(player.id) else null
-            benchJson.put(buildPlayerSnapshotJson(engId, player, detail, null, medState))
+            benchJson.put(buildPlayerSnapshotJson(engId, player, detail, null, medState, currentYear, dynamicsEngine?.getPlayerMorale(player.id)))
             livePlayers.add(
                 LivePlayerState(
                     playerId = player.id,
@@ -436,10 +494,14 @@ object MatchInputBuilder {
             put("teamInstructions", teamInstructionsJson)
             put("slotInstructions", slotInstructionsJson)
             put("setPiecePlan", setPiecePlan)
+            val dynState = dynamicsEngine?.loadState()
+            val cohesionVal = (dynState?.cohesion ?: 65).coerceIn(20, 100)
+            val confidenceVal = (dynState?.atmosphere ?: 65).coerceIn(20, 100)
+            val familiarityVal = (68 + (cohesionVal - 50) / 3).coerceIn(45, 95)
             put("collectiveState", JSONObject().apply {
-                put("cohesion", 65)
-                put("systemFamiliarity", 70)
-                put("confidence", 65)
+                put("cohesion", cohesionVal)
+                put("systemFamiliarity", familiarityVal)
+                put("confidence", confidenceVal)
             })
             if (aiDirectives != null) {
                 put("aiCoachProfile", JSONObject().apply {
@@ -473,12 +535,14 @@ object MatchInputBuilder {
         summary: PlayerSummary,
         detail: PlayerDetail?,
         slotSpec: CmSlotSpec?,
-        medicalState: PlayerMedicalState? = null
+        medicalState: PlayerMedicalState? = null,
+        currentYear: Int = 2026,
+        moraleOverride: Int? = null
     ): JSONObject {
         val attrBlob = detail?.attributes ?: ByteArray(0)
         val persBlob = detail?.personality ?: ByteArray(0)
         val (attrsJson, prefFoot, weakFoot) = convertPlayerAttributes(attrBlob, persBlob, summary.ca)
-        val age = (2026 - summary.birthYear).coerceIn(16, 44)
+        val age = (currentYear - summary.birthYear).coerceIn(16, 44)
         val primaryPos = when {
             slotSpec != null && (slotSpec.posCode and 127) == 1 -> "GK"
             summary.positionLabelVi.startsWith("TM") -> "GK"
@@ -491,7 +555,13 @@ object MatchInputBuilder {
             put("displayName", summary.displayName)
             put("attributes", attrsJson)
             put("condition", (medicalState?.condition ?: 96).coerceIn(20, 100))
-            put("morale", 70)
+            val jumpVal = if (19 < attrBlob.size) (attrBlob[19].toInt() and 0xFF).coerceIn(1, 20) else 11
+            val heightBase = when (primaryPos) {
+                "GK" -> 185 + (jumpVal / 3) + (summary.id.and(3))
+                "DEF" -> 179 + (jumpVal / 2) + (summary.id.and(3))
+                else -> 171 + (jumpVal / 2) + (summary.id.and(5))
+            }.coerceIn(166, 201)
+            put("morale", (moraleOverride ?: 70).coerceIn(15, 100))
             put("form", (medicalState?.sharpness ?: 75).coerceIn(20, 100))
             put("age", age)
             put("injured", medicalState?.isInjured ?: false)
@@ -500,7 +570,7 @@ object MatchInputBuilder {
             put("secondaryPosition", "")
             put("preferredFoot", prefFoot)
             put("weakFoot", weakFoot.coerceIn(1, 5))
-            put("heightCm", 180)
+            put("heightCm", heightBase)
         }
     }
 

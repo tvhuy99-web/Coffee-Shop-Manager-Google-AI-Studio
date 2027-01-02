@@ -30,7 +30,8 @@ data class MatchEventMetadata(
     val cause: String = "",
     val goalkeeper: String = "",
     val injuryKind: String = "",
-    val addedMinutes: Int? = null
+    val addedMinutes: Int? = null,
+    val xg: Double? = null
 ) {
     companion object {
         fun fromJson(obj: JSONObject?): MatchEventMetadata {
@@ -38,6 +39,8 @@ data class MatchEventMetadata(
             val extra = obj.optJSONObject("extra")
             val added = extra?.optString("addedMinutes", "")?.toIntOrNull()
                 ?: extra?.optString("added_minutes", "")?.toIntOrNull()
+                ?: extra?.optString("addedSeconds", "")?.toIntOrNull()?.let { ((it + 30) / 60).coerceAtLeast(1) }
+                ?: extra?.optString("addedMs", "")?.toIntOrNull()?.let { ((it + 30000) / 60000).coerceAtLeast(1) }
             return MatchEventMetadata(
                 escapedPressure = obj.optBoolean("escapedPressure", false),
                 overload = obj.optBoolean("overload", false),
@@ -57,7 +60,8 @@ data class MatchEventMetadata(
                 cause = obj.optString("cause", ""),
                 goalkeeper = obj.optString("goalkeeper", ""),
                 injuryKind = obj.optString("injuryKind", ""),
-                addedMinutes = added
+                addedMinutes = added,
+                xg = if (obj.has("xg") && !obj.isNull("xg")) obj.optDouble("xg") else null
             )
         }
     }
@@ -83,6 +87,7 @@ data class MatchEventPayload(
             2 -> if (elapsedMin > 45) "90+${elapsedMin - 45}" else (45 + elapsedMin).coerceIn(46, 90).toString()
             3 -> if (elapsedMin > 15) "105+${elapsedMin - 15}" else (90 + elapsedMin).coerceIn(91, 105).toString()
             4 -> if (elapsedMin > 15) "120+${elapsedMin - 15}" else (105 + elapsedMin).coerceIn(106, 120).toString()
+            5 -> "Luân lưu"
             else -> totalMin.toString()
         }
     }
