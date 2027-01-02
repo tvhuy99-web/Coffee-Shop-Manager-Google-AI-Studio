@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "teamMeetingCooldownDays": 21,
+  "leaderRippleMultiplier": 3.0,
+  "highlyInfluentialRippleMultiplier": 1.8,
+  "concernScanIntervalDays": 7,
+  "promiseDurationsDays": {
+    "PLAYING_TIME": 60,
+    "NEW_CONTRACT": 45,
+    "REDUCE_TRAINING": 30,
+    "LEAGUE_FINISH": 90
+  },
+  "moraleLabels": {
+    "superb": 85,
+    "veryGood": 72,
+    "good": 58,
+    "okay": 44,
+    "poor": 30
+  }
+}

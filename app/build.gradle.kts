@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.29.0-staff-management"
+        versionCode = 25
+        versionName = "0.30.0-dynamics-promises"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

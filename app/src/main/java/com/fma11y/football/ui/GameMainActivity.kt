@@ -26,6 +26,7 @@ import com.fma11y.football.data.FinanceEngine
 import com.fma11y.football.data.InternationalTournamentEngine
 import com.fma11y.football.data.JobMarketEngine
 import com.fma11y.football.data.ScoutingEngine
+import com.fma11y.football.data.DynamicsEngine
 import com.fma11y.football.data.StaffManagementEngine
 import com.fma11y.football.data.SeasonRolloverEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
@@ -392,6 +393,11 @@ class GameMainActivity : AppCompatActivity() {
                 openStaffCenter()
             }
         )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Phòng thay đồ & Tương tác", R.color.bg_surface) {
+                openDynamicsCenter()
+            }
+        )
         return layout
     }
 
@@ -559,6 +565,11 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Phòng thay đồ & Tương tác", R.color.bg_surface) {
+                openDynamicsCenter()
+            }
+        )
+        layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_last_match), R.color.bg_surface) {
                 openLastMatchReport()
             }
@@ -627,6 +638,19 @@ class GameMainActivity : AppCompatActivity() {
             putExtra(ScoutingCenterActivity.EXTRA_DAY, inboxState.currentDay)
             putExtra(ScoutingCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
             putExtra(ScoutingCenterActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
+    }
+
+    private fun openDynamicsCenter(initialTab: Int = 0) {
+        val intent = Intent(this, DynamicsCenterActivity::class.java).apply {
+            putExtra(DynamicsCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(DynamicsCenterActivity.EXTRA_CLUB_ID, resolveUserClubId())
+            putExtra(DynamicsCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(DynamicsCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(DynamicsCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(DynamicsCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+            putExtra(DynamicsCenterActivity.EXTRA_INITIAL_TAB, initialTab)
         }
         startActivity(intent)
     }
@@ -705,6 +729,7 @@ class GameMainActivity : AppCompatActivity() {
         val jobEngine = JobMarketEngine(this, cid)
         val intlEngine = InternationalTournamentEngine(this, cid)
         val staffEngine = StaffManagementEngine(this, cid)
+        val dynamicsEngine = DynamicsEngine(this, cid)
         val rolloverEngine = SeasonRolloverEngine(this, cid)
 
         for (step in 1..maxDays) {
@@ -759,6 +784,7 @@ class GameMainActivity : AppCompatActivity() {
             scoutEngine.runDailyScoutingTick(clubId, userSeasonState, leagueEngine, finEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
             intlEngine.runDailyInternationalTick(career, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, autoSimUserMatch = true)
             staffEngine.runDailyStaffTick(clubId, userSeasonState, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            dynamicsEngine.runDailyDynamicsTick(clubId, userSeasonState, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
             val jobOut = jobEngine.runDailyJobTick(career, clubId, userSeasonState, leagueEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
             if (jobOut.userSacked) {
                 careerStore.loadAll().firstOrNull { it.id == cid }?.let { career = it }
@@ -892,6 +918,11 @@ Lý do dừng: $stopReason"
         layout.addView(
             TalkBackHelpers.makeActionButton(this, "Ban huấn luyện & Phân công", R.color.bg_surface) {
                 openStaffCenter()
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Phòng thay đồ & Tương tác", R.color.bg_surface) {
+                openDynamicsCenter()
             }
         )
         layout.addView(
@@ -1256,6 +1287,15 @@ Lý do dừng: $stopReason"
         )
         StaffManagementEngine(this, career?.id ?: "").runDailyStaffTick(
             userClubId = clubId,
+            seasonState = userSeasonState,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
+        )
+        DynamicsEngine(this, career?.id ?: "").runDailyDynamicsTick(
+            clubId = clubId,
             seasonState = userSeasonState,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,

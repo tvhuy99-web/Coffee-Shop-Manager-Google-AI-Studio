@@ -582,6 +582,16 @@ Nhược điểm:
             actions.add("Chào bán / chào mượn cho CLB khác" to { showOfferToClubsDialog(d) })
             actions.add("Nói chuyện với cầu thủ" to { showTalkToPlayerDialog(d) })
             actions.add("Kỷ luật cầu thủ" to { showDisciplineDialog(d) })
+            actions.add("Phòng thay đồ, Thứ bậc & Lời hứa" to {
+                val i = Intent(this, DynamicsCenterActivity::class.java).apply {
+                    putExtra(DynamicsCenterActivity.EXTRA_CAREER_ID, careerId)
+                    putExtra(DynamicsCenterActivity.EXTRA_CLUB_ID, userClubId)
+                    putExtra(DynamicsCenterActivity.EXTRA_YEAR, currentYear)
+                    putExtra(DynamicsCenterActivity.EXTRA_MONTH, currentMonth)
+                    putExtra(DynamicsCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay)
+                }
+                startActivity(i)
+            })
             val onLeave = playerState.isOnLeave(s.id)
             actions.add(
                 (if (onLeave) "Gọi trở lại từ kỳ nghỉ phép" else "Cho nghỉ phép 2 tuần") to {
