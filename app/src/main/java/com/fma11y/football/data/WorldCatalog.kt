@@ -191,8 +191,4 @@ object WorldCatalog {
         return clubMap["c_$clubId"]?.name ?: "Câu lạc bộ #$clubId"
     }
 
-    fun findClubIntIdByRoleSummary(roleSummary: String): Int {
-        val exact = _clubs.firstOrNull { roleSummary.contains(it.name, ignoreCase = true) }
-        return exact?.id?.removePrefix("c_")?.toIntOrNull() ?: -1
-    }
 }

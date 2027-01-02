@@ -49,14 +49,10 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
         }
     }
 
-    private fun stateKey(clubId: Int): String = if (clubId > 0) "finance_state_$clubId" else "finance_state"
+    private fun stateKey(clubId: Int): String = "finance_state_$clubId"
 
     fun loadState(clubId: Int): ClubFinanceState {
-        val key = stateKey(clubId)
-        val raw = prefs.getString(key, null) ?: run {
-            val legacyOwner = prefs.getInt("finance_legacy_club_id", -1)
-            if (legacyOwner == -1 || legacyOwner == clubId) prefs.getString("finance_state", null) else null
-        }
+        val raw = if (clubId > 0) prefs.getString(stateKey(clubId), null) else null
         val st = if (!raw.isNullOrBlank()) {
             runCatching { ClubFinanceState.fromJson(JSONObject(raw)) }.getOrNull() ?: ClubFinanceState()
         } else {
@@ -82,15 +78,8 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
     }
 
     fun saveState(state: ClubFinanceState, clubId: Int) {
-        val editor = prefs.edit()
-        val json = state.toJson().toString()
-        if (clubId > 0) {
-            editor.putString(stateKey(clubId), json)
-            if (prefs.getInt("finance_legacy_club_id", -1) == -1) {
-                editor.putInt("finance_legacy_club_id", clubId)
-            }
-        }
-        editor.putString("finance_state", json).apply()
+        if (clubId <= 0) return
+        prefs.edit().putString(stateKey(clubId), state.toJson().toString()).apply()
     }
 
     fun getTransferBudgetGbp(clubId: Int): Long {

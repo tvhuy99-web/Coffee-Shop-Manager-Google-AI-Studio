@@ -88,14 +88,13 @@ class MainActivity : BaseScreenActivity() {
     }
 
     private fun showCareerDetailDialog(career: SavedCareerSummary) {
-        val realText = if (career.useRealPlayers) "Bật" else "Tắt"
         val maskText = if (career.attributeMasking) "Bật" else "Tắt"
         val details = buildString {
             append("Huấn luyện viên: ${career.managerFullName} (${career.managerNationality})\n")
             append("Vai trò: ${career.roleSummary}\n")
             append("Mùa giải: ${career.season}\n")
             append("Giải đấu nạp: ${career.leaguesSummary}\n")
-            append("Cầu thủ thật: $realText, Ẩn chỉ số: $maskText")
+            append("Ẩn chỉ số: $maskText")
         }
         AlertDialog.Builder(this)
             .setTitle(career.saveName)

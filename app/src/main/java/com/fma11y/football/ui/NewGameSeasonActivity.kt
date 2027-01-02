@@ -42,14 +42,6 @@ class NewGameSeasonActivity : BaseScreenActivity() {
         container.addView(
             TalkBackHelpers.makeSwitchRow(
                 this,
-                getString(R.string.ng_use_real_players),
-                draft.useRealPlayers
-            ) { draft.useRealPlayers = it }
-        )
-
-        container.addView(
-            TalkBackHelpers.makeSwitchRow(
-                this,
                 getString(R.string.ng_attribute_masking),
                 draft.attributeMasking
             ) { draft.attributeMasking = it }

@@ -274,7 +274,7 @@ class SettingsStore(private val context: Context) {
     }
 
     private fun isCareerDbFileName(name: String): Boolean {
-        return name.startsWith("fm_a11y_world_") || name.startsWith("fm_career_")
+        return name.startsWith("fm_a11y_world_")
     }
 
     fun exportSavesArchive(destinationUri: Uri): Boolean {

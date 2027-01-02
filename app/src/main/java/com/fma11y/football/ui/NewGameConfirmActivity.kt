@@ -41,13 +41,12 @@ class NewGameConfirmActivity : BaseScreenActivity() {
         )
 
         val leaguesText = buildLeaguesText()
-        val realPlayersText = if (draft.useRealPlayers) "Bật" else "Tắt"
         val maskingText = if (draft.attributeMasking) "Bật" else "Tắt"
         container.addView(
             TalkBackHelpers.makeInfoCard(
                 this,
                 "Thế giới game",
-                "Mùa giải: ${draft.season}. Cầu thủ thật: $realPlayersText. Ẩn chỉ số: $maskingText. Giải đấu nạp: $leaguesText."
+                "Mùa giải: ${draft.season}. Ẩn chỉ số: $maskingText. Giải đấu nạp: $leaguesText."
             )
         )
 
@@ -148,7 +147,6 @@ class NewGameConfirmActivity : BaseScreenActivity() {
             season = draft.season,
             roleSummary = roleSummary,
             leaguesSummary = leaguesSummary,
-            useRealPlayers = draft.useRealPlayers,
             attributeMasking = draft.attributeMasking,
             createdAtMillis = System.currentTimeMillis(),
             clubId = if (draft.startRoleMode == StartRoleMode.CLUB) draft.selectedClubId.removePrefix("c_").toIntOrNull() ?: -1 else -1,

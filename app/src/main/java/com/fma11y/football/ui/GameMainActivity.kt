@@ -290,9 +290,7 @@ class GameMainActivity : AppCompatActivity() {
     }
 
     private fun resolveUserClubId(): Int {
-        val c = career ?: return -1
-        if (c.clubId > 0) return c.clubId
-        return WorldCatalog.findClubIntIdByRoleSummary(c.roleSummary)
+        return career?.clubId?.takeIf { it > 0 } ?: -1
     }
 
     private fun openSquadMode(mode: String) {

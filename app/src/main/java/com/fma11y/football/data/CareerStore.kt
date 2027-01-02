@@ -25,7 +25,6 @@ class CareerStore(context: Context) {
                     season = obj.optString("season"),
                     roleSummary = obj.optString("roleSummary"),
                     leaguesSummary = obj.optString("leaguesSummary"),
-                    useRealPlayers = obj.optBoolean("useRealPlayers", true),
                     attributeMasking = obj.optBoolean("attributeMasking", true),
                     createdAtMillis = obj.optLong("createdAtMillis", 0L),
                     clubId = obj.optInt("clubId", -1),
@@ -77,7 +76,6 @@ class CareerStore(context: Context) {
                     put("season", item.season)
                     put("roleSummary", item.roleSummary)
                     put("leaguesSummary", item.leaguesSummary)
-                    put("useRealPlayers", item.useRealPlayers)
                     put("attributeMasking", item.attributeMasking)
                     put("createdAtMillis", item.createdAtMillis)
                     put("clubId", item.clubId)
