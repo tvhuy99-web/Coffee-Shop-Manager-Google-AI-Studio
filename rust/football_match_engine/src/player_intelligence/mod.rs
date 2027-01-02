@@ -11,7 +11,7 @@ mod on_ball;
 
 pub(crate) use crate::v4::pi_adapter::pass_forecast;
 pub(crate) use crate::v4::pi_adapter::tackle::evaluate_tackle;
-pub(crate) use defensive::{assign_defense, DefensiveRole, DefenderObservation, DefensiveIntent};
+pub(crate) use defensive::{assign_defense, assign_defense_with_tight_marking, DefensiveRole, DefenderObservation, DefensiveIntent};
 pub(crate) use support::{
     ObservedPlayer, SupportObservation, select_coordinated_support_target, count_open_outlets,
 };

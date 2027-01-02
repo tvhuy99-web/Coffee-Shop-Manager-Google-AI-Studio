@@ -14,4 +14,5 @@ pub struct DecisionObservation<'a> {
     pub team_cohesion: u8, pub system_familiarity: u8,
     pub slot_passing_risk: u8, pub slot_crossing_tendency: u8,
     pub slot_dribbling_tendency: u8, pub slot_shooting_tendency: u8,
+    pub wall_pass_partner_idx: Option<usize>,
 }

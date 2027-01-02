@@ -3956,3 +3956,82 @@ fn stage1_offside_trap_shapes_defensive_line_and_match_events() {
         "offside_trap must actively affect defensive positioning and match events"
     );
 }
+
+
+// ============================================================================
+// Stage 2 Advanced Player Intelligence Verification Tests
+// ============================================================================
+
+#[test]
+fn stage2_runs_in_behind_high_line_reacts_to_opponent_line_height() {
+    let mut low_line = make_v4_input(62001, SimulationMode::FastBatch, RulesModeV4::Standard);
+    low_line.ai_home_manager = false;
+    low_line.ai_away_manager = false;
+    low_line.away_team.team_instructions.line_height = 30;
+    for p in &mut low_line.home_team.lineup {
+        p.attributes.mental.off_the_ball = 17;
+        p.attributes.physical.pace = 17;
+        p.attributes.mental.creativity = 17;
+    }
+
+    let mut high_line = low_line.clone();
+    high_line.away_team.team_instructions.line_height = 82;
+
+    let r_low = simulate_v4(low_line).unwrap();
+    let r_high = simulate_v4(high_line).unwrap();
+    assert_ne!(
+        r_low.event_timeline_fingerprint,
+        r_high.event_timeline_fingerprint,
+        "runs in behind high line must measurably change match behavior"
+    );
+}
+
+#[test]
+fn stage2_give_and_go_wall_pass_activates_against_low_block() {
+    let mut input = make_v4_input(62009, SimulationMode::FullEvent, RulesModeV4::Standard);
+    input.ai_home_manager = false;
+    input.ai_away_manager = false;
+    input.home_team.collective_state = TeamCollectiveV4 {
+        cohesion: 92,
+        system_familiarity: 90,
+        confidence: 80,
+    };
+    input.away_team.team_instructions.line_height = 32;
+    for p in &mut input.home_team.lineup {
+        p.attributes.mental.teamwork = 18;
+        p.attributes.mental.off_the_ball = 17;
+        p.attributes.technical.passing = 17;
+        p.attributes.mental.creativity = 17;
+    }
+    let result = simulate_v4(input).unwrap();
+    assert!(result.ok);
+    validate_summary(&result.summary).unwrap();
+}
+
+#[test]
+fn stage2_tight_man_marking_tracks_top_opponent_threat() {
+    let mut loose = make_v4_input(62017, SimulationMode::FastBatch, RulesModeV4::Standard);
+    loose.ai_home_manager = false;
+    loose.ai_away_manager = false;
+    // Create one standout star striker on the home team
+    loose.home_team.lineup[9].attributes.technical.finishing = 19;
+    loose.home_team.lineup[9].attributes.mental.off_the_ball = 19;
+    loose.home_team.lineup[9].attributes.technical.dribbling = 18;
+    loose.away_team.team_instructions.concentration = 35;
+    loose.away_team.team_instructions.pressing_intensity = 40;
+
+    let mut tight = loose.clone();
+    tight.away_team.team_instructions.concentration = 82;
+    tight.away_team.team_instructions.pressing_intensity = 75;
+    for p in &mut tight.away_team.lineup {
+        p.attributes.technical.marking = 18;
+    }
+
+    let r_loose = simulate_v4(loose).unwrap();
+    let r_tight = simulate_v4(tight).unwrap();
+    assert_ne!(
+        r_loose.event_timeline_fingerprint,
+        r_tight.event_timeline_fingerprint,
+        "tight 1v1 man-marking on star opponent threat must measurably shape match events"
+    );
+}

@@ -1,5 +1,5 @@
 use crate::rng::DeterministicRng;
-use crate::player_intelligence::{select_movement_target, MovementObservation, ObservedPlayer, SupportObservation, select_coordinated_support_target, assign_defense, DefenderObservation, DefensiveIntent};
+use crate::player_intelligence::{select_movement_target, MovementObservation, ObservedPlayer, SupportObservation, select_coordinated_support_target, assign_defense_with_tight_marking, DefenderObservation, DefensiveIntent};
 use crate::v4::attributes::{normalize_attr, PlayerAttributes};
 use crate::v4::ball_play::offside_reference_progress_m;
 use crate::v4::input::{MatchInputV4, TeamInstructionsV4};
@@ -218,6 +218,13 @@ pub(crate) fn advance_off_ball_movement_with_report(
 
         let slot_instr = state.slot_instructions_for(side, state.players[idx].slot_id.as_str());
         let sys_fam = state.team_state(side).collective.system_familiarity;
+        let opp_line_height = state.active_instructions(side.opposite()).line_height;
+        let ts_own = state.team_state(side);
+        let is_give_and_go_runner = in_poss
+            && !is_gk
+            && idx != carrier_idx
+            && ts_own.last_passer_idx == Some(idx)
+            && state.des_clock.sim_time_ms.saturating_sub(ts_own.last_pass_time_ms) <= 3200;
         let target = select_movement_target(MovementObservation {
             is_carrier: idx == carrier_idx,
             is_gk, in_poss, side, phase,
@@ -231,6 +238,8 @@ pub(crate) fn advance_off_ball_movement_with_report(
             slot_support_distance: slot_instr.map_or(50, |s| s.support_distance),
             slot_roaming: slot_instr.map_or(50, |s| s.roaming),
             slot_defensive_aggression: slot_instr.map_or(50, |s| s.defensive_aggression),
+            opponent_line_height: opp_line_height,
+            is_give_and_go_runner,
         }, rng);
 
         targets[idx]=Some(target);
@@ -274,11 +283,28 @@ pub(crate) fn advance_off_ball_movement_with_report(
                     speed:player_max_speed_mps(attrs,p),work:normalize_attr(attrs.mental.work_rate),
                     reading:normalize_attr(attrs.mental.positioning)*0.45+normalize_attr(attrs.mental.anticipation)*0.35
                         +normalize_attr(attrs.mental.teamwork)*0.20,
-                    energy:(p.fatigue.aerobic*0.6+p.fatigue.anaerobic*0.4)/100.0}
+                    energy:(p.fatigue.aerobic*0.6+p.fatigue.anaerobic*0.4)/100.0,
+                    marking:normalize_attr(attrs.technical.marking)}
             }).collect();
-        assign_defense(side,ball_xy,carrier_idx,&observed,&candidates,
+        // Stage 2C: Identify top 1-2 opponent attacking threats for tight 1v1 man-marking
+        let tight_marking_enabled = ti.concentration >= 58 || ti.pressing_intensity >= 60;
+        let mut threat_targets: Vec<(usize, f32)> = Vec::new();
+        if tight_marking_enabled {
+            let mut att_threats: Vec<(usize, f32)> = state.players.iter().enumerate()
+                .filter(|(_, p)| p.on_pitch && !p.sent_off && !p.is_goalkeeper && p.side == possession_side)
+                .map(|(idx, p)| (idx, player_attrs(state, p).attacking_composite()))
+                .collect();
+            att_threats.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            for (idx, comp) in att_threats.into_iter().take(2) {
+                if comp >= 0.55 {
+                    threat_targets.push((idx, ((comp - 0.45) * 0.80).clamp(0.10, 0.45)));
+                }
+            }
+        }
+        assign_defense_with_tight_marking(side,ball_xy,carrier_idx,&observed,&candidates,
             ti.pressing_intensity as f32/100.0,
-            state.team_state(side).phase==crate::v4::state::TacticalPhaseV4::DefensiveTransition)
+            state.team_state(side).phase==crate::v4::state::TacticalPhaseV4::DefensiveTransition,
+            &threat_targets, tight_marking_enabled)
     }else{Vec::new()};
     for a in &defense {targets[a.idx]=Some(a.target);}
 

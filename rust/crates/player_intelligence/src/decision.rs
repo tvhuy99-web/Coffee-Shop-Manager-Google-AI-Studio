@@ -132,6 +132,25 @@ fn collect_pass_candidates(
             slot_pass_risk_bias
         } else { 0.0 };
         let safe_recycle = 0.008 * time_wasting * (1.0 - target_pressure);
+        // Stage 2A: Runs in behind a high defensive line reward incisive through/long balls
+        let behind_line_bonus = if def_ti >= 58 && matches!(kind, PassKindV4::Through | PassKindV4::Long) {
+            offside_line.map_or(0.0, |line| {
+                let gap = line - mate_progress;
+                if line <= 84.0 && (0.2..=4.8).contains(&gap) {
+                    (0.012 + 0.014 * vision) * ((def_ti as f32 - 50.0).max(0.0) / 50.0)
+                } else { 0.0 }
+            })
+        } else { 0.0 };
+        // Stage 2B: Give-and-Go (wall pass) return to the previous passer who sprinted forward
+        let wall_pass_bonus = if state.wall_pass_partner_idx == Some(t_idx)
+            && progress_gain >= 3.0
+            && dist_m <= 22.0
+            && matches!(kind, PassKindV4::Short | PassKindV4::Through)
+        {
+            let low_block_mult = if def_ti <= 52 { 1.35 } else { 1.0 };
+            let coh_scale = 0.75 + (state.team_cohesion as f32 / 100.0) * 0.50;
+            (0.014 + 0.012 * teamwork + 0.008 * vision) * coh_scale * low_block_mult
+        } else { 0.0 };
         let gk_cost = if mate.is_goalkeeper && carrier_progress > 35.0 { 0.025 } else { 0.0 };
         let offside_penalty = offside_line.map_or(0.0, |line| {
             let beyond_m = (mate_progress - line - 0.001).max(0.0);
@@ -139,9 +158,10 @@ fn collect_pass_candidates(
                 (0.25 + 0.75 * (beyond_m / 3.0).min(1.0)) * (0.12 + 0.54 * timing_awareness)
             }
         });
+        let success = if wall_pass_bonus > 0.0 { (success + 0.04).clamp(0.06, 0.98) } else { success };
         let utility = ActionValue {
             success,
-            benefit: destination + support + transition + cross_option + safe_recycle,
+            benefit: destination + support + transition + cross_option + safe_recycle + behind_line_bonus + wall_pass_bonus,
             loss: (loss + turnover_cost(mate_progress)) * 0.5,
             cost: urgency * (0.003 + dist_m / 20.0 * 0.004) + gk_cost + offside_penalty,
         }.expected() - current_value;
@@ -396,6 +416,7 @@ pub fn decide_with_forecast(
         }
     }
 
+    let is_wall_pass_return = matches!(best_action, PlannedActionV4::Pass { target_idx, .. } if state.wall_pass_partner_idx == Some(target_idx));
     let is_one_touch = evaluate_one_touch_intent(
         &best_action,
         attrs,
@@ -403,7 +424,7 @@ pub fn decide_with_forecast(
         ti.tempo,
         ti.time_wasting,
         rng,
-    );
+    ) || (is_wall_pass_return && (rng.next_double() as f32) < (0.45 + normalize_attr(attrs.mental.teamwork) * 0.30));
 
     let base_delay_ms = forecast.reaction_delay(
         attrs,

@@ -15,6 +15,7 @@ pub struct DefenderObservation<'a> {
     pub work:f32,
     pub reading:f32,
     pub energy:f32,
+    pub marking:f32,
 }
 
 #[derive(Debug,Clone,Copy)]
@@ -51,10 +52,19 @@ fn choose<'a>(defenders:&'a [DefenderObservation<'a>],target:Vec2,used:&[Defensi
 pub fn assign_defense(def_side:TeamSideV4,ball:Vec2,carrier:usize,
     players:&[ObservedPlayer],defenders:&[DefenderObservation<'_>],
     intensity:f32,transition:bool)->Vec<DefensiveIntent> {
+    assign_defense_with_tight_marking(def_side,ball,carrier,players,defenders,intensity,transition,&[],false)
+}
+
+/// Extended defensive assignment supporting tight 1v1 man-marking on designated
+/// high-threat attackers (`tight_mark_targets`: `(player_idx, threat_boost)`).
+pub fn assign_defense_with_tight_marking(def_side:TeamSideV4,ball:Vec2,carrier:usize,
+    players:&[ObservedPlayer],defenders:&[DefenderObservation<'_>],
+    intensity:f32,transition:bool,
+    tight_mark_targets:&[(usize,f32)],tight_marking_enabled:bool)->Vec<DefensiveIntent> {
     let press=intensity.clamp(0.0,1.0);
     let dir=if def_side==TeamSideV4::Home{-1.0}else{1.0};
     let own_goal=Vec2::new(if def_side==TeamSideV4::Home{0.0}else{105.0},34.0);
-    let mut result=Vec::with_capacity(3);
+    let mut result=Vec::with_capacity(4);
     // Jockeying is NOT a tackle. Keep a body/ball safety gap outside
     // ordinary foot reach. A separate, committed contact path is required
     // to enter tackling range. This is a geometric modeling assumption,
@@ -97,11 +107,58 @@ pub fn assign_defense(def_side:TeamSideV4,ball:Vec2,carrier:usize,
             result.push(DefensiveIntent{idx:p.idx,target,role:DefensiveRole::Cover,marked_idx:None});
         }
     }
+    // Stage 2C: Tight 1v1 man-marking on designated opponent key threats before
+    // general regional marking, keeping a tighter 1.1m goal-side shadow.
+    if tight_marking_enabled && !tight_mark_targets.is_empty() {
+        assign_tight_man_marks(def_side,ball,carrier,players,defenders,press,transition,tight_mark_targets,&mut result);
+    }
     // Regional marking is an additional responsibility for players not
-    // already pressing, screening or covering. No extra defender is
-    // created; only an existing shape destination can be replaced.
+    // already pressing, screening, covering or tight-marking. No extra defender
+    // is created; only an existing shape destination can be replaced.
     assign_regional_marks(def_side,ball,carrier,players,defenders,press,transition,&mut result);
     result
+}
+
+/// Assigns tight 1v1 goal-side man-marking (1.1m cushion) to designated key
+/// attacking threats when a capable marker is within an extended tactical band.
+fn assign_tight_man_marks(def_side:TeamSideV4,ball:Vec2,carrier:usize,
+    players:&[ObservedPlayer],defenders:&[DefenderObservation<'_>],
+    press:f32,transition:bool,tight_mark_targets:&[(usize,f32)],
+    result:&mut Vec<DefensiveIntent>) {
+    let att=def_side.opposite();
+    let own_goal=Vec2::new(if def_side==TeamSideV4::Home{0.0}else{105.0},34.0);
+    let base_zone=9.5+4.5*press;
+    let base_reach=13.0+5.5*press;
+    for &(threat_idx,threat_boost) in tight_mark_targets {
+        if threat_idx==carrier || result.iter().any(|a|a.marked_idx==Some(threat_idx)) {continue;}
+        let Some(r)=players.iter().find(|p|p.idx==threat_idx && p.side==att && !p.is_gk) else {continue;};
+        if ball.distance(r.pos)>42.0 {continue;}
+        // Tight shadow: 1.1m goal-side denies turn space and raises local pressure
+        let target=toward(r.pos,own_goal,1.1);
+        if result.iter().any(|a|a.target.distance(target)<2.2){continue;}
+        let mut best:Option<(usize,f32,&str)>=None;
+        for p in defenders {
+            if result.iter().any(|a|a.idx==p.idx){continue;}
+            let mark_skill=p.marking.clamp(0.0,1.0);
+            let zone=base_zone*(0.85+0.35*mark_skill);
+            let reach=base_reach*(0.85+0.30*mark_skill);
+            let deviation=p.shape.distance(target);
+            let travel=p.pos.distance(target);
+            if deviation>zone || travel>reach {continue;}
+            let benefit=(0.55+threat_boost.clamp(0.0,0.45))*(0.50+0.35*mark_skill+0.15*p.reading);
+            let cost=0.14+0.24*deviation/zone+0.14*travel/reach
+                +0.12*(1.0-p.energy)+if transition{0.06}else{0.0};
+            let score=benefit-cost;
+            if score<=0.0 {continue;}
+            if best.as_ref().map_or(true,|(_,old,id)|score>*old+1e-6 ||
+                ((score-*old).abs()<=1e-6 && p.id<*id)) {
+                best=Some((p.idx,score,p.id));
+            }
+        }
+        if let Some((idx,_,_))=best {
+            result.push(DefensiveIntent{idx,target,role:DefensiveRole::Mark,marked_idx:Some(threat_idx)});
+        }
+    }
 }
 
 /// Mark the goal-side shoulder of an unassigned threat inside a defender's
@@ -160,7 +217,7 @@ mod tests {
     use super::*;
     fn defender(idx:usize,id:&str,x:f32,y:f32)->DefenderObservation<'_>{
         let pos=Vec2::new(x,y);
-        DefenderObservation{idx,id,pos,shape:pos,speed:6.0,work:0.8,reading:0.8,energy:0.9}
+        DefenderObservation{idx,id,pos,shape:pos,speed:6.0,work:0.8,reading:0.8,energy:0.9,marking:0.8}
     }
     #[test]
     fn pi_defense_assigns_distinct_press_screen_and_cover(){
@@ -205,6 +262,26 @@ mod tests {
         assign_regional_marks(TeamSideV4::Away,ball,0,&players,&defenders,0.86,false,&mut already);
         assert_eq!(already.len(),2);
         assert_eq!(already[1].marked_idx,Some(5));
+    }
+
+    #[test]
+    fn pi_defense_tight_man_marking_shadows_key_threat_closely(){
+        let ball=Vec2::new(60.0,34.0);
+        let defenders=[
+            defender(2,"A",63.0,34.0),
+            defender(3,"B",76.0,22.0),
+            defender(4,"C",78.0,46.0),
+        ];
+        let players=[
+            ObservedPlayer{idx:0,side:TeamSideV4::Home,pos:ball,is_gk:false},
+            ObservedPlayer{idx:9,side:TeamSideV4::Home,pos:Vec2::new(82.0,22.0),is_gk:false},
+        ];
+        let assigned=assign_defense_with_tight_marking(
+            TeamSideV4::Away,ball,0,&players,&defenders,0.72,false,&[(9,0.35)],true
+        );
+        let mark=assigned.iter().find(|d|d.marked_idx==Some(9) && d.role==DefensiveRole::Mark)
+            .expect("key threat must be tight-marked");
+        assert!((mark.target.distance(players[1].pos)-1.1).abs()<0.01);
     }
 
     #[test]

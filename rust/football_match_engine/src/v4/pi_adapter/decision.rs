@@ -25,7 +25,12 @@ fn observation(state:&MatchStateV4,idx:usize)->DecisionObservation<'_>{
         slot_passing_risk:state.slot_instructions_for(p.side,&p.slot_id).map_or(50,|s|s.passing_risk),
         slot_crossing_tendency:state.slot_instructions_for(p.side,&p.slot_id).map_or(50,|s|s.crossing_tendency),
         slot_dribbling_tendency:state.slot_instructions_for(p.side,&p.slot_id).map_or(50,|s|s.dribbling_tendency),
-        slot_shooting_tendency:state.slot_instructions_for(p.side,&p.slot_id).map_or(50,|s|s.shooting_tendency)}
+        slot_shooting_tendency:state.slot_instructions_for(p.side,&p.slot_id).map_or(50,|s|s.shooting_tendency),
+        wall_pass_partner_idx:{
+            let ts=state.team_state(p.side);
+            let now_ms=state.des_clock.sim_time_ms;
+            ts.last_passer_idx.filter(|&lp|lp!=idx && now_ms.saturating_sub(ts.last_pass_time_ms)<=3200)
+        }}
 }
 pub fn perceive_evaluate_and_decide_des(state:&MatchStateV4,input:&MatchInputV4,timing:&TimingModelConfig,idx:usize,ctx:LocalSpatialContext,rng:&mut impl RngSampleSource)->DecisionPlanV4{
     policy::decide_with_forecast(&observation(state,idx),idx,ctx,&EngineForecastAdapter::with_timing(state,input,timing),rng)

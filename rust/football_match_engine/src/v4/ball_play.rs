@@ -696,6 +696,12 @@ pub fn execute_pass_and_first_touch_des(
     if is_misplaced {
         pass_meta.extra.insert("inaccurateKickReceived".into(), "true".into());
     }
+    let prev_team = state.team_state(att_side);
+    let is_wall_pass = prev_team.last_passer_idx == Some(target_idx)
+        && t_now_ms.saturating_sub(prev_team.last_pass_time_ms) <= 3400;
+    if is_wall_pass {
+        pass_meta.extra.insert("wallPass".into(), "true".into());
+    }
     state.team_state_mut(att_side).passes_completed += 1;
     events.push(EmittedPlayEvent {
         kind: pass_event_kind,
@@ -743,6 +749,18 @@ pub fn execute_pass_and_first_touch_des(
     state.ball.owner_player_id = Some(target_id.clone());
     state.ball.last_touch_side = Some(att_side);
     state.ball.last_touch_player_id = Some(target_id.clone());
+    {
+        let att_team = state.team_state_mut(att_side);
+        if is_wall_pass {
+            att_team.last_passer_idx = None;
+            att_team.last_pass_time_ms = 0;
+        } else if kind == PassKindV4::Short && !is_misplaced {
+            att_team.last_passer_idx = Some(passer_idx);
+            att_team.last_pass_time_ms = receiver_time_ms;
+        } else {
+            att_team.last_passer_idx = None;
+        }
+    }
 
     if target_ctx.pressure >= 35.0 || kind != PassKindV4::Short || is_one_touch {
         events.push(EmittedPlayEvent {

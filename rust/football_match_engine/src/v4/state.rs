@@ -161,6 +161,10 @@ pub struct TeamRuntimeStateV4 {
     pub sustained_pressure_ms: i32,
     #[serde(default)]
     pub collective: TeamCollectiveV4,
+    #[serde(default)]
+    pub last_passer_idx: Option<usize>,
+    #[serde(default)]
+    pub last_pass_time_ms: i64,
 }
 
 impl TeamRuntimeStateV4 {
@@ -191,6 +195,8 @@ impl TeamRuntimeStateV4 {
             phase: TacticalPhaseV4::OutOfPossession,
             sustained_pressure_ms: 0,
             collective: TeamCollectiveV4::default(),
+            last_passer_idx: None,
+            last_pass_time_ms: 0,
         }
     }
 }

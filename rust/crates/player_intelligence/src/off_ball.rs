@@ -28,6 +28,8 @@ pub struct MovementObservation<'a> {
     pub slot_support_distance: u8,
     pub slot_roaming: u8,
     pub slot_defensive_aggression: u8,
+    pub opponent_line_height: u8,
+    pub is_give_and_go_runner: bool,
 }
 
 #[inline]
@@ -41,6 +43,14 @@ fn base_slot_code(slot_id: &str) -> &str {
 #[inline]
 fn is_defensive_line_slot(sid: &str) -> bool {
     matches!(sid, "CB" | "LCB" | "RCB" | "LB" | "RB" | "LWB" | "RWB" | "SW")
+}
+
+#[inline]
+fn is_line_breaker_slot(sid: &str) -> bool {
+    matches!(
+        sid,
+        "ST" | "CF" | "LS" | "RS" | "FW" | "F" | "LW" | "RW" | "AM" | "CAM" | "LAM" | "RAM"
+    )
 }
 
 #[inline]
@@ -69,6 +79,8 @@ pub fn select_movement_target(
         slot_support_distance,
         slot_roaming,
         slot_defensive_aggression,
+        opponent_line_height,
+        is_give_and_go_runner,
     } = observation;
 
     let fam_norm = (system_familiarity as f32 / 100.0).clamp(0.0, 1.0);
@@ -93,6 +105,8 @@ pub fn select_movement_target(
     } else if in_poss {
         let otb = normalize_attr(attrs.mental.off_the_ball);
         let work = normalize_attr(attrs.mental.work_rate);
+        let pace = normalize_attr(attrs.physical.pace);
+        let accel = normalize_attr(attrs.physical.acceleration);
         let width_factor = 0.80 + (ti.width as f32 / 100.0) * 0.40;
         let transition_surge = if phase == TacticalPhaseV4::AttackingTransition {
             (ti.transition_risk as f32 / 100.0) * 6.5 * (0.85 + fam_norm * 0.30)
@@ -125,6 +139,29 @@ pub fn select_movement_target(
         extra_fwd += slot_fwd_bias;
         if slot_roam_bias > 0.0 {
             cut_in += (34.0 - anchor.y) * slot_roam_bias * 0.22;
+        }
+
+        // Stage 2A: Runs in behind a high defensive line (diagonal channel runs onto the last defender's shoulder)
+        let high_line_open = opponent_line_height >= 58
+            || receiving_line.is_some_and(|line| line <= 84.0);
+        if high_line_open
+            && (is_line_breaker_slot(sid) || slot_forward_movement >= 68)
+            && (36.0..=82.0).contains(&ball_prog_team)
+        {
+            let high_line_factor =
+                (((opponent_line_height as f32 - 50.0).max(0.0) / 50.0) * 0.65 + 0.35).clamp(0.35, 1.0);
+            let runner_drive = (otb * 0.45 + pace * 0.30 + accel * 0.25) * high_line_factor;
+            extra_fwd += 5.5 + runner_drive * 9.5;
+            // Diagonal channel bend toward the half-space (between CB and FB)
+            let channel_y = if anchor.y < 34.0 { 22.0 } else { 46.0 };
+            cut_in += (channel_y - anchor.y) * (0.20 + runner_drive * 0.22);
+        }
+
+        // Stage 2B: Give-and-Go (pass-and-move) burst into space immediately after a short pass
+        if is_give_and_go_runner && ball_prog_team >= 48.0 {
+            extra_fwd += 6.5 + otb * 5.0 + accel * 3.0;
+            // Angle slightly toward the central corridor for a return wall pass
+            cut_in += (34.0 - anchor.y) * (0.20 + otb * 0.16);
         }
 
         let pocket_run = dir
