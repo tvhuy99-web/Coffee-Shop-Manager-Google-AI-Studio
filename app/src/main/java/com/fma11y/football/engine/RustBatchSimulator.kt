@@ -118,12 +118,13 @@ object RustBatchSimulator {
                 val a = sum.optJSONObject("away") ?: continue
                 val resMatchId = sum.optString("matchId", res.optString("matchId", ""))
                 val pair = if (resMatchId.isNotBlank()) {
-                    byMatchId[resMatchId] ?: run {
-                        AppLogger.w("RUST_BATCH", "Unmatched batch result matchId=$resMatchId at index=$i; skipping")
-                        continue
-                    }
+                    byMatchId[resMatchId]
                 } else {
                     prepared[i]
+                }
+                if (pair == null) {
+                    AppLogger.w("RUST_BATCH", "Unmatched batch result matchId=$resMatchId at index=$i; skipping")
+                    continue
                 }
                 val req = pair.first
                 val bundle = pair.second

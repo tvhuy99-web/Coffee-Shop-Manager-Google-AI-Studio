@@ -14,6 +14,7 @@ import com.fma11y.football.engine.MatchInputBuilder
 import com.fma11y.football.data.WorldCatalog
 import com.fma11y.football.data.WorldGenerator
 import com.fma11y.football.model.LeagueLoadMode
+import com.fma11y.football.model.LoadedLeagueChoice
 import com.fma11y.football.model.NewGameDraftHolder
 import com.fma11y.football.model.SavedCareerSummary
 import com.fma11y.football.model.StartRoleMode

@@ -670,9 +670,9 @@ class TrainingDevelopmentEngine(private val context: Context, private val career
             val cur = existingMap[personId] ?: PlayerDevelopmentState(personId = personId)
             toSave.add(
                 cur.copy(
-                    recentMatchMinutes = (cur.recentMatchMinutes + minutesPlayed).coerceAtMost(900),
-                    recentMatchRatingSum = cur.recentMatchRatingSum + rating,
-                    recentMatchCount = cur.recentMatchCount + 1
+                    monthlyMinutes = (cur.monthlyMinutes + minutesPlayed).coerceAtMost(900),
+                    monthlyRatingSum = cur.monthlyRatingSum + rating,
+                    monthlyMatches = cur.monthlyMatches + 1
                 )
             )
         }
@@ -718,12 +718,12 @@ class TrainingDevelopmentEngine(private val context: Context, private val career
                     val age = (currentYear - p.birthYear).coerceIn(15, 45)
                     val headroom = (p.pa - p.ca).coerceAtLeast(0)
                     val matchBonus = when {
-                        cur.recentMatchMinutes >= 150 -> 1.35
-                        cur.recentMatchMinutes >= 60 -> 1.15
+                        cur.monthlyMinutes >= 150 -> 1.35
+                        cur.monthlyMinutes >= 60 -> 1.15
                         tier != CareerWorldDb.TIER_FIRST && age <= 20 -> 1.05
                         else -> 0.72
                     }
-                    val avgRating = if (cur.recentMatchCount > 0) cur.recentMatchRatingSum / cur.recentMatchCount else 6.7
+                    val avgRating = if (cur.monthlyMatches > 0) cur.monthlyRatingSum / cur.monthlyMatches else 6.7
                     val formMult = when {
                         avgRating >= 7.3 -> 1.20
                         avgRating >= 6.9 -> 1.08
@@ -769,7 +769,7 @@ class TrainingDevelopmentEngine(private val context: Context, private val career
                     }
 
                     if (newCa != p.ca) {
-                        val newVal = (p.valueGbp.toDouble() * (newCa.toDouble() / p.ca.coerceAtLeast(1).toDouble()))
+                        val newVal = (p.value.toDouble() * (newCa.toDouble() / p.ca.coerceAtLeast(1).toDouble()))
                             .roundToInt()
                             .coerceAtLeast(25_000)
                         val existingContractEnd = CareerWorldDb.getPersonOverride(p.id)?.contractEnd?.takeIf { it.isNotBlank() }
@@ -791,10 +791,10 @@ class TrainingDevelopmentEngine(private val context: Context, private val career
                     toSave.add(
                         cur.copy(
                             attrProgressJson = encodeDoubleMap(progressMap),
-                            recentMatchMinutes = (cur.recentMatchMinutes * 0.65).roundToInt(),
-                            recentMatchRatingSum = 0.0,
-                            recentMatchCount = 0,
-                            lastUpdatedEpochDay = currentEpochDay
+                            monthlyMinutes = (cur.monthlyMinutes * 0.65).roundToInt(),
+                            monthlyRatingSum = 0.0,
+                            monthlyMatches = 0,
+                            lastDevEpochDay = currentEpochDay
                         )
                     )
                 }

@@ -273,24 +273,15 @@ class PlayerProfileActivity : AppCompatActivity() {
             val reportTitle = if (isOwnPlayer()) "Báo cáo Trợ lý HLV" else "Báo cáo Tuyển trạch viên (Hạng ${activeReport.grade})"
             val reportBody = buildString {
                 append("Đánh giá: Hiện tại ${ScoutingEngine.formatStars(activeReport.caStars)} • Tiềm năng ${ScoutingEngine.formatStars(activeReport.paStars)}")
-                if (!isOwnPlayer()) append("
-Độ hiểu biết: ${activeReport.knowledgeLabelVi()} • Phụ trách: ${activeReport.scoutName}")
-                append("
-${activeReport.summaryVi}
-")
+                if (!isOwnPlayer()) append("\nĐộ hiểu biết: ${activeReport.knowledgeLabelVi()} • Phụ trách: ${activeReport.scoutName}")
+                append("\n${activeReport.summaryVi}\n")
                 if (activeReport.pros.isNotEmpty()) {
-                    append("
-Ưu điểm:
-")
-                    activeReport.pros.forEach { append("• $it
-") }
+                    append("\nƯu điểm:\n")
+                    activeReport.pros.forEach { append("• $it\n") }
                 }
                 if (activeReport.cons.isNotEmpty()) {
-                    append("
-Nhược điểm:
-")
-                    activeReport.cons.forEach { append("• $it
-") }
+                    append("\nNhược điểm:\n")
+                    activeReport.cons.forEach { append("• $it\n") }
                 }
             }.trimEnd()
             contentContainer.addView(TalkBackHelpers.makeInfoCard(this, reportTitle, reportBody))

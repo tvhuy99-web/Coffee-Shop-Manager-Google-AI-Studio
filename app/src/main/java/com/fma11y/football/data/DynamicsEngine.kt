@@ -108,7 +108,7 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
 
         val scored = squad.map { p ->
             val detail = PlayerDatabase.getPlayerDetail(context, p.id)
-            val leadership = if (detail != null) PlayerFormatters.attrValue(detail.attrBlob, 20) else 10
+            val leadership = if (detail != null) PlayerFormatters.attrValue(detail.attributes, 20) else 10
             val age = (currentYear - p.birthYear).coerceIn(16, 45)
             val influenceScore = leadership * 3.5 + age * 1.4 + p.ca * 0.35 +
                 (if (p.id == st.captainPlayerId) 35.0 else 0.0) +
@@ -192,9 +192,9 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
         val tier = entry?.tier ?: HierarchyTier.OTHER
         val ripple = tier.rippleWeight
 
-        val prof = PlayerFormatters.attrValue(detail.persBlob, 5)
-        val temp = PlayerFormatters.attrValue(detail.persBlob, 7)
-        val det = PlayerFormatters.attrValue(detail.persBlob, 2)
+        val prof = PlayerFormatters.attrValue(detail.personality, 5)
+        val temp = PlayerFormatters.attrValue(detail.personality, 7)
+        val det = PlayerFormatters.attrValue(detail.personality, 2)
         val curMorale = st.playerMoraleById[playerId] ?: st.atmosphere
         val name = detail.summary.displayName
 
@@ -423,7 +423,7 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
                         val rules = CalendarDataRepository.getLeagueRules(
                             context,
                             seasonState.divisionId,
-                            seasonState.divisionNameVi,
+                            seasonState.divisionName,
                             1,
                             seasonState.clubIds.size
                         )

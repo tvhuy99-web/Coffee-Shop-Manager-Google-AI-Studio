@@ -860,7 +860,7 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
                             newCa = p.ca,
                             newPa = p.pa,
                             newWage = targetWage,
-                            newValue = p.valueGbp.coerceAtLeast(50_000),
+                            newValue = p.value.coerceAtLeast(50_000),
                             newContractEnd = newEnd,
                             newTier = CareerWorldDb.TIER_FIRST
                         )

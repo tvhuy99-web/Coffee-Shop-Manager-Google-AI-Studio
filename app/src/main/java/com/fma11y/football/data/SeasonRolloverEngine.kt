@@ -368,7 +368,7 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
                     newWage = p.wage,
                     newValue = p.value,
                     newContractEnd = existingEnd,
-                    squadTier = CareerWorldDb.TIER_FIRST
+                    newTier = CareerWorldDb.TIER_FIRST
                 )
                 returnedLoansCount++
             }

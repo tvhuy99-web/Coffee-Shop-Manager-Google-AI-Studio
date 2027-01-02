@@ -934,11 +934,8 @@ class GameMainActivity : AppCompatActivity() {
         refreshInboxState()
 
         val dateText = NewsStore.formatDateVi(inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, inboxState.currentSlice)
-        val matchLine = if (matchesDone > 0) "
-Trợ lý HLV đã cầm quân $matchesDone trận: $wins Thắng • $draws Hòa • $losses Thua." else ""
-        val msg = "Ngày hiện tại: $dateText
-Số ngày đã qua: $daysDone ngày$matchLine
-Lý do dừng: $stopReason"
+        val matchLine = if (matchesDone > 0) "\nTrợ lý HLV đã cầm quân $matchesDone trận: $wins Thắng • $draws Hòa • $losses Thua." else ""
+        val msg = "Ngày hiện tại: $dateText\nSố ngày đã qua: $daysDone ngày$matchLine\nLý do dừng: $stopReason"
         AlertDialog.Builder(this)
             .setTitle("Tổng kết kỳ nghỉ")
             .setMessage(msg)

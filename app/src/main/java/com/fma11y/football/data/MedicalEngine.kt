@@ -709,10 +709,10 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
                         updated = updated.copy(
                             injuryId = picked.id,
                             injuryNameVi = picked.nameVi,
-                            injuryBodyPartVi = picked.bodyPartVi,
-                            injurySeverity = picked.severity,
+                            bodyPartVi = picked.bodyPartVi,
+                            severity = picked.severity,
                             injuryDaysLeft = adjDays,
-                            injuryTotalDays = adjDays,
+                            totalInjuryDays = adjDays,
                             condition = (updated.condition - 12).coerceIn(20, 100)
                         )
                         newInjuries++
@@ -774,10 +774,10 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
                             updated.copy(
                                 injuryId = "",
                                 injuryNameVi = "",
-                                injuryBodyPartVi = "",
-                                injurySeverity = 0,
+                                bodyPartVi = "",
+                                severity = "",
                                 injuryDaysLeft = 0,
-                                injuryTotalDays = 0,
+                                totalInjuryDays = 0,
                                 condition = updated.condition.coerceAtLeast(74),
                                 sharpness = (updated.sharpness - 8).coerceIn(30, 82)
                             )
@@ -808,10 +808,10 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
                                 updated = updated.copy(
                                     injuryId = entry.id,
                                     injuryNameVi = entry.nameVi,
-                                    injuryBodyPartVi = entry.bodyPartVi,
-                                    injurySeverity = entry.severity,
+                                    bodyPartVi = entry.bodyPartVi,
+                                    severity = entry.severity,
                                     injuryDaysLeft = adjDays,
-                                    injuryTotalDays = adjDays,
+                                    totalInjuryDays = adjDays,
                                     condition = (updated.condition - 14).coerceIn(25, 100)
                                 )
                             }

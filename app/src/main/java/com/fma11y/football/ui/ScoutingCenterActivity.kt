@@ -242,9 +242,8 @@ class ScoutingCenterActivity : AppCompatActivity() {
                     putExtra(PlayerProfileActivity.EXTRA_PLAYER_ID, rec.personId)
                     putExtra(PlayerProfileActivity.EXTRA_CAREER_ID, careerId)
                     putExtra(PlayerProfileActivity.EXTRA_USER_CLUB_ID, userClubId)
-                    putExtra(PlayerProfileActivity.EXTRA_YEAR, currentYear)
-                    putExtra(PlayerProfileActivity.EXTRA_MONTH, currentMonth)
-                    putExtra(PlayerProfileActivity.EXTRA_DAY, currentDay)
+                    putExtra(PlayerProfileActivity.EXTRA_CURRENT_YEAR, currentYear)
+                    putExtra(PlayerProfileActivity.EXTRA_CURRENT_MONTH, currentMonth)
                     putExtra(PlayerProfileActivity.EXTRA_EPOCH_DAY, currentEpochDay)
                 }
                 startActivity(intent)

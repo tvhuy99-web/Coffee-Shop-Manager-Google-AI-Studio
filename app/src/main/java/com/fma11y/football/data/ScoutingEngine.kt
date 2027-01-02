@@ -217,7 +217,7 @@ class ScoutingEngine(private val context: Context, private val careerId: String)
             grade = grade,
             caStars = caStars,
             paStars = paStars,
-            estimatedFeeGbp = if (isOwnPlayer) s.value.toLong() else valInfo.askingPriceGbp,
+            estimatedFeeGbp = if (isOwnPlayer) s.value.toLong() else valInfo.askingPriceGbp.toLong(),
             pros = pros.take(5),
             cons = cons.take(4),
             summaryVi = summaryVi,
