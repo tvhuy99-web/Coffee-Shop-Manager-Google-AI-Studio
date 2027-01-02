@@ -4167,6 +4167,17 @@ fn stage4_100_match_calibration_and_per_player_position_profiles() {
 
     // Emit detailed 100-match position profile table in CI test output (--nocapture)
     let table = report.format_position_report_table();
+    println!(
+        "\n=== STAGE 4 100-MATCH CALIBRATION REPORT ===\nGoals/match: {:.2} | Shots/match: {:.2} | PassAcc: {:.1}% | Fouls: {:.2} | YC: {:.2} | RC: {:.2} | BallInPlay: {:.1}m\n{}",
+        report.avg_goals_per_match,
+        report.avg_shots_per_match,
+        report.pass_accuracy_pct,
+        report.avg_fouls_per_match,
+        report.avg_yellow_cards_per_match,
+        report.avg_red_cards_per_match,
+        report.avg_ball_in_play_min,
+        table
+    );
     assert!(table.contains("GK") && table.contains("FB") && table.contains("CM") && table.contains("STRIKER"));
 
     // All 7 core tactical position buckets present in standard 4-3-3

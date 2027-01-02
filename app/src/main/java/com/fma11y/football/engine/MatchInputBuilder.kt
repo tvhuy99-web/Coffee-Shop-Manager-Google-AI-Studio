@@ -980,7 +980,7 @@ object MatchInputBuilder {
             }
         }
         val label = summary.positionLabelVi.uppercase(Locale.US)
-        val parenSides = Regex("\(([^)]+)\)").find(label)?.groupValues?.getOrNull(1).orEmpty()
+        val parenSides = Regex("\\(([^)]+)\\)").find(label)?.groupValues?.getOrNull(1).orEmpty()
         val sideTokens = parenSides.split('/', ',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
         val hasLeft = "T" in sideTokens || "L" in sideTokens
         val hasRight = "P" in sideTokens || "R" in sideTokens
