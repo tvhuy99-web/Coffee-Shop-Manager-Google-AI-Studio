@@ -77,8 +77,14 @@ pub fn assign_defense_with_tight_marking(def_side:TeamSideV4,ball:Vec2,carrier:u
     }else{return result;}
     // Choose the most threatening nearby outlet by progression towards
     // our goal, proximity, and openness. Do not use hidden AI intentions.
+    // Stage 2C: Tight 1v1 man-marking on designated opponent key threats takes
+    // precedence over generic passing-lane screening, keeping a tight 1.1m shadow.
+    if tight_marking_enabled && !tight_mark_targets.is_empty() {
+        assign_tight_man_marks(def_side,ball,carrier,players,defenders,press,transition,tight_mark_targets,&mut result);
+    }
     let att=def_side.opposite();
     let receiver=players.iter().filter(|p|p.side==att && p.idx!=carrier && !p.is_gk
+        && !result.iter().any(|a|a.marked_idx==Some(p.idx))
         && (5.0..=27.0).contains(&ball.distance(p.pos)))
         .max_by(|a,b|{
             let threat=|p:&ObservedPlayer| {
@@ -106,11 +112,6 @@ pub fn assign_defense_with_tight_marking(def_side:TeamSideV4,ball:Vec2,carrier:u
         if let Some(p)=choose(defenders,target,&result,8.0+8.0*press,5.0+9.0*press) {
             result.push(DefensiveIntent{idx:p.idx,target,role:DefensiveRole::Cover,marked_idx:None});
         }
-    }
-    // Stage 2C: Tight 1v1 man-marking on designated opponent key threats before
-    // general regional marking, keeping a tighter 1.1m goal-side shadow.
-    if tight_marking_enabled && !tight_mark_targets.is_empty() {
-        assign_tight_man_marks(def_side,ball,carrier,players,defenders,press,transition,tight_mark_targets,&mut result);
     }
     // Regional marking is an additional responsibility for players not
     // already pressing, screening, covering or tight-marking. No extra defender
