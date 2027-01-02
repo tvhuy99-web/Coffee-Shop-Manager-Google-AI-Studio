@@ -84,6 +84,7 @@ pub enum EventTypeV4 {
     PenaltyShootoutKick = 52,
     PenaltyShootoutEnded = 53,
     FullTime = 54,
+    VarReview = 55,
 }
 
 /// Typed Event Metadata Contract aligned 1-to-1 with `LabCommentaryTemplatePolicy.kt`:

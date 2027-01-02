@@ -4035,3 +4035,84 @@ fn stage2_tight_man_marking_tracks_top_opponent_threat() {
         "tight 1v1 man-marking on star opponent threat must measurably shape match events"
     );
 }
+
+
+// ============================================================================
+// Stage 3 Set-Piece Routines, Corner Fast Counter & VAR Verification Tests
+// ============================================================================
+
+#[test]
+fn stage3_corner_routines_and_fast_counter_emit_structured_events() {
+    use crate::v4::set_pieces::execute_corner_v4;
+    use crate::v4::state::MatchStateV4;
+    use std::collections::BTreeSet;
+    let mut input = make_v4_input(63001, SimulationMode::FullEvent, RulesModeV4::Standard);
+    input.home_team.team_instructions.build_up_risk = 75;
+    input.away_team.team_instructions.transition_risk = 82;
+    input.away_team.team_instructions.tempo = 78;
+    for p in &mut input.away_team.lineup {
+        p.attributes.physical.pace = 17;
+    }
+
+    let mut routines = BTreeSet::new();
+    let mut saw_fast_counter = false;
+    for seed in 1..=120i64 {
+        let mut state = MatchStateV4::from_input(&input);
+        let mut rng = DeterministicRng::new(63000 + seed * 37);
+        let out = execute_corner_v4(&mut state, &input, TeamSideV4::Home, &mut rng);
+        for ev in &out.events {
+            if let Some(r) = ev.metadata.extra.get("setPieceRoutine") {
+                routines.insert(r.clone());
+            }
+            if ev.kind == EventTypeV4::GoalkeeperDistribution
+                && ev.metadata.extra.get("fastCounter").map(String::as_str) == Some("true")
+            {
+                saw_fast_counter = true;
+            }
+        }
+    }
+    assert!(routines.contains("SHORT_CORNER"), "expected SHORT_CORNER routine");
+    assert!(routines.contains("NEAR_POST"), "expected NEAR_POST routine");
+    assert!(routines.contains("FAR_POST"), "expected FAR_POST routine");
+    assert!(routines.contains("EDGE_OF_BOX"), "expected EDGE_OF_BOX routine");
+    assert!(saw_fast_counter, "expected fast counter launch after GK corner claim");
+}
+
+#[test]
+fn stage3_lofted_free_kick_creates_aerial_box_contest() {
+    use crate::v4::set_pieces::execute_free_kick_v4;
+    use crate::v4::state::MatchStateV4;
+    let input = make_v4_input(63011, SimulationMode::FullEvent, RulesModeV4::Standard);
+    let mut saw_lofted = false;
+    for seed in 1..=40i64 {
+        let mut state = MatchStateV4::from_input(&input);
+        let mut rng = DeterministicRng::new(63100 + seed * 29);
+        // 34m from away goal (Home attacking toward x=105)
+        let out = execute_free_kick_v4(&mut state, &input, TeamSideV4::Home, Vec2::new(71.0, 22.0), &mut rng);
+        if out.events.iter().any(|ev| {
+            ev.kind == EventTypeV4::AerialDuel
+                && ev.metadata.extra.get("setPieceRoutine").map(String::as_str) == Some("LOFTED_FREE_KICK")
+        }) {
+            saw_lofted = true;
+            break;
+        }
+    }
+    assert!(saw_lofted, "34m attacking free kick should produce a lofted box aerial contest");
+}
+
+#[test]
+fn stage3_var_review_event_preserves_summary_invariants() {
+    let mut saw_var = false;
+    for seed in 0..35i64 {
+        let mut input = make_v4_input(63200 + seed * 101, SimulationMode::FullEvent, RulesModeV4::Standard);
+        input.ai_home_manager = false;
+        input.ai_away_manager = false;
+        let result = simulate_v4(input).unwrap();
+        assert!(result.ok);
+        validate_summary(&result.summary).unwrap();
+        if result.events.iter().any(|e| e.kind == EventTypeV4::VarReview) {
+            saw_var = true;
+        }
+    }
+    assert!(saw_var, "expected at least one VAR review across 25 full matches");
+}

@@ -11,21 +11,21 @@ use crate::v4::spatial::{
     attacking_goal_center, distance_to_attacking_goal, penalty_spot, TeamSideV4, Vec2, Vec3,
     PITCH_HALF_WIDTH_M, PITCH_LENGTH_M,
 };
-use crate::v4::state::{BallControlState, MatchStateV4};
+use crate::v4::state::{BallControlState, MatchStateV4, TacticalPhaseV4};
 
-/// Executes a Corner Kick using `corners`, `crossing`, `heading`, `jumping_reach`,
-/// `marking`, `command_of_area`, `aerial_reach`, and `punching`.
+/// Executes a Corner Kick with 4 tactical routines (`SHORT_CORNER`, `NEAR_POST`,
+/// `FAR_POST`, `EDGE_OF_BOX`) plus fast counter-attack launches after GK claims.
 ///
-/// Prioritizes designated takers from `SetPiecePlanV4::corner_taker_slot_ids` before falling
-/// back to the highest-rated specialist. Stoppage duration is left at `0` so the DES
-/// `DeadBallState` clock accounts for actual dead-ball time without double counting.
+/// Prioritizes designated takers from `SetPiecePlanV4::corner_taker_slot_ids` and
+/// box targets from `corner_box_slot_ids`. Stoppage duration is left at `0` so the
+/// DES `DeadBallState` clock accounts for actual dead-ball time without double counting.
 pub fn execute_corner_v4(
     state: &mut MatchStateV4,
     input: &MatchInputV4,
     att_side: TeamSideV4,
     rng: &mut DeterministicRng,
 ) -> BallPlayOutcome {
-    let mut events = Vec::with_capacity(6);
+    let mut events = Vec::with_capacity(7);
     let def_side = att_side.opposite();
     let seq_id = state.next_highlight_sequence_id;
     state.next_highlight_sequence_id = state.next_highlight_sequence_id.saturating_add(1);
@@ -43,37 +43,117 @@ pub fn execute_corner_v4(
     );
     let taker_id = state.players[taker_idx].player_id.clone();
     let taker_attrs = *lookup_attrs(input, &state.players[taker_idx]);
+    let att_ti = state.active_instructions(att_side).clone();
 
     let corner_x = match att_side {
         TeamSideV4::Home => PITCH_LENGTH_M,
         TeamSideV4::Away => 0.0,
     };
-    let corner_pos = Vec3::new(corner_x, if rng.next_boolean() { 0.5 } else { 67.5 }, 0.0);
-    let delivery_x = match att_side {
-        TeamSideV4::Home => PITCH_LENGTH_M - 8.0,
-        TeamSideV4::Away => 8.0,
-    };
-    let delivery_pos = Vec3::new(
-        delivery_x,
-        (PITCH_HALF_WIDTH_M + (rng.next_double() as f32 - 0.5) * 10.0).clamp(24.0, 44.0),
-        2.35,
-    );
+    let top_flag = rng.next_boolean();
+    let corner_pos = Vec3::new(corner_x, if top_flag { 0.5 } else { 67.5 }, 0.0);
 
+    // Choose routine based on tactical build-up risk and randomness
+    let routine_roll = rng.next_double() as f32;
+    let short_prob = (0.10 + ((att_ti.build_up_risk as f32 - 50.0).max(0.0) / 50.0) * 0.14).clamp(0.08, 0.26);
+    let edge_prob = 0.14f32;
+    let routine = if routine_roll < short_prob {
+        "SHORT_CORNER"
+    } else if routine_roll < short_prob + edge_prob {
+        "EDGE_OF_BOX"
+    } else if rng.next_boolean() {
+        "NEAR_POST"
+    } else {
+        "FAR_POST"
+    };
+
+    let mut corner_meta = EventMetadataV4 {
+        in_box: Some(routine != "SHORT_CORNER" && routine != "EDGE_OF_BOX"),
+        ..EventMetadataV4::default()
+    };
+    corner_meta.extra.insert("setPieceRoutine".into(), routine.into());
     events.push(EmittedPlayEvent {
         kind: EventTypeV4::Corner,
         tier: HighlightTier::Extended,
         seq_id: Some(seq_id),
         side: Some(att_side),
-        actor: Some(taker_id),
+        actor: Some(taker_id.clone()),
         target: None,
         ball_pos: corner_pos,
-        metadata: EventMetadataV4 {
-            in_box: Some(true),
-            ..EventMetadataV4::default()
-        },
+        metadata: corner_meta,
     });
 
-    // 1. Goalkeeper aerial claim / punch check (`command_of_area`, `aerial_reach`, `punching`)
+    // Routine A: Short corner played to a nearby technical outlet to shift the defensive block
+    if routine == "SHORT_CORNER" {
+        let outlet_idx = pick_best_specialist_excluding(state, input, att_side, Some(taker_idx), |a| a.technical.passing);
+        let outlet_id = state.players[outlet_idx].player_id.clone();
+        let short_x = match att_side {
+            TeamSideV4::Home => PITCH_LENGTH_M - 9.5,
+            TeamSideV4::Away => 9.5,
+        };
+        let short_y = if top_flag { 9.5 } else { 58.5 };
+        let short_pos = Vec3::ground(short_x, short_y).clamp_to_pitch();
+        state.players[outlet_idx].pos = short_pos.xy();
+        state.team_state_mut(att_side).passes_attempted += 1;
+        state.team_state_mut(att_side).passes_completed += 1;
+        let mut pass_meta = EventMetadataV4 {
+            pass_type: Some("SHORT".into()),
+            outcome: Some("COMPLETED".into()),
+            ..EventMetadataV4::default()
+        };
+        pass_meta.extra.insert("setPieceRoutine".into(), "SHORT_CORNER".into());
+        events.push(EmittedPlayEvent {
+            kind: EventTypeV4::PassCompleted,
+            tier: HighlightTier::None,
+            seq_id: Some(seq_id),
+            side: Some(att_side),
+            actor: Some(taker_id),
+            target: Some(outlet_id.clone()),
+            ball_pos: short_pos,
+            metadata: pass_meta,
+        });
+        state.ball.pos = short_pos;
+        state.ball.control = BallControlState::Controlled;
+        state.ball.owner_side = Some(att_side);
+        state.ball.owner_player_id = Some(outlet_id);
+        return BallPlayOutcome {
+            next_side: att_side,
+            next_carrier_idx: outlet_idx,
+            stoppage_seconds: 0,
+            events,
+        };
+    }
+
+    // Routine B: Cut-back to the edge of the box for a long-shot specialist
+    if routine == "EDGE_OF_BOX" {
+        let shooter_idx = pick_best_specialist_excluding(state, input, att_side, Some(taker_idx), |a| a.technical.long_shots);
+        let edge_x = match att_side {
+            TeamSideV4::Home => PITCH_LENGTH_M - 18.5,
+            TeamSideV4::Away => 18.5,
+        };
+        let edge_y = (PITCH_HALF_WIDTH_M + (rng.next_double() as f32 - 0.5) * 8.0).clamp(26.0, 42.0);
+        state.players[shooter_idx].pos = Vec2::new(edge_x, edge_y);
+        let (mut shot_outcome, _) = resolve_shot_v4(
+            state, input, shooter_idx, Some(taker_idx), Some(ShotKindV4::OneTouch), false, rng,
+        );
+        events.append(&mut shot_outcome.events);
+        shot_outcome.events = events;
+        shot_outcome.stoppage_seconds = 0;
+        return shot_outcome;
+    }
+
+    // Routines C & D: Near-post flick vs Far-post aerial delivery
+    let (delivery_x, delivery_y, delivery_z) = if routine == "NEAR_POST" {
+        let x = match att_side { TeamSideV4::Home => PITCH_LENGTH_M - 5.8, TeamSideV4::Away => 5.8 };
+        let y = if top_flag { 28.5 } else { 39.5 };
+        (x, y, 1.95f32)
+    } else {
+        let x = match att_side { TeamSideV4::Home => PITCH_LENGTH_M - 9.2, TeamSideV4::Away => 9.2 };
+        let y = if top_flag { 40.5 } else { 27.5 };
+        (x, y, 2.65f32)
+    };
+    let delivery_pos = Vec3::new(delivery_x, delivery_y, delivery_z);
+
+    // 1. Goalkeeper aerial claim / punch check
     let gk_idx = find_gk_idx(state, def_side);
     let gk_id = state.players[gk_idx].player_id.clone();
     let gk_attrs = *lookup_attrs(input, &state.players[gk_idx]);
@@ -95,6 +175,53 @@ pub fn execute_corner_v4(
                     ..EventMetadataV4::default()
                 },
             });
+            // Stage 3: Fast counter-attack launch immediately after GK claims a corner
+            let def_ti = state.active_instructions(def_side).clone();
+            let counter_idx = pick_best_specialist(state, input, def_side, |a| a.physical.pace);
+            let counter_pace = lookup_attrs(input, &state.players[counter_idx]).physical.pace;
+            let counter_drive = (def_ti.transition_risk as f32 / 100.0) * 0.55
+                + (def_ti.tempo as f32 / 100.0) * 0.25
+                + gk_attrs.effective_gk_throwing() * 0.20;
+            if counter_pace >= 12 && (def_ti.transition_risk >= 52 || def_ti.tempo >= 56)
+                && (rng.next_double() as f32) < (0.28 + counter_drive * 0.42).clamp(0.20, 0.72)
+            {
+                let counter_id = state.players[counter_idx].player_id.clone();
+                let counter_x = match def_side {
+                    TeamSideV4::Home => 56.0,
+                    TeamSideV4::Away => PITCH_LENGTH_M - 56.0,
+                };
+                let counter_y = (PITCH_HALF_WIDTH_M + (rng.next_double() as f32 - 0.5) * 26.0).clamp(12.0, 56.0);
+                let counter_pos = Vec3::ground(counter_x, counter_y).clamp_to_pitch();
+                state.players[counter_idx].pos = counter_pos.xy();
+                state.team_state_mut(def_side).phase = TacticalPhaseV4::AttackingTransition;
+                state.team_state_mut(att_side).phase = TacticalPhaseV4::DefensiveTransition;
+                state.transition_remaining_ms = 14_000;
+                let mut dist_meta = EventMetadataV4 {
+                    outcome: Some("FAST_COUNTER_LAUNCH".into()),
+                    ..EventMetadataV4::default()
+                };
+                dist_meta.extra.insert("fastCounter".into(), "true".into());
+                events.push(EmittedPlayEvent {
+                    kind: EventTypeV4::GoalkeeperDistribution,
+                    tier: HighlightTier::Extended,
+                    seq_id: Some(seq_id),
+                    side: Some(def_side),
+                    actor: Some(gk_id),
+                    target: Some(counter_id.clone()),
+                    ball_pos: counter_pos,
+                    metadata: dist_meta,
+                });
+                state.ball.pos = counter_pos;
+                state.ball.control = BallControlState::Controlled;
+                state.ball.owner_side = Some(def_side);
+                state.ball.owner_player_id = Some(counter_id);
+                return BallPlayOutcome {
+                    next_side: def_side,
+                    next_carrier_idx: counter_idx,
+                    stoppage_seconds: 0,
+                    events,
+                };
+            }
             state.ball.pos = delivery_pos;
             state.ball.control = BallControlState::Controlled;
             state.ball.owner_side = Some(def_side);
@@ -137,14 +264,16 @@ pub fn execute_corner_v4(
         GkAerialOutcome::StayedOnLine => {}
     }
 
-    // 2. Aerial duel in the box (`heading`, `jumping_reach`, `strength`, `bravery`, `height_cm` vs `marking`)
-    let att_idx = pick_best_aerial(state, input, att_side, Some(taker_idx));
+    // 2. Aerial duel in the box using planned corner_box_slot_ids when available
+    let att_idx = pick_planned_or_best_aerial(state, input, att_side, &plan.corner_box_slot_ids, Some(taker_idx));
     let def_idx = pick_best_aerial(state, input, def_side, None);
     let att_id = state.players[att_idx].player_id.clone();
     let def_id = state.players[def_idx].player_id.clone();
 
-    let delivery_quality = normalize_attr(taker_attrs.technical.corners) * 0.65
-        + normalize_attr(taker_attrs.technical.crossing) * 0.35;
+    let routine_bonus = if routine == "NEAR_POST" { 0.04 } else { 0.02 };
+    let delivery_quality = (normalize_attr(taker_attrs.technical.corners) * 0.65
+        + normalize_attr(taker_attrs.technical.crossing) * 0.35
+        + routine_bonus).clamp(0.0, 1.0);
     let att_won = resolve_aerial_duel(state, input, att_idx, def_idx, delivery_quality, rng);
 
     events.push(EmittedPlayEvent {
@@ -401,7 +530,92 @@ pub fn execute_free_kick_v4(
         };
     }
 
-    // Far free kick: restart possession cleanly
+    // Mid-range attacking free kick (28..=42m): lofted cross into the box with aerial duel
+    if dist_m <= 42.0 {
+        let delivery_x = match att_side { TeamSideV4::Home => PITCH_LENGTH_M - 10.0, TeamSideV4::Away => 10.0 };
+        let delivery_pos = Vec3::new(
+            delivery_x,
+            (PITCH_HALF_WIDTH_M + (rng.next_double() as f32 - 0.5) * 12.0).clamp(22.0, 46.0),
+            2.4,
+        );
+        let gk_idx = find_gk_idx(state, def_side);
+        let gk_id = state.players[gk_idx].player_id.clone();
+        let gk_attrs = *lookup_attrs(input, &state.players[gk_idx]);
+        let gk_height = lookup_height(input, def_side, &gk_id);
+        if let GkAerialOutcome::Claimed = resolve_gk_aerial_claim(&gk_attrs, gk_height, true, delivery_pos.z, input, rng) {
+            events.push(EmittedPlayEvent {
+                kind: EventTypeV4::GoalkeeperClaim,
+                tier: HighlightTier::Extended,
+                seq_id: Some(seq_id),
+                side: Some(def_side),
+                actor: Some(gk_id.clone()),
+                target: None,
+                ball_pos: delivery_pos,
+                metadata: EventMetadataV4 {
+                    free_kick_executed: Some(true),
+                    in_box: Some(true),
+                    outcome: Some("CLAIMED".into()),
+                    ..EventMetadataV4::default()
+                },
+            });
+            state.ball.pos = delivery_pos;
+            state.ball.control = BallControlState::Controlled;
+            state.ball.owner_side = Some(def_side);
+            state.ball.owner_player_id = Some(gk_id);
+            return BallPlayOutcome {
+                next_side: def_side,
+                next_carrier_idx: gk_idx,
+                stoppage_seconds: 0,
+                events,
+            };
+        }
+        let att_idx = pick_planned_or_best_aerial(state, input, att_side, &plan.far_free_kick_box_slot_ids, Some(taker_idx));
+        let def_idx = pick_best_aerial(state, input, def_side, None);
+        let att_id = state.players[att_idx].player_id.clone();
+        let def_id = state.players[def_idx].player_id.clone();
+        let deliv_q = normalize_attr(taker_attrs.technical.free_kicks) * 0.55
+            + normalize_attr(taker_attrs.technical.crossing) * 0.45;
+        let att_won = resolve_aerial_duel(state, input, att_idx, def_idx, deliv_q, rng);
+        let mut duel_meta = EventMetadataV4 {
+            free_kick_executed: Some(true),
+            in_box: Some(true),
+            outcome: Some(if att_won { "ATTACKER_WON".into() } else { "DEFENDER_CLEARED".into() }),
+            ..EventMetadataV4::default()
+        };
+        duel_meta.extra.insert("setPieceRoutine".into(), "LOFTED_FREE_KICK".into());
+        events.push(EmittedPlayEvent {
+            kind: EventTypeV4::AerialDuel,
+            tier: HighlightTier::None,
+            seq_id: Some(seq_id),
+            side: Some(if att_won { att_side } else { def_side }),
+            actor: Some(if att_won { att_id.clone() } else { def_id.clone() }),
+            target: Some(if att_won { def_id.clone() } else { att_id }),
+            ball_pos: delivery_pos,
+            metadata: duel_meta,
+        });
+        if att_won {
+            state.players[att_idx].pos = delivery_pos.xy();
+            let (mut shot_outcome, _) = resolve_shot_v4(
+                state, input, att_idx, Some(taker_idx), Some(ShotKindV4::Header), false, rng,
+            );
+            events.append(&mut shot_outcome.events);
+            shot_outcome.events = events;
+            shot_outcome.stoppage_seconds = 0;
+            return shot_outcome;
+        }
+        state.ball.pos = Vec3::ground(state.players[def_idx].pos.x, state.players[def_idx].pos.y);
+        state.ball.control = BallControlState::Controlled;
+        state.ball.owner_side = Some(def_side);
+        state.ball.owner_player_id = Some(def_id);
+        return BallPlayOutcome {
+            next_side: def_side,
+            next_carrier_idx: def_idx,
+            stoppage_seconds: 0,
+            events,
+        };
+    }
+
+    // Deep free kick (> 42m): restart possession cleanly
     state.ball.pos = fk_pos;
     state.ball.control = BallControlState::Controlled;
     state.ball.owner_side = Some(att_side);
@@ -463,6 +677,23 @@ pub fn execute_penalty_kick_v4_with_rules(
     let spot = penalty_spot(att_side);
     let spot_pos = Vec3::ground(spot.x, spot.y);
 
+    if (rng.next_double() as f32) < 0.18 {
+        events.push(EmittedPlayEvent {
+            kind: EventTypeV4::VarReview,
+            tier: HighlightTier::GoalKey,
+            seq_id: Some(seq_id),
+            side: Some(att_side),
+            actor: Some(taker_id.clone()),
+            target: None,
+            ball_pos: spot_pos,
+            metadata: EventMetadataV4 {
+                in_box: Some(true),
+                cause: Some("PENALTY_CHECK".into()),
+                outcome: Some("PENALTY_CONFIRMED".into()),
+                ..EventMetadataV4::default()
+            },
+        });
+    }
     events.push(EmittedPlayEvent {
         kind: EventTypeV4::PenaltyAwarded,
         tier: HighlightTier::GoalKey,
@@ -701,6 +932,54 @@ where
         }
     }
     best_idx
+}
+
+fn pick_best_specialist_excluding<F>(
+    state: &MatchStateV4,
+    input: &MatchInputV4,
+    side: TeamSideV4,
+    exclude_idx: Option<usize>,
+    metric: F,
+) -> usize
+where
+    F: Fn(&crate::v4::attributes::PlayerAttributes) -> u8,
+{
+    let mut best_idx = 0usize;
+    let mut best_val = 0u8;
+    for (idx, p) in state.players.iter().enumerate() {
+        if Some(idx) == exclude_idx || !p.on_pitch || p.sent_off || p.side != side || p.is_goalkeeper {
+            continue;
+        }
+        let v = metric(lookup_attrs(input, p));
+        if v >= best_val {
+            best_val = v;
+            best_idx = idx;
+        }
+    }
+    best_idx
+}
+
+fn pick_planned_or_best_aerial(
+    state: &MatchStateV4,
+    input: &MatchInputV4,
+    side: TeamSideV4,
+    planned_slot_ids: &[String],
+    exclude_idx: Option<usize>,
+) -> usize {
+    let mut best_planned: Option<(usize, u16)> = None;
+    for slot_id in planned_slot_ids {
+        if let Some(idx) = state.players.iter().position(|p| {
+            p.side == side && p.on_pitch && !p.sent_off && !p.is_goalkeeper && p.slot_id == *slot_id
+        }) {
+            if Some(idx) == exclude_idx { continue; }
+            let a = lookup_attrs(input, &state.players[idx]);
+            let score = (a.physical.jumping as u16) * 2 + (a.technical.heading as u16);
+            if best_planned.map_or(true, |(_, s)| score > s) {
+                best_planned = Some((idx, score));
+            }
+        }
+    }
+    best_planned.map(|(i, _)| i).unwrap_or_else(|| pick_best_aerial(state, input, side, exclude_idx))
 }
 
 fn pick_best_aerial(

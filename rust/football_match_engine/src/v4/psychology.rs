@@ -304,6 +304,22 @@ pub fn resolve_foul_discipline(
         state.players[offender_idx].on_pitch = false;
         state.team_state_mut(side).red_cards += 1;
         shift_momentum(state, side, -0.28);
+        if (rng.next_double() as f32) < 0.35 {
+            events.push(EmittedPlayEvent {
+                kind: EventTypeV4::VarReview,
+                tier: HighlightTier::GoalKey,
+                seq_id: Some(seq_id),
+                side: Some(side),
+                actor: Some(offender_id.clone()),
+                target: None,
+                ball_pos: pos,
+                metadata: EventMetadataV4 {
+                    cause: Some("RED_CARD_CHECK".into()),
+                    outcome: Some("RED_CARD_CONFIRMED".into()),
+                    ..EventMetadataV4::default()
+                },
+            });
+        }
         events.push(EmittedPlayEvent {
             kind: EventTypeV4::RedCard,
             tier: HighlightTier::GoalKey,

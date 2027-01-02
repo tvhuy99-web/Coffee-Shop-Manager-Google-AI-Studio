@@ -475,6 +475,76 @@ pub fn resolve_shot_v4_des(
 
     match gk_outcome {
         GkShotOutcome::GoalConceded => {
+            // Stage 3: Core VAR tight-offside review on close-range in-box goals
+            let var_triggered = in_box && (rng.next_double() as f32) < 0.045;
+            if var_triggered && (rng.next_double() as f32) < 0.30 {
+                let goal_pos = Vec3::new(goal_center.x, goal_center.y, 1.1);
+                base_meta.scored = Some(false);
+                base_meta.outcome = Some("DISALLOWED_VAR_OFFSIDE".into());
+                events.push(EmittedPlayEvent {
+                    kind: EventTypeV4::ShotOnTarget,
+                    tier: HighlightTier::GoalKey,
+                    seq_id: Some(seq_id),
+                    side: Some(att_side),
+                    actor: Some(shooter_id.clone()),
+                    target: Some(gk_id),
+                    ball_pos: goal_pos,
+                    metadata: base_meta,
+                });
+                events.push(EmittedPlayEvent {
+                    kind: EventTypeV4::VarReview,
+                    tier: HighlightTier::GoalKey,
+                    seq_id: Some(seq_id),
+                    side: Some(att_side),
+                    actor: Some(shooter_id.clone()),
+                    target: None,
+                    ball_pos: goal_pos,
+                    metadata: EventMetadataV4 {
+                        in_box: Some(true),
+                        cause: Some("OFFSIDE_CHECK".into()),
+                        outcome: Some("GOAL_DISALLOWED_OFFSIDE".into()),
+                        ..EventMetadataV4::default()
+                    },
+                });
+                state.team_state_mut(att_side).offsides += 1;
+                let off_pos = Vec3::ground(shooter_pos.x, shooter_pos.y).clamp_to_pitch();
+                events.push(EmittedPlayEvent {
+                    kind: EventTypeV4::Offside,
+                    tier: HighlightTier::GoalKey,
+                    seq_id: Some(seq_id),
+                    side: Some(att_side),
+                    actor: Some(shooter_id),
+                    target: None,
+                    ball_pos: off_pos,
+                    metadata: EventMetadataV4 {
+                        cause: Some("VAR_OFFSIDE".into()),
+                        outcome: Some("GOAL_DISALLOWED".into()),
+                        ..EventMetadataV4::default()
+                    },
+                });
+                let restart_idx = first_outfield_idx(state, def_side);
+                let restart_id = state.players[restart_idx].player_id.clone();
+                state.ball.pos = off_pos;
+                state.ball.vel = Vec3::default();
+                state.ball.control = BallControlState::DeadBall;
+                state.ball.owner_side = Some(def_side);
+                state.ball.owner_player_id = Some(restart_id);
+                return DesShotOutcome {
+                    trajectory: shot_traj.clone(),
+                    planned_flight_ms: shot_flight_ms,
+                    outcome: BallPlayOutcome {
+                        next_side: def_side,
+                        next_carrier_idx: restart_idx,
+                        stoppage_seconds: 0,
+                        events,
+                    },
+                    won_corner: false,
+                    flight_ms: shot_flight_ms,
+                    dead_ball_kind: Some(DeadBallKind::Offside),
+                    restart_spot: Some(off_pos),
+                    early_interaction: None,
+                };
+            }
             state.team_state_mut(att_side).goals += 1;
             state.players[shooter_idx].goals += 1;
             state.players[shooter_idx].rating_tenths =
@@ -500,6 +570,23 @@ pub fn resolve_shot_v4_des(
                 ball_pos: goal_pos,
                 metadata: base_meta.clone(),
             });
+            if var_triggered {
+                events.push(EmittedPlayEvent {
+                    kind: EventTypeV4::VarReview,
+                    tier: HighlightTier::GoalKey,
+                    seq_id: Some(seq_id),
+                    side: Some(att_side),
+                    actor: Some(shooter_id.clone()),
+                    target: None,
+                    ball_pos: goal_pos,
+                    metadata: EventMetadataV4 {
+                        in_box: Some(true),
+                        cause: Some("OFFSIDE_CHECK".into()),
+                        outcome: Some("GOAL_CONFIRMED".into()),
+                        ..EventMetadataV4::default()
+                    },
+                });
+            }
             events.push(EmittedPlayEvent {
                 kind: EventTypeV4::Goal,
                 tier: HighlightTier::GoalKey,
