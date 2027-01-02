@@ -34,7 +34,7 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
         CareerWorldDb.setActiveCareer(context, careerId)
         WorldCatalog.ensureLoaded(context)
 
-        if (currentMonth == 5 && currentDay == 31) {
+        if ((currentMonth == 5 && currentDay >= 31) || (currentMonth == 6 && currentDay < 30)) {
             checkMay31ContractWarning(userClubId, currentYear, currentEpochDay, inboxState)
         }
 
@@ -62,7 +62,7 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
             }
         }
 
-        if (currentMonth == 6 && currentDay == 30) {
+        if ((currentMonth == 6 && currentDay >= 30) || (currentMonth == 7 && currentDay <= 15)) {
             val doneKey = "june30_done_$currentYear"
             if (CareerWorldDb.getMeta(context, careerId, doneKey) != "1") {
                 executeJune30ContractsAndRetirements(
@@ -218,6 +218,8 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
             CareerWorldDb.saveClubDivisionOverrides(context, careerId, overrides)
             WorldCatalog.applyCareerOverlay(context, careerId)
         }
+        LeagueEngine.invalidateStrengthCache()
+        CupEngine.invalidateStrengthCache()
 
         val userTable = divStandings[userDivId].orEmpty()
         val userState = divStates[userDivId]
@@ -238,7 +240,7 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
         val newTransferBudget = computeNextSeasonTransferBudget(newDivTier, fin.balanceGbp, userPromoted, userRelegated)
         val newWageWeekly = computeNextSeasonWageBudget(wages.totalClubWeeklyGbp, newDivTier, userPromoted, userRelegated)
         fin.wageBudgetWeeklyGbp = newWageWeekly
-        financeEngine.saveState(fin)
+        financeEngine.saveState(fin, userClubId)
 
         val transferEngine = TransferAiEngine(context, careerId)
         val trState = transferEngine.loadState(userClubId)
@@ -342,10 +344,21 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
         val rng = Random(currentYear.toLong() * 31337L + userClubId.toLong())
 
         val userClub = WorldCatalog.clubById("c_$userClubId")
-        val divClubs = userClub?.let { WorldCatalog.clubsForDivision(it.divisionId) }.orEmpty()
+        val userDiv = userClub?.let { WorldCatalog.divisionById(it.divisionId) }
+        val nationDivs = userDiv?.let { WorldCatalog.divisionsForNation(it.nationCode, includeExtra = false) }.orEmpty()
+        val otherTopDivs = WorldCatalog.divisions.filter { it.tier == 1 && it.nationCode != userDiv?.nationCode }.take(4)
         val targetClubIds = LinkedHashSet<Int>()
         targetClubIds.add(userClubId)
-        divClubs.mapNotNull { it.id.removePrefix("c_").toIntOrNull() }.take(12).forEach { targetClubIds.add(it) }
+        userClub?.let { WorldCatalog.clubsForDivision(it.divisionId) }.orEmpty()
+            .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
+            .forEach { targetClubIds.add(it) }
+        for (d in (nationDivs + otherTopDivs)) {
+            if (targetClubIds.size >= 48) break
+            WorldCatalog.clubsForDivision(d.id)
+                .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
+                .take(8)
+                .forEach { if (targetClubIds.size < 48) targetClubIds.add(it) }
+        }
 
         var expiredCount = 0
         var retiredCount = 0
@@ -360,6 +373,7 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
             val u21 = PlayerDatabase.getSquadForClubByTier(context, cid, CareerWorldDb.TIER_U21)
             val u18 = PlayerDatabase.getSquadForClubByTier(context, cid, CareerWorldDb.TIER_U18)
             val all = (first + u21 + u18).distinctBy { it.id }.filterNot { playerState.isReleased(it.id) }
+            var remainingSquadCount = all.size
 
             for (p in all) {
                 val age = (currentYear - p.birthYear).coerceIn(15, 50)
@@ -380,6 +394,7 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
                             context, careerId, p.id, p.ca, p.pa, p.wage, p.value, retired = true
                         )
                         retiredCount++
+                        remainingSquadCount--
                         if (isUser) userRetiredNames.add("${p.displayName} ($age tuổi)")
                         continue
                     }
@@ -387,11 +402,12 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
 
                 val valInfo = transferEngine.computeFairValuation(p, currentYear, 6)
                 val isExpiring = valInfo.contractEnd.startsWith("$currentYear-") || valInfo.contractMonthsLeft <= 0
-                if (isExpiring && all.size > 16) {
+                if (isExpiring && remainingSquadCount > 16) {
                     CareerWorldDb.markPlayerRetiredOrFree(
                         context, careerId, p.id, p.ca, p.pa, p.wage, p.value, retired = false
                     )
                     expiredCount++
+                    remainingSquadCount--
                     if (isUser) userExpiredNames.add(p.displayName)
                 }
             }
@@ -547,23 +563,34 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
         state: LeagueSeasonState?,
         currentYear: Int
     ): String {
-        val youngDb = dbStats.filter { row ->
-            if (row.apps < 3) return@filter false
-            val p = PlayerDatabase.getPlayerDetail(context, row.personId)?.summary ?: return@filter false
-            (currentYear - p.birthYear) <= 21
-        }
-        val bestDb = youngDb.maxByOrNull { it.avgRating }
-        if (bestDb != null) {
-            val name = PlayerDatabase.getPlayerDetail(context, bestDb.personId)?.summary?.displayName ?: "Cầu thủ #${bestDb.personId}"
-            return String.format(Locale.US, "%s (%s, %.2f điểm)", name, bestDb.clubName, bestDb.avgRating)
+        val dbCandidates = dbStats.filter { it.apps >= 3 }
+        if (dbCandidates.isNotEmpty()) {
+            val playersById = PlayerDatabase.getPlayersByIds(context, dbCandidates.map { it.personId })
+                .associateBy { it.id }
+            val bestDb = dbCandidates
+                .filter { row ->
+                    val p = playersById[row.personId] ?: return@filter false
+                    (currentYear - p.birthYear) <= 21
+                }
+                .maxByOrNull { it.avgRating }
+            if (bestDb != null) {
+                val name = playersById[bestDb.personId]?.displayName ?: "Cầu thủ #${bestDb.personId}"
+                return String.format(Locale.US, "%s (%s, %.2f điểm)", name, bestDb.clubName, bestDb.avgRating)
+            }
         }
         val stPool = state?.playerStats?.values?.filter { it.appearances >= 3 }.orEmpty()
-        val bestSt = stPool.firstOrNull { st ->
-            val p = PlayerDatabase.getPlayerDetail(context, st.playerId)?.summary
-            p != null && (currentYear - p.birthYear) <= 21
-        }
-        if (bestSt != null) {
-            return String.format(Locale.US, "%s (%s, %.2f điểm)", bestSt.playerName, bestSt.clubName, bestSt.avgRating)
+        if (stPool.isNotEmpty()) {
+            val stPlayersById = PlayerDatabase.getPlayersByIds(context, stPool.map { it.playerId })
+                .associateBy { it.id }
+            val bestSt = stPool
+                .filter { st ->
+                    val p = stPlayersById[st.playerId] ?: return@filter false
+                    (currentYear - p.birthYear) <= 21
+                }
+                .maxByOrNull { it.avgRating }
+            if (bestSt != null) {
+                return String.format(Locale.US, "%s (%s, %.2f điểm)", bestSt.playerName, bestSt.clubName, bestSt.avgRating)
+            }
         }
         return "Chưa có dữ liệu"
     }

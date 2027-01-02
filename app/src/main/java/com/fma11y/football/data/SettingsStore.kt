@@ -248,7 +248,8 @@ class SettingsStore(private val context: Context) {
                 }
             } ?: return 0
             importedCount
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("SETTINGS", "importSoundPack failed", e)
             0
         }
     }
@@ -272,8 +273,14 @@ class SettingsStore(private val context: Context) {
         saveAudio(audio)
     }
 
+    private fun isCareerDbFileName(name: String): Boolean {
+        return name.startsWith("fm_a11y_world_") || name.startsWith("fm_career_")
+    }
+
     fun exportSavesArchive(destinationUri: Uri): Boolean {
         return try {
+            // Flush WAL journals into main DB files before reading so snapshots are self-consistent.
+            CareerWorldDb.checkpointActiveCareer()
             var archivedCount = 0
             val dataDir = context.applicationInfo.dataDir?.let { File(it) } ?: context.filesDir.parentFile
             val prefsDir = dataDir?.let { File(it, "shared_prefs") }
@@ -297,7 +304,7 @@ class SettingsStore(private val context: Context) {
                         }
                     }
                     dbDir?.listFiles().orEmpty().forEach { file ->
-                        if (file.isFile && file.name.startsWith("fm_career_")) {
+                        if (file.isFile && isCareerDbFileName(file.name)) {
                             zos.putNextEntry(ZipEntry("databases/${file.name}"))
                             file.inputStream().use { it.copyTo(zos) }
                             zos.closeEntry()
@@ -307,33 +314,72 @@ class SettingsStore(private val context: Context) {
                 }
             } ?: return false
             archivedCount > 0
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("SETTINGS", "exportSavesArchive failed", e)
             false
         }
     }
 
     fun importSavesArchive(sourceUri: Uri): Boolean {
+        val maxTotalBytes = 256L * 1024L * 1024L
+        val maxEntries = 2000
         return try {
+            // Close any live SQLite connection before overwriting database files on disk.
+            CareerWorldDb.closeActiveCareer()
             var count = 0
+            var totalBytes = 0L
+            val restoredDbFiles = mutableSetOf<String>()
+            val restoredSidecars = mutableSetOf<String>()
             val dataDir = context.applicationInfo.dataDir?.let { File(it) } ?: context.filesDir.parentFile
             val prefsDir = dataDir?.let { File(it, "shared_prefs").apply { mkdirs() } }
             val dbDir = dataDir?.let { File(it, "databases").apply { mkdirs() } }
+            val savesRoot = savesDir().apply { mkdirs() }
+            val buffer = ByteArray(16 * 1024)
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 ZipInputStream(input).use { zis ->
                     var entry = zis.nextEntry
                     while (entry != null) {
+                        if (count >= maxEntries) {
+                            throw IllegalStateException("ZIP archive exceeds maximum entry limit ($maxEntries)")
+                        }
                         if (!entry.isDirectory) {
                             val rawName = entry.name.replace('\\', '/')
-                            val safeName = File(rawName).name
-                            if (safeName.isNotBlank() && !safeName.contains("..")) {
-                                val targetDir = when {
-                                    rawName.startsWith("shared_prefs/") && safeName.startsWith("fm_a11y_") && safeName.endsWith(".xml") && prefsDir != null -> prefsDir
-                                    rawName.startsWith("databases/") && safeName.startsWith("fm_career_") && dbDir != null -> dbDir
-                                    else -> savesDir()
+                            if (!rawName.contains("..") && !rawName.startsWith("/")) {
+                                val safeName = File(rawName).name
+                                if (safeName.isNotBlank() && !safeName.contains("..")) {
+                                    val targetDir = when {
+                                        rawName.startsWith("shared_prefs/") && safeName.startsWith("fm_a11y_") && safeName.endsWith(".xml") && prefsDir != null -> prefsDir
+                                        rawName.startsWith("databases/") && isCareerDbFileName(safeName) && dbDir != null -> dbDir
+                                        rawName.startsWith("saves/") -> savesRoot
+                                        else -> null
+                                    }
+                                    if (targetDir != null) {
+                                        val out = File(targetDir, safeName)
+                                        val targetCanonical = targetDir.canonicalPath + File.separator
+                                        if (!out.canonicalPath.startsWith(targetCanonical)) {
+                                            throw SecurityException("Blocked ZIP path traversal entry: $rawName")
+                                        }
+                                        out.outputStream().use { os ->
+                                            while (true) {
+                                                val read = zis.read(buffer)
+                                                if (read <= 0) break
+                                                totalBytes += read
+                                                if (totalBytes > maxTotalBytes) {
+                                                    throw IllegalStateException("ZIP archive exceeds maximum uncompressed size")
+                                                }
+                                                os.write(buffer, 0, read)
+                                            }
+                                        }
+                                        if (targetDir == dbDir) {
+                                            if (safeName.endsWith(".db")) {
+                                                restoredDbFiles.add(safeName)
+                                            } else if (safeName.endsWith("-wal") || safeName.endsWith("-shm")) {
+                                                restoredSidecars.add(safeName)
+                                            }
+                                        }
+                                        count++
+                                    }
                                 }
-                                val out = File(targetDir, safeName)
-                                out.outputStream().use { zis.copyTo(it) }
-                                count++
                             }
                         }
                         zis.closeEntry()
@@ -341,8 +387,17 @@ class SettingsStore(private val context: Context) {
                     }
                 }
             } ?: return false
+            if (count > 0 && dbDir != null) {
+                restoredDbFiles.forEach { dbName ->
+                    val wal = "$dbName-wal"
+                    val shm = "$dbName-shm"
+                    if (wal !in restoredSidecars) File(dbDir, wal).delete()
+                    if (shm !in restoredSidecars) File(dbDir, shm).delete()
+                }
+            }
             count > 0
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("SETTINGS", "importSavesArchive failed", e)
             false
         }
     }

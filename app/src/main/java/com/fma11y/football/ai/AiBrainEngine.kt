@@ -38,6 +38,22 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
             cachedRulesJson = loaded
             return loaded
         }
+
+        fun clearTrainingPlanCache(context: Context? = null, careerId: String = "") {
+            if (context != null) {
+                val safe = careerId.ifBlank { "default" }
+                context.getSharedPreferences("fm_a11y_ai_core_$safe", Context.MODE_PRIVATE)
+                    .edit()
+                    .remove("applied_training_title")
+                    .remove("applied_training_code")
+                    .remove("confirmed_friendlies_count")
+                    .apply()
+            }
+        }
+    }
+
+    fun clearTrainingPlanCache() {
+        clearTrainingPlanCache(context, careerId)
     }
 
     private fun posBucket(posLabelVi: String): Int = when {
@@ -403,9 +419,19 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         val rotationBoost = (blackboard.managerDna.rotationDiscipline - 50) * 0.15
 
         val firstPool = PlayerDatabase.getSquadForClubByTier(context, blackboard.clubId, CareerWorldDb.TIER_FIRST)
-            .filterNot { playerState.isReleased(it.id) || playerState.isOnLeave(it.id) || medicalEngine.isUnavailableForMatch(it.id) }
+            .filterNot {
+                playerState.isReleased(it.id) ||
+                    playerState.isOnLeave(it.id) ||
+                    playerState.getSuspendedMatches(it.id) > 0 ||
+                    medicalEngine.isUnavailableForMatch(it.id)
+            }
         val u21Pool = PlayerDatabase.getSquadForClubByTier(context, blackboard.clubId, CareerWorldDb.TIER_U21)
-            .filterNot { playerState.isReleased(it.id) || medicalEngine.isUnavailableForMatch(it.id) }
+            .filterNot {
+                playerState.isReleased(it.id) ||
+                    playerState.isOnLeave(it.id) ||
+                    playerState.getSuspendedMatches(it.id) > 0 ||
+                    medicalEngine.isUnavailableForMatch(it.id)
+            }
             .sortedByDescending { it.pa }
             .take(if (importance == MatchImportance.LIGHT || importance == MatchImportance.FRIENDLY) 8 else 4)
 
@@ -736,10 +762,20 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         currentEpochDay: Int
     ): Int {
         WorldCatalog.ensureLoaded(context)
-        val divClubs = WorldCatalog.clubsForDivision(userDivisionId)
+        val primaryClubs = WorldCatalog.clubsForDivision(userDivisionId)
             .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
             .filter { it > 0 && it != userClubId }
-        val activeToday = divClubs.filter { (it + currentEpochDay) % 7 == 0 }.take(3)
+        val extraDivs = WorldCatalog.divisions.filter { it.tier == 1 && it.id != userDivisionId }
+        val extraClubs = if (extraDivs.isNotEmpty()) {
+            val pickedDiv = extraDivs[(currentEpochDay.coerceAtLeast(0)) % extraDivs.size]
+            WorldCatalog.clubsForDivision(pickedDiv.id)
+                .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
+                .filter { it > 0 && it != userClubId }
+        } else {
+            emptyList()
+        }
+        val activeToday = (primaryClubs.filter { (it + currentEpochDay) % 7 == 0 }.take(3) +
+            extraClubs.filter { (it + currentEpochDay) % 7 == 0 }.take(2)).distinct()
         var actionsApplied = 0
         for (cid in activeToday) {
             val bb = buildClubBlackboard(cid, currentYear, currentMonth, currentDay, currentEpochDay)

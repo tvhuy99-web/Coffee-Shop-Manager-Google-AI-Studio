@@ -1,18 +1,36 @@
 //! Coach Intelligence integration with the match engine.
 
+use std::collections::HashSet;
+
+use crate::clock::Period;
 use crate::v4::ball_play::EmittedPlayEvent;
 use crate::v4::events::{EventMetadataV4, EventTypeV4, HighlightTier};
 use crate::v4::input::{AiCoachProfileV4, MatchInputV4, TeamMatchSnapshotV4};
-use crate::v4::psychology::substitute_psychology;
-use crate::v4::spatial::{TeamSideV4, Vec2, Vec3};
-use crate::v4::state::{
-    compute_position_familiarity, MatchStateV4, PlayerRuntimeStateV4, TwoPoolFatigueState,
-};
-use crate::v4::substitution::resolve_bench_profile_idx;
+use crate::v4::rules::{CommandLifecycleStatus, PendingSubstitutionItem};
+use crate::v4::spatial::TeamSideV4;
+use crate::v4::state::{compute_position_familiarity, MatchStateV4};
+use crate::v4::substitution::apply_substitution_group_with_causes;
 
 pub use crate::v4::substitution::{
-    apply_manual_substitution_group, MAX_SUBSTITUTIONS, MAX_SUBSTITUTION_WINDOWS,
+    apply_manual_substitution_group, apply_manual_substitution_group_for_period, MAX_SUBSTITUTIONS,
+    MAX_SUBSTITUTION_WINDOWS,
 };
+
+const MAX_TACTICAL_AI_SUBS_PER_CHECK: usize = 2;
+
+#[derive(Debug, Clone)]
+pub struct PlannedAiSubstitution {
+    pub side: TeamSideV4,
+    pub player_out_id: String,
+    pub player_in_id: String,
+    pub cause: &'static str,
+}
+
+#[derive(Debug, Default)]
+pub struct AiManagerPlanV4 {
+    pub tactical_events: Vec<EmittedPlayEvent>,
+    pub substitutions: Vec<PlannedAiSubstitution>,
+}
 
 fn to_coach_profile(p: AiCoachProfileV4) -> coach_intelligence::CoachProfile {
     coach_intelligence::CoachProfile {
@@ -28,26 +46,85 @@ fn to_coach_profile(p: AiCoachProfileV4) -> coach_intelligence::CoachProfile {
     }
 }
 
-pub fn evaluate_ai_managers(state: &mut MatchStateV4, input: &MatchInputV4) -> Vec<EmittedPlayEvent> {
-    let mut events = Vec::new();
+/// Evaluates AI tactical adaptations (applied immediately) and plans queued substitutions
+/// without mutating on-pitch rosters mid-play. Allows batching multiple substitutions into
+/// a single dead-ball window.
+pub fn plan_ai_managers(
+    state: &mut MatchStateV4,
+    input: &MatchInputV4,
+    effective_period: Period,
+    pending_subs: &[PendingSubstitutionItem],
+) -> AiManagerPlanV4 {
+    let mut plan = AiManagerPlanV4::default();
     let game_sec = state.clock.game_second;
 
     if input.ai_home_manager {
-        events.extend(evaluate_side(state, input, TeamSideV4::Home, game_sec));
+        plan_side(
+            state,
+            input,
+            TeamSideV4::Home,
+            game_sec,
+            effective_period,
+            pending_subs,
+            &mut plan,
+        );
     }
     if input.ai_away_manager {
-        events.extend(evaluate_side(state, input, TeamSideV4::Away, game_sec));
+        plan_side(
+            state,
+            input,
+            TeamSideV4::Away,
+            game_sec,
+            effective_period,
+            pending_subs,
+            &mut plan,
+        );
+    }
+    plan
+}
+
+/// Standalone AI evaluation entrypoint (used by direct state-level tests).
+/// Applies tactical adaptations and executes any planned substitutions per side
+/// atomically in a single substitution window.
+pub fn evaluate_ai_managers(state: &mut MatchStateV4, input: &MatchInputV4) -> Vec<EmittedPlayEvent> {
+    let effective_period = state.des_clock.period;
+    let plan = plan_ai_managers(state, input, effective_period, &[]);
+    let mut events = plan.tactical_events;
+
+    for side in [TeamSideV4::Home, TeamSideV4::Away] {
+        let specs: Vec<(&str, &str, &str)> = plan
+            .substitutions
+            .iter()
+            .filter(|s| s.side == side)
+            .map(|s| (s.player_out_id.as_str(), s.player_in_id.as_str(), s.cause))
+            .collect();
+        if specs.is_empty() {
+            continue;
+        }
+        if let Ok(sub_events) = apply_substitution_group_with_causes(
+            state,
+            input,
+            side,
+            &specs,
+            false,
+            effective_period,
+        ) {
+            events.extend(sub_events);
+        }
     }
     events
 }
 
-fn evaluate_side(
+#[allow(clippy::too_many_arguments)]
+fn plan_side(
     state: &mut MatchStateV4,
     input: &MatchInputV4,
     side: TeamSideV4,
     game_sec: i32,
-) -> Vec<EmittedPlayEvent> {
-    let mut events = Vec::new();
+    effective_period: Period,
+    pending_subs: &[PendingSubstitutionItem],
+    plan: &mut AiManagerPlanV4,
+) {
     let opp = side.opposite();
 
     let own_goals = state.team_state(side).goals as i32;
@@ -89,7 +166,7 @@ fn evaluate_side(
         let wasting = next_ti.time_wasting >= 55;
         let ball_pos = state.ball.pos;
         *state.active_instructions_mut(side) = next_ti;
-        events.push(EmittedPlayEvent {
+        plan.tactical_events.push(EmittedPlayEvent {
             kind: EventTypeV4::TacticalPhaseChanged,
             tier: HighlightTier::None,
             seq_id: None,
@@ -107,78 +184,107 @@ fn evaluate_side(
         });
     }
 
-    let bench_profile_base = match side {
-        TeamSideV4::Home => input.home_team.lineup.len(),
-        TeamSideV4::Away => {
-            input.home_team.lineup.len()
-                + input.home_team.bench.len()
-                + input.away_team.lineup.len()
-        }
-    };
+    if team_snap.bench.is_empty() {
+        return;
+    }
 
-    let subs_used = state.team_state(side).substitutions_used;
+    let subs_used = state.team_state(side).substitutions_used as usize;
     let windows_used = state.team_state(side).substitution_windows_used;
     let ruleset = input.effective_ruleset();
-    let max_subs = ruleset.max_substitutions_for_period(state.des_clock.period);
-    let max_windows = ruleset.max_in_play_sub_windows_for_period(state.des_clock.period);
+    let max_subs = ruleset.max_substitutions_for_period(effective_period) as usize;
+    let max_windows = ruleset.max_in_play_sub_windows_for_period(effective_period);
 
-    if subs_used < max_subs && windows_used < max_windows {
-        if let Some(inj_sub) = try_make_substitution(
+    let mut already_out: HashSet<String> = HashSet::new();
+    let mut already_in: HashSet<String> = HashSet::new();
+    let mut pending_for_side = 0usize;
+    for item in pending_subs {
+        if item.side == side && item.status == CommandLifecycleStatus::QueuedForDeadBall {
+            pending_for_side += 1;
+            already_out.insert(item.player_out_id.clone());
+            already_in.insert(item.player_in_id.clone());
+        }
+    }
+
+    let can_open_or_join_window = windows_used < max_windows || pending_for_side > 0;
+    let mut remaining_subs = max_subs.saturating_sub(subs_used + pending_for_side);
+    if remaining_subs == 0 || !can_open_or_join_window {
+        return;
+    }
+
+    // 1. Prioritize any injury-forced substitutions first (can batch multiple injured players).
+    while remaining_subs > 0 {
+        let Some(planned) = pick_single_ai_substitution(
             state,
-            input,
             team_snap,
-            bench_profile_base,
             side,
             game_sec,
             goal_diff,
             profile,
             true,
-        ) {
-            events.push(inj_sub);
-            return events;
-        }
-        let sub_start_sec = if profile.sub_fitness_threshold >= 66 || goal_diff < 0 { 3120 } else { 3360 };
-        if game_sec >= sub_start_sec {
-            if let Some(sub_ev) = try_make_substitution(
+            &already_out,
+            &already_in,
+        ) else {
+            break;
+        };
+        already_out.insert(planned.player_out_id.clone());
+        already_in.insert(planned.player_in_id.clone());
+        plan.substitutions.push(planned);
+        remaining_subs -= 1;
+    }
+
+    // 2. Plan tactical / fatigue substitutions, batching up to MAX_TACTICAL_AI_SUBS_PER_CHECK
+    //    into the same dead-ball window so AI can utilize all 5 (or 6 in ET) substitutions
+    //    within 3 (or 4) windows.
+    let sub_start_sec = if profile.sub_fitness_threshold >= 66 || goal_diff < 0 {
+        3120
+    } else {
+        3360
+    };
+    if game_sec >= sub_start_sec {
+        let mut planned_tactical = 0usize;
+        while remaining_subs > 0 && planned_tactical < MAX_TACTICAL_AI_SUBS_PER_CHECK {
+            let Some(planned) = pick_single_ai_substitution(
                 state,
-                input,
                 team_snap,
-                bench_profile_base,
                 side,
                 game_sec,
                 goal_diff,
                 profile,
                 false,
-            ) {
-                events.push(sub_ev);
-            }
+                &already_out,
+                &already_in,
+            ) else {
+                break;
+            };
+            already_out.insert(planned.player_out_id.clone());
+            already_in.insert(planned.player_in_id.clone());
+            plan.substitutions.push(planned);
+            remaining_subs -= 1;
+            planned_tactical += 1;
         }
     }
-
-    events
 }
 
 #[allow(clippy::too_many_arguments)]
-fn try_make_substitution(
-    state: &mut MatchStateV4,
-    input: &MatchInputV4,
+fn pick_single_ai_substitution(
+    state: &MatchStateV4,
     team_snap: &TeamMatchSnapshotV4,
-    bench_profile_base: usize,
     side: TeamSideV4,
     game_sec: i32,
     goal_diff: i32,
     profile: coach_intelligence::CoachProfile,
     injury_only: bool,
-) -> Option<EmittedPlayEvent> {
-    if team_snap.bench.is_empty() {
-        return None;
-    }
-
+    already_out: &HashSet<String>,
+    already_in: &HashSet<String>,
+) -> Option<PlannedAiSubstitution> {
     let observations: Vec<_> = state
         .players
         .iter()
         .map(|p| coach_intelligence::SubstitutionCandidateV2 {
-            eligible: p.side == side && p.on_pitch && !p.sent_off,
+            eligible: p.side == side
+                && p.on_pitch
+                && !p.sent_off
+                && !already_out.contains(&p.player_id),
             injured: p.injury.is_some(),
             goalkeeper: p.is_goalkeeper,
             yellow_cards: p.yellow_cards,
@@ -201,6 +307,7 @@ fn try_make_substitution(
         && team_snap.bench.iter().any(|bp| {
             !bp.injured
                 && bp.eligible
+                && !already_in.contains(&bp.player_id)
                 && !state.players.iter().any(|rp| rp.player_id == bp.player_id)
                 && (bp.primary_position.trim().eq_ignore_ascii_case("GK")
                     || bp.secondary_position.trim().eq_ignore_ascii_case("GK"))
@@ -212,6 +319,7 @@ fn try_make_substitution(
         .map(|bp| {
             if bp.injured
                 || !bp.eligible
+                || already_in.contains(&bp.player_id)
                 || state.players.iter().any(|rp| rp.player_id == bp.player_id)
             {
                 return None;
@@ -234,51 +342,8 @@ fn try_make_substitution(
         coach_intelligence::choose_incoming_with_profile(&candidates, goal_diff, game_sec, profile)?;
     let bench_snap = &team_snap.bench[bench_idx];
     let out_id = state.players[out_idx].player_id.clone();
-    let target_slot_idx = state.players[out_idx].slot_idx;
-    let out_pos = state.players[out_idx].pos;
-    let out_facing = state.players[out_idx].facing_rad;
-    let profile_idx = resolve_bench_profile_idx(state, bench_snap, bench_profile_base + bench_idx);
 
-    state.players[out_idx].on_pitch = false;
-    let fam = compute_position_familiarity(
-        &bench_snap.primary_position,
-        &bench_snap.secondary_position,
-        &target_slot,
-    );
-    state.players.push(PlayerRuntimeStateV4 {
-        player_id: bench_snap.player_id.clone(),
-        side,
-        slot_id: target_slot,
-        profile_idx,
-        slot_idx: target_slot_idx,
-        last_moved_m: 0.0,
-        pos: out_pos,
-        target_pos: out_pos,
-        vel: Vec2::default(),
-        facing_rad: out_facing,
-        on_pitch: true,
-        is_goalkeeper: is_replacing_gk,
-        sent_off: false,
-        yellow_cards: 0,
-        injury: None,
-        position_familiarity: fam,
-        fatigue: TwoPoolFatigueState::from_condition(bench_snap.condition),
-        psychology: substitute_psychology(input, side, bench_snap),
-        goals: 0,
-        own_goals: 0,
-        assists: 0,
-        rating_tenths: 60,
-    });
-
-    state.team_state_mut(side).substitutions_used =
-        state.team_state(side).substitutions_used.saturating_add(1);
-    state.team_state_mut(side).substitution_windows_used =
-        state.team_state(side).substitution_windows_used.saturating_add(1);
-
-    let seq_id = state.next_highlight_sequence_id;
-    state.next_highlight_sequence_id = state.next_highlight_sequence_id.saturating_add(1);
-
-    let sub_cause = if injury_only {
+    let cause = if injury_only {
         "INJURY_FORCED_SUB"
     } else if goal_diff >= 2 && bench_snap.age <= 21 {
         "AI_YOUTH_SUB"
@@ -286,17 +351,10 @@ fn try_make_substitution(
         "AI_MANAGER_SUB"
     };
 
-    Some(EmittedPlayEvent {
-        kind: EventTypeV4::Substitution,
-        tier: HighlightTier::Extended,
-        seq_id: Some(seq_id),
-        side: Some(side),
-        actor: Some(bench_snap.player_id.clone()),
-        target: Some(out_id),
-        ball_pos: Vec3::ground(out_pos.x, out_pos.y).clamp_to_pitch(),
-        metadata: EventMetadataV4 {
-            cause: Some(sub_cause.into()),
-            ..EventMetadataV4::default()
-        },
+    Some(PlannedAiSubstitution {
+        side,
+        player_out_id: out_id,
+        player_in_id: bench_snap.player_id.clone(),
+        cause,
     })
 }

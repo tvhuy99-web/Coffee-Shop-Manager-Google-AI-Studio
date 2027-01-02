@@ -52,7 +52,11 @@ data class PreparedMatchBundle(
 )
 
 object MatchInputBuilder {
-    private val convertedAttrCache = ConcurrentHashMap<Long, Triple<String, String, Int>>()
+    private val convertedAttrCache = ConcurrentHashMap<String, Triple<String, String, Int>>()
+
+    fun clearConvertedAttrCache() {
+        convertedAttrCache.clear()
+    }
     private val attrKeys = arrayOf(
         "acceleration", "aggression", "agility", "anticipation", "balance", "bravery",
         "consistency", "corners", "crossing", "decisions", "dirtiness", "dribbling",
@@ -171,6 +175,7 @@ object MatchInputBuilder {
         val usedIds = HashSet<String>()
         val homeBuilt = buildTeamSnapshot(
             context = context,
+            careerId = careerId,
             sidePrefix = "h",
             teamId = "c_$homeClubId",
             teamName = homeClubName,
@@ -193,6 +198,7 @@ object MatchInputBuilder {
 
         val awayBuilt = buildTeamSnapshot(
             context = context,
+            careerId = careerId,
             sidePrefix = "a",
             teamId = "c_$awayClubId",
             teamName = awayClubName,
@@ -267,7 +273,8 @@ object MatchInputBuilder {
                 competitionContextLabel.contains("Chung kết", ignoreCase = true)
             )
             put("neutralGround", isNeutralGround)
-            put("competitionContext", competitionContextLabel?.takeIf { it.isNotBlank() } ?: "Giải vô địch quốc gia 2026/27")
+            val defaultSeasonComp = String.format(Locale.US, "Giải vô địch quốc gia %d/%02d", currentYear, (currentYear + 1) % 100)
+            put("competitionContext", competitionContextLabel?.takeIf { it.isNotBlank() } ?: defaultSeasonComp)
             put("rulesMode", if (knockoutRules) "KNOCKOUT" else "STANDARD")
             put("simulationMode", if (fastBatchMode) "FAST_BATCH" else "FULL_EVENT")
             put("aiHomeManager", aiHomeManager)
@@ -348,6 +355,7 @@ object MatchInputBuilder {
 
     private fun buildTeamSnapshot(
         context: Context,
+        careerId: String,
         sidePrefix: String,
         teamId: String,
         teamName: String,
@@ -367,7 +375,7 @@ object MatchInputBuilder {
         clubId: Int = -1,
         enforceForeignMatchLimit: Boolean = false
     ): Pair<JSONObject, MutableList<LivePlayerState>> {
-        val activeCareerId = CareerWorldDb.getActiveCareerId()
+        val activeCareerId = careerId.ifBlank { CareerWorldDb.getActiveCareerId() }
         val medicalEngine = if (activeCareerId.isNotBlank()) MedicalEngine(context, activeCareerId) else null
         val stateStore = if (activeCareerId.isNotBlank()) PlayerStateStore(context, activeCareerId) else null
         fun isUnavailable(pid: Int): Boolean {
@@ -494,6 +502,10 @@ object MatchInputBuilder {
         var gkEngineId = ""
 
         val cachedDynState = dynamicsEngine?.loadState()
+        val batchDetails = PlayerDatabase.getPlayerDetailsByIds(
+            context,
+            (chosenStarters.map { it.id } + chosenSubs.map { it.id }).filter { it > 0 }
+        )
         for (idx in 0 until 11) {
             val player = chosenStarters[idx]
             val slotSpec = preset.slots.getOrNull(idx) ?: CmSlotSpec(idx, if (idx == 0) 1 else 16, 16, 0L, 0L, 2)
@@ -503,10 +515,10 @@ object MatchInputBuilder {
             if (idx == 0) gkEngineId = engId
             slotIdByPlayerId[player.id] = slotId
 
-            val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
+            val detail = if (player.id > 0) batchDetails[player.id] else null
             val medState = if (player.id > 0 && medicalEngine != null) medicalEngine.getOrInitState(player.id) else null
             val moraleVal = cachedDynState?.let { it.playerMoraleById[player.id] ?: it.atmosphere }
-            lineupJson.put(buildPlayerSnapshotJson(engId, player, detail, slotSpec, medState, currentYear, moraleVal, isStarter = true))
+            lineupJson.put(buildPlayerSnapshotJson(activeCareerId, engId, player, detail, slotSpec, medState, currentYear, moraleVal, isStarter = true))
             assignmentsJson.put(JSONObject().apply {
                 put("playerId", engId)
                 put("slotId", slotId)
@@ -533,10 +545,10 @@ object MatchInputBuilder {
 
         chosenSubs.forEach { player ->
             val engId = uniqueEngineId(sidePrefix, player.id, usedEngineIds)
-            val detail = if (player.id > 0) PlayerDatabase.getPlayerDetail(context, player.id) else null
+            val detail = if (player.id > 0) batchDetails[player.id] else null
             val medState = if (player.id > 0 && medicalEngine != null) medicalEngine.getOrInitState(player.id) else null
             val moraleVal = cachedDynState?.let { it.playerMoraleById[player.id] ?: it.atmosphere }
-            benchJson.put(buildPlayerSnapshotJson(engId, player, detail, null, medState, currentYear, moraleVal, isStarter = false))
+            benchJson.put(buildPlayerSnapshotJson(activeCareerId, engId, player, detail, null, medState, currentYear, moraleVal, isStarter = false))
             livePlayers.add(
                 LivePlayerState(
                     playerId = player.id,
@@ -584,9 +596,8 @@ object MatchInputBuilder {
             put("teamInstructions", teamInstructionsJson)
             put("slotInstructions", slotInstructionsJson)
             put("setPiecePlan", setPiecePlan)
-            val dynState = dynamicsEngine?.loadState()
-            val cohesionVal = (dynState?.cohesion ?: 65).coerceIn(20, 100)
-            val confidenceVal = (dynState?.atmosphere ?: 65).coerceIn(20, 100)
+            val cohesionVal = (cachedDynState?.cohesion ?: 65).coerceIn(20, 100)
+            val confidenceVal = (cachedDynState?.atmosphere ?: 65).coerceIn(20, 100)
             val familiarityVal = (68 + (cohesionVal - 50) / 3).coerceIn(45, 95)
             put("collectiveState", JSONObject().apply {
                 put("cohesion", cohesionVal)
@@ -621,6 +632,7 @@ object MatchInputBuilder {
     }
 
     private fun buildPlayerSnapshotJson(
+        careerId: String,
         enginePlayerId: String,
         summary: PlayerSummary,
         detail: PlayerDetail?,
@@ -632,7 +644,7 @@ object MatchInputBuilder {
     ): JSONObject {
         val attrBlob = detail?.attributes ?: ByteArray(0)
         val persBlob = detail?.personality ?: ByteArray(0)
-        val (attrsJson, prefFoot, weakFoot) = convertPlayerAttributes(summary.id, attrBlob, persBlob, summary.ca)
+        val (attrsJson, prefFoot, weakFoot) = convertPlayerAttributes(careerId, summary.id, attrBlob, persBlob, summary.ca)
         val age = (currentYear - summary.birthYear).coerceIn(16, 44)
         val (primaryPos, secondaryPos) = resolvePlayerCanonicalPositions(summary, detail?.positions)
         return JSONObject().apply {
@@ -664,17 +676,18 @@ object MatchInputBuilder {
     }
 
     private fun convertPlayerAttributes(
+        careerId: String,
         playerId: Int,
         attrBlob: ByteArray,
         persBlob: ByteArray,
         ca: Int
     ): Triple<JSONObject, String, Int> {
         val cacheKey = if (playerId > 0 && attrBlob.isNotEmpty()) {
-            (playerId.toLong() shl 16) xor (ca.toLong() and 0xFFFFL)
+            "${careerId.ifBlank { "default" }}:$playerId:$ca:${attrBlob.contentHashCode()}:${persBlob.contentHashCode()}"
         } else {
-            0L
+            ""
         }
-        if (cacheKey != 0L) {
+        if (cacheKey.isNotEmpty()) {
             convertedAttrCache[cacheKey]?.let { cached ->
                 return Triple(JSONObject(cached.first), cached.second, cached.third)
             }
@@ -704,7 +717,7 @@ object MatchInputBuilder {
                         val foot = if (rawFoot == "BOTH") "EITHER" else rawFoot
                         val rawWf = obj.optInt("weak_foot", 3)
                         val wf = if (rawWf > 5) ((rawWf + 3) / 4).coerceIn(1, 5) else rawWf.coerceIn(1, 5)
-                        if (cacheKey != 0L) {
+                        if (cacheKey.isNotEmpty()) {
                             if (convertedAttrCache.size > 4096) convertedAttrCache.clear()
                             convertedAttrCache[cacheKey] = Triple(attrs.toString(), foot, wf)
                         }
@@ -945,8 +958,10 @@ object MatchInputBuilder {
             }
         }
         val label = summary.positionLabelVi.uppercase(Locale.US)
-        val hasLeft = label.contains("(T") || label.contains("T)")
-        val hasRight = label.contains("P") && label.contains("(")
+        val parenSides = Regex("\(([^)]+)\)").find(label)?.groupValues?.getOrNull(1).orEmpty()
+        val sideTokens = parenSides.split('/', ',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+        val hasLeft = "T" in sideTokens || "L" in sideTokens
+        val hasRight = "P" in sideTokens || "R" in sideTokens
         val primary = when {
             label.startsWith("TM") -> "GK"
             label.startsWith("SW") -> "CB"

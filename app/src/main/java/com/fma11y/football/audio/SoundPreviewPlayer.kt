@@ -2,6 +2,7 @@ package com.fma11y.football.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +15,8 @@ import kotlin.random.Random
 
 class SoundPreviewPlayer(
     private val context: Context,
-    private val store: SettingsStore
+    private val store: SettingsStore,
+    private val manageOwnAudioFocus: Boolean = true
 ) {
     data class SfxLayer(
         val soundId: String,
@@ -37,10 +39,42 @@ class SoundPreviewPlayer(
     private val sfxTimeouts = mutableMapOf<MediaPlayer, Runnable>()
     private val pendingLayerRunnables = mutableListOf<Runnable>()
 
+    private var isDucked: Boolean = false
+    private var previewBaseVolume: Float = 1.0f
+    private val audioFocusHelper: AudioFocusHelper? = if (manageOwnAudioFocus) {
+        AudioFocusHelper(
+            context = context,
+            usage = AudioAttributes.USAGE_GAME,
+            contentType = AudioAttributes.CONTENT_TYPE_SONIFICATION,
+            focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+            onFocusLost = { _ ->
+                mainHandler.post {
+                    stop()
+                    stopAmbientBed()
+                }
+            },
+            onDuckChanged = { ducking ->
+                mainHandler.post { setDucking(ducking) }
+            }
+        )
+    } else {
+        null
+    }
+
     companion object {
         private const val MAX_CONCURRENT_SFX = 8
         private const val AMBIENT_GROUP_ID = "murmur"
         private const val AMBIENT_STEADY_GAIN = 0.62f
+        private const val DUCK_GAIN_SCALE = 0.25f
+    }
+
+    fun setDucking(ducking: Boolean) {
+        if (isDucked == ducking) return
+        isDucked = ducking
+        ambientPlayer?.let { applyAmbientGain(it) }
+        val scale = if (isDucked) DUCK_GAIN_SCALE else 1.0f
+        val gain = (previewBaseVolume * scale).coerceIn(0f, 1f)
+        mediaPlayer?.let { runCatching { it.setVolume(gain, gain) } }
     }
 
     fun togglePreview(entry: SoundEntry, volumePercent: Int): Boolean {
@@ -168,7 +202,8 @@ class SoundPreviewPlayer(
 
     private fun applyAmbientGain(mp: MediaPlayer) {
         val base = (ambientVolumePercent.coerceIn(0, 100)) / 100f
-        val gain = (base * AMBIENT_STEADY_GAIN).coerceIn(0f, 1f)
+        val duckScale = if (isDucked) DUCK_GAIN_SCALE else 1.0f
+        val gain = (base * AMBIENT_STEADY_GAIN * duckScale).coerceIn(0f, 1f)
         runCatching { mp.setVolume(gain, gain) }
     }
 
@@ -229,7 +264,8 @@ class SoundPreviewPlayer(
         while (activeSfxPlayers.size >= MAX_CONCURRENT_SFX) {
             releaseSfxPlayer(activeSfxPlayers.first())
         }
-        val volume = ((volumePercent.coerceIn(0, 100)) / 100f * gainScale).coerceIn(0f, 1f)
+        val duckScale = if (isDucked) DUCK_GAIN_SCALE else 1.0f
+        val volume = ((volumePercent.coerceIn(0, 100)) / 100f * gainScale * duckScale).coerceIn(0f, 1f)
         if (volume <= 0.001f) {
             onComplete?.invoke()
             return false
@@ -331,6 +367,12 @@ class SoundPreviewPlayer(
         volume: Float,
         onComplete: (() -> Unit)?
     ): Boolean {
+        if (audioFocusHelper != null && !audioFocusHelper.requestFocus()) {
+            onComplete?.invoke()
+            return false
+        }
+        previewBaseVolume = volume
+        val effectiveVolume = (volume * if (isDucked) DUCK_GAIN_SCALE else 1.0f).coerceIn(0f, 1f)
         return try {
             var completed = false
             val finishOnce = {
@@ -338,6 +380,9 @@ class SoundPreviewPlayer(
                     completed = true
                     clearTimeout()
                     playingId = null
+                    if (ambientPlayer == null && activeSfxPlayers.isEmpty()) {
+                        audioFocusHelper?.abandonFocus()
+                    }
                     onComplete?.invoke()
                 }
             }
@@ -349,7 +394,7 @@ class SoundPreviewPlayer(
                         .build()
                 )
                 setDataSource(path)
-                setVolume(volume, volume)
+                setVolume(effectiveVolume, effectiveVolume)
                 setOnCompletionListener {
                     release()
                     if (mediaPlayer === this) mediaPlayer = null
@@ -384,6 +429,12 @@ class SoundPreviewPlayer(
         volume: Float,
         onComplete: (() -> Unit)?
     ): Boolean {
+        if (audioFocusHelper != null && !audioFocusHelper.requestFocus()) {
+            onComplete?.invoke()
+            return false
+        }
+        previewBaseVolume = volume
+        val effectiveVolume = (volume * if (isDucked) DUCK_GAIN_SCALE else 1.0f).coerceIn(0f, 1f)
         return try {
             var completed = false
             val finishOnce = {
@@ -391,6 +442,9 @@ class SoundPreviewPlayer(
                     completed = true
                     clearTimeout()
                     playingId = null
+                    if (ambientPlayer == null && activeSfxPlayers.isEmpty()) {
+                        audioFocusHelper?.abandonFocus()
+                    }
                     onComplete?.invoke()
                 }
             }
@@ -404,7 +458,7 @@ class SoundPreviewPlayer(
                 )
                 setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 afd.close()
-                setVolume(volume, volume)
+                setVolume(effectiveVolume, effectiveVolume)
                 setOnCompletionListener {
                     release()
                     if (mediaPlayer === this) mediaPlayer = null
@@ -426,7 +480,8 @@ class SoundPreviewPlayer(
                 scheduleSafetyTimeout(mp.duration.coerceIn(400, 4500).toLong() + 350L, finishOnce)
             }
             true
-        } catch (_: Exception) {
+        } catch (t: Exception) {
+            AppLogger.e("AUDIO", "playFromAssets failed id=${entry.id} file=${entry.fileName}", t)
             stop()
             onComplete?.invoke()
             false
@@ -458,10 +513,14 @@ class SoundPreviewPlayer(
         mediaPlayer = null
         playingId = null
         stopEventSfx()
+        if (ambientPlayer == null) {
+            audioFocusHelper?.abandonFocus()
+        }
     }
 
     fun release() {
         stop()
         stopAmbientBed()
+        audioFocusHelper?.abandonFocus()
     }
 }

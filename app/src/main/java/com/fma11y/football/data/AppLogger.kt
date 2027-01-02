@@ -241,7 +241,7 @@ object AppLogger {
         val rustProto = NativeMatchBridge.safeProtocolVersion()
         val rustErr = NativeMatchBridge.lastLoadError() ?: "none"
         val rustManifest = if (rustReady) {
-            runCatching { NativeMatchBridge.nativeGetVersionManifestJson() }.getOrElse { "error: ${it.message}" }
+            runCatching { NativeMatchBridge.nativeGetVersionManifestJson() ?: "null" }.getOrElse { "error: ${it.message}" }
         } else {
             "unavailable"
         }

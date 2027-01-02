@@ -6,8 +6,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class CareerStore(context: Context) {
-    private val prefs = context.getSharedPreferences("fm_a11y_careers", Context.MODE_PRIVATE)
-    private val settingsStore = SettingsStore(context)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("fm_a11y_careers", Context.MODE_PRIVATE)
+    private val settingsStore = SettingsStore(appContext)
 
     fun loadAll(): List<SavedCareerSummary> {
         val raw = prefs.getString("careers_json", "[]") ?: "[]"
@@ -47,6 +48,17 @@ class CareerStore(context: Context) {
     fun deleteCareer(id: String) {
         val remaining = loadAll().filterNot { it.id == id }
         writeAll(remaining)
+        CareerWorldDb.deleteCareerDatabase(appContext, id)
+        val safeId = id.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "default" }
+        val dataDir = appContext.applicationInfo.dataDir?.let { java.io.File(it) } ?: appContext.filesDir.parentFile
+        val prefsDir = dataDir?.let { java.io.File(it, "shared_prefs") }
+        prefsDir?.listFiles().orEmpty().forEach { f ->
+            if (f.isFile && f.name.startsWith("fm_a11y_") && f.name.endsWith("_$safeId.xml")) {
+                val prefName = f.name.removeSuffix(".xml")
+                runCatching { appContext.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit().clear().commit() }
+                runCatching { f.delete() }
+            }
+        }
         val data = settingsStore.loadData()
         val nextLabel = remaining.firstOrNull()?.let { "${it.saveName} (${it.season})" } ?: ""
         settingsStore.saveData(data.copy(lastSaveLabel = nextLabel))

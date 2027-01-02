@@ -22,6 +22,16 @@ class LeagueEngine(private val context: Context, private val careerId: String) {
     private val safeId = careerId.ifBlank { "default" }
     private val prefs = context.getSharedPreferences("fm_a11y_league_$safeId", Context.MODE_PRIVATE)
     private val strengthCache = HashMap<String, Double>()
+    private var localStrengthCacheEpoch = strengthCacheEpoch
+
+    companion object {
+        @Volatile
+        private var strengthCacheEpoch: Long = 0L
+
+        fun invalidateStrengthCache() {
+            strengthCacheEpoch++
+        }
+    }
 
     private fun prefKey(divisionId: String, seasonYear: Int, squadTier: String = CareerWorldDb.TIER_FIRST): String {
         return if (squadTier == CareerWorldDb.TIER_FIRST) "div_${divisionId}_$seasonYear"
@@ -412,6 +422,10 @@ class LeagueEngine(private val context: Context, private val careerId: String) {
 
     private fun clubStrength(clubId: Int, squadTier: String): Double {
         val key = "${clubId}_$squadTier"
+        if (localStrengthCacheEpoch != strengthCacheEpoch) {
+            strengthCache.clear()
+            localStrengthCacheEpoch = strengthCacheEpoch
+        }
         strengthCache[key]?.let { return it }
         val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, squadTier)
         val avg = if (squad.isNotEmpty()) {

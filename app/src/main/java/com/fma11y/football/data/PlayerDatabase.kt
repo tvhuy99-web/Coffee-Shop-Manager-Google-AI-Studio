@@ -351,32 +351,102 @@ object PlayerDatabase {
         }
     }
 
+    fun getPlayerDetailsByIds(context: Context, personIds: Collection<Int>): Map<Int, PlayerDetail> {
+        val unique = personIds.filter { it > 0 }.distinct()
+        if (unique.isEmpty()) return emptyMap()
+        val result = HashMap<Int, PlayerDetail>(unique.size)
+        val regenIds = unique.filter { it >= 1_000_000 }
+        val baseIds = unique.filter { it < 1_000_000 }
+        val devMap = CareerWorldDb.getDevelopmentStatesMap()
+
+        for (rid in regenIds) {
+            val baseGen = CareerWorldDb.getGeneratedPlayerDetail(rid) ?: continue
+            val devOv = devMap[rid]
+            result[rid] = if (devOv != null && (devOv.attrBlobOverride != null || devOv.persBlobOverride != null)) {
+                baseGen.copy(
+                    attributes = devOv.attrBlobOverride ?: baseGen.attributes,
+                    personality = devOv.persBlobOverride ?: baseGen.personality
+                )
+            } else {
+                baseGen
+            }
+        }
+
+        if (baseIds.isNotEmpty()) {
+            val database = ensureReady(context)
+            val povMap = CareerWorldDb.loadPersonOverridesMap()
+            for (chunk in baseIds.chunked(500)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                val args = chunk.map { it.toString() }.toTypedArray()
+                database.rawQuery(
+                    "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob, attr_blob, pers_blob FROM people WHERE id IN ($placeholders)",
+                    args
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val pid = c.getInt(0)
+                        val common = c.getString(3)
+                        val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                        val pos = c.getBlob(12) ?: ByteArray(0)
+                        val attr = c.getBlob(13) ?: ByteArray(0)
+                        val pers = c.getBlob(14) ?: ByteArray(0)
+                        val pov = povMap[pid]
+                        val summary = PlayerSummary(
+                            id = pid,
+                            displayName = full,
+                            birthYear = c.getInt(4),
+                            nationId = c.getInt(5),
+                            clubId = pov?.clubId ?: c.getInt(6),
+                            squadNumber = c.getInt(7),
+                            ca = pov?.ca ?: c.getInt(8),
+                            pa = pov?.pa ?: c.getInt(9),
+                            wage = pov?.wage ?: c.getInt(10),
+                            value = pov?.value ?: c.getInt(11),
+                            positionLabelVi = PositionFormatter.formatPosition(pos)
+                        )
+                        val devOv = devMap[pid]
+                        result[pid] = PlayerDetail(
+                            summary = summary,
+                            positions = pos,
+                            attributes = devOv?.attrBlobOverride ?: attr,
+                            personality = devOv?.persBlobOverride ?: pers
+                        )
+                    }
+                }
+            }
+        }
+        return result
+    }
+
     fun searchPlayers(context: Context, query: String, limit: Int = 50): List<PlayerSummary> {
         val clean = query.trim()
         if (clean.isEmpty()) return emptyList()
         val database = ensureReady(context)
+        val povMap = CareerWorldDb.loadPersonOverridesMap()
         val like = "%$clean%"
         val list = mutableListOf<PlayerSummary>()
         database.rawQuery(
             "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE is_player = 1 AND (first_name LIKE ? OR second_name LIKE ? OR common_name LIKE ?) ORDER BY ca DESC LIMIT ?",
-            arrayOf(like, like, like, limit.toString())
+            arrayOf(like, like, like, (limit * 2).coerceAtLeast(limit).toString())
         ).use { c ->
             while (c.moveToNext()) {
+                val id = c.getInt(0)
+                val pov = povMap[id]
+                if (pov != null && (pov.retired || !pov.isPlayer)) continue
                 val common = c.getString(3)
                 val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
                 val posBlob = c.getBlob(12)
                 list.add(
                     PlayerSummary(
-                        id = c.getInt(0),
+                        id = id,
                         displayName = full,
                         birthYear = c.getInt(4),
                         nationId = c.getInt(5),
-                        clubId = c.getInt(6),
+                        clubId = pov?.clubId ?: c.getInt(6),
                         squadNumber = c.getInt(7),
-                        ca = c.getInt(8),
-                        pa = c.getInt(9),
-                        wage = c.getInt(10),
-                        value = c.getInt(11),
+                        ca = pov?.ca ?: c.getInt(8),
+                        pa = pov?.pa ?: c.getInt(9),
+                        wage = pov?.wage ?: c.getInt(10),
+                        value = pov?.value ?: c.getInt(11),
                         positionLabelVi = PositionFormatter.formatPosition(posBlob)
                     )
                 )
@@ -385,23 +455,26 @@ object PlayerDatabase {
         val gen = CareerWorldDb.searchGeneratedPlayers(clean, limit)
         if (gen.isNotEmpty()) {
             list.addAll(gen)
-            list.sortByDescending { it.ca }
-            if (list.size > limit) return list.take(limit)
         }
-        return list
+        list.sortByDescending { it.ca }
+        return if (list.size > limit) list.take(limit) else list
     }
 
     fun findSimilarPlayers(context: Context, ref: PlayerDetail, limit: Int = 30): List<PlayerSummary> {
         val database = ensureReady(context)
+        val povMap = CareerWorldDb.loadPersonOverridesMap()
         val minCa = (ref.summary.ca - 18).coerceAtLeast(1)
         val maxCa = (ref.summary.ca + 18).coerceAtMost(200)
         val refPos = ref.summary.positionLabelVi.substringBefore(" ")
         val list = mutableListOf<PlayerSummary>()
         database.rawQuery(
-            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE is_player = 1 AND id != ? AND ca BETWEEN ? AND ? ORDER BY ABS(ca - ?) ASC LIMIT 180",
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE is_player = 1 AND id != ? AND ca BETWEEN ? AND ? ORDER BY ABS(ca - ?) ASC LIMIT 240",
             arrayOf(ref.summary.id.toString(), minCa.toString(), maxCa.toString(), ref.summary.ca.toString())
         ).use { c ->
             while (c.moveToNext() && list.size < limit) {
+                val id = c.getInt(0)
+                val pov = povMap[id]
+                if (pov != null && (pov.retired || !pov.isPlayer)) continue
                 val posBlob = c.getBlob(12)
                 val posLabel = PositionFormatter.formatPosition(posBlob)
                 if (!posLabel.startsWith(refPos)) continue
@@ -409,16 +482,16 @@ object PlayerDatabase {
                 val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
                 list.add(
                     PlayerSummary(
-                        id = c.getInt(0),
+                        id = id,
                         displayName = full,
                         birthYear = c.getInt(4),
                         nationId = c.getInt(5),
-                        clubId = c.getInt(6),
+                        clubId = pov?.clubId ?: c.getInt(6),
                         squadNumber = c.getInt(7),
-                        ca = c.getInt(8),
-                        pa = c.getInt(9),
-                        wage = c.getInt(10),
-                        value = c.getInt(11),
+                        ca = pov?.ca ?: c.getInt(8),
+                        pa = pov?.pa ?: c.getInt(9),
+                        wage = pov?.wage ?: c.getInt(10),
+                        value = pov?.value ?: c.getInt(11),
                         positionLabelVi = posLabel
                     )
                 )
@@ -429,37 +502,7 @@ object PlayerDatabase {
 
     fun getPlayersByIds(context: Context, ids: Collection<Int>): List<PlayerSummary> {
         if (ids.isEmpty()) return emptyList()
-        val database = ensureReady(context)
-        val cleanIds = ids.distinct().take(100)
-        val placeholders = cleanIds.joinToString(",") { "?" }
-        val args = cleanIds.map { it.toString() }.toTypedArray()
-        val list = mutableListOf<PlayerSummary>()
-        database.rawQuery(
-            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE id IN ($placeholders) ORDER BY ca DESC",
-            args
-        ).use { c ->
-            while (c.moveToNext()) {
-                val common = c.getString(3)
-                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
-                val posBlob = c.getBlob(12)
-                list.add(
-                    PlayerSummary(
-                        id = c.getInt(0),
-                        displayName = full,
-                        birthYear = c.getInt(4),
-                        nationId = c.getInt(5),
-                        clubId = c.getInt(6),
-                        squadNumber = c.getInt(7),
-                        ca = c.getInt(8),
-                        pa = c.getInt(9),
-                        wage = c.getInt(10),
-                        value = c.getInt(11),
-                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
-                    )
-                )
-            }
-        }
-        return list
+        return getPlayersByIds(context, ids.toList()).sortedByDescending { it.ca }
     }
 
     fun getTopWorldStars(context: Context, excludeClubId: Int, limit: Int = 40): List<PlayerSummary> {
@@ -500,28 +543,33 @@ object PlayerDatabase {
         limit: Int
     ): List<PlayerSummary> {
         val database = ensureReady(context)
+        val povMap = CareerWorldDb.loadPersonOverridesMap()
+        val fetchLimit = (limit * 2).coerceAtLeast(limit)
         val list = mutableListOf<PlayerSummary>()
         runCatching {
             database.rawQuery(
-                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE $whereClause ORDER BY $orderBy LIMIT $limit",
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE $whereClause ORDER BY $orderBy LIMIT $fetchLimit",
                 args
             ).use { c ->
-                while (c.moveToNext()) {
+                while (c.moveToNext() && list.size < limit) {
+                    val id = c.getInt(0)
+                    val pov = povMap[id]
+                    if (pov != null && (pov.retired || !pov.isPlayer)) continue
                     val common = c.getString(3)
                     val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
                     val posBlob = c.getBlob(12)
                     list.add(
                         PlayerSummary(
-                            id = c.getInt(0),
+                            id = id,
                             displayName = full,
                             birthYear = c.getInt(4),
                             nationId = c.getInt(5),
-                            clubId = c.getInt(6),
+                            clubId = pov?.clubId ?: c.getInt(6),
                             squadNumber = c.getInt(7),
-                            ca = c.getInt(8),
-                            pa = c.getInt(9),
-                            wage = c.getInt(10),
-                            value = c.getInt(11),
+                            ca = pov?.ca ?: c.getInt(8),
+                            pa = pov?.pa ?: c.getInt(9),
+                            wage = pov?.wage ?: c.getInt(10),
+                            value = pov?.value ?: c.getInt(11),
                             positionLabelVi = PositionFormatter.formatPosition(posBlob)
                         )
                     )
@@ -709,9 +757,9 @@ object PlayerDatabase {
         val povMap = CareerWorldDb.loadPersonOverridesMap()
         val byId = LinkedHashMap<Int, PlayerSummary>()
         val dbIds = playerIds.filter { it in 1 until 1_000_000 }.distinct()
-        if (dbIds.isNotEmpty()) {
-            val ph = dbIds.joinToString(",") { "?" }
-            val args = dbIds.map { it.toString() }.toTypedArray()
+        dbIds.chunked(500).forEach { chunk ->
+            val ph = chunk.joinToString(",") { "?" }
+            val args = chunk.map { it.toString() }.toTypedArray()
             runCatching {
                 database.rawQuery(
                     "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE id IN ($ph)",
@@ -720,6 +768,7 @@ object PlayerDatabase {
                     while (c.moveToNext()) {
                         val id = c.getInt(0)
                         val pov = povMap[id]
+                        if (pov != null && (pov.retired || !pov.isPlayer)) continue
                         val common = c.getString(3)
                         val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
                         val posBlob = c.getBlob(12)
@@ -739,6 +788,10 @@ object PlayerDatabase {
                     }
                 }
             }.onFailure { AppLogger.e("DB", "getPlayersByIds failed", it) }
+        }
+        val genIds = playerIds.filter { it >= 1_000_000 }.distinct()
+        if (genIds.isNotEmpty()) {
+            byId.putAll(CareerWorldDb.getGeneratedPlayersByIds(genIds))
         }
         return playerIds.mapNotNull { byId[it] }
     }

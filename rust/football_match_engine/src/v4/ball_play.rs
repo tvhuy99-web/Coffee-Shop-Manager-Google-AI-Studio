@@ -1390,6 +1390,13 @@ fn first_outfield(state: &MatchStateV4, side: TeamSideV4) -> usize {
         .players
         .iter()
         .position(|p| p.side == side && !p.is_goalkeeper && p.on_pitch && !p.sent_off)
+        .or_else(|| {
+            state
+                .players
+                .iter()
+                .position(|p| p.side == side && p.on_pitch && !p.sent_off)
+        })
+        .or_else(|| state.players.iter().position(|p| p.side == side))
         .unwrap_or(0)
 }
 

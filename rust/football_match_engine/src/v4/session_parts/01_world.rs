@@ -146,8 +146,10 @@ impl MatchSessionV4 {
                     match (kind, phase) {
                         (DeadBallKind::GoalCelebration, DeadBallPhase::Celebrating) => {
                             if p.side == r_side.opposite() {
-                                // Scoring team jogs toward corner/celebration zone
-                                (Vec2::new(spot.x.clamp(12.0, 93.0), if spot.y < 34.0 { 6.0 } else { 62.0 }), 2.4f32)
+                                // Scoring team jogs toward nearest attacking corner/touchline celebration zone
+                                let corner_x = if p.side == TeamSideV4::Home { 93.0 } else { 12.0 };
+                                let corner_y = if p.pos.y < 34.0 { 6.0 } else { 62.0 };
+                                (Vec2::new(corner_x, corner_y), 2.4f32)
                             } else {
                                 // Conceding team walks back toward own half
                                 let own_x = if p.side == TeamSideV4::Home { 36.0 } else { 69.0 };
@@ -217,11 +219,7 @@ impl MatchSessionV4 {
                 let inj_pos = muscle_inj.ball_pos;
                 let poss = self.possession_side;
                 self.flush_play_events(vec![muscle_inj], poss);
-                let inj_ai = evaluate_ai_managers(&mut self.state, &self.input);
-                if !inj_ai.is_empty() {
-                    self.flush_play_events(inj_ai, poss);
-                    self.ensure_valid_carrier();
-                }
+                self.run_ai_manager_evaluation();
                 self.open_dead_ball(DeadBallKind::InjuryStoppage, poss, inj_pos, true, false)?;
                 return Ok(true);
             }

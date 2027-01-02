@@ -1004,6 +1004,10 @@ pub struct PendingSubstitutionItem {
     pub player_in_id: String,
     pub accepted_sim_time_ms: i64,
     pub status: CommandLifecycleStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejection_reason: Option<String>,
 }
 
 /// Queued tactical instruction change waiting for its natural propagation delay on the pitch.

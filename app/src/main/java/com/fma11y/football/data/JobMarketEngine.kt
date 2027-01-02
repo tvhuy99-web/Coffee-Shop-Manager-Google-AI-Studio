@@ -206,9 +206,17 @@ class JobMarketEngine(private val context: Context, private val careerId: String
         if (seasonState == null) return 0
         val div = WorldCatalog.divisionById(seasonState.divisionId) ?: return 0
         val nationDivs = WorldCatalog.divisionsForNation(div.nationCode, includeExtra = false).take(3)
+        val otherTopDivs = WorldCatalog.divisions.filter { it.tier == 1 && it.nationCode != div.nationCode }
+        val rotatedExtra = if (otherTopDivs.isNotEmpty()) {
+            val weekIdx = (currentEpochDay / 7).coerceAtLeast(0)
+            listOf(otherTopDivs[weekIdx % otherTopDivs.size])
+        } else {
+            emptyList()
+        }
+        val evalDivs = (nationDivs + rotatedExtra).distinctBy { it.id }
         var newlyOpened = 0
 
-        for (d in nationDivs) {
+        for (d in evalDivs) {
             val divState = if (d.id == seasonState.divisionId) {
                 seasonState
             } else {
@@ -458,6 +466,9 @@ class JobMarketEngine(private val context: Context, private val careerId: String
         TacticsStore(context, careerId).clear()
         DynamicsEngine(context, careerId).saveState(com.fma11y.football.model.ClubDynamicsState())
         SquadRegistrationEngine(context, careerId).saveState(com.fma11y.football.model.ClubRegistrationState(seasonYear = currentYear))
+        TransferAiEngine(context, careerId).resetForClubSwitch(vac.clubId)
+        com.fma11y.football.ai.AiBrainEngine.clearTrainingPlanCache(context, careerId)
+        com.fma11y.football.engine.MatchInputBuilder.clearConvertedAttrCache()
 
         inboxState.boardConfidence = 68
         inboxState.fanConfidence = 65

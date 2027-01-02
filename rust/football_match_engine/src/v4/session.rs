@@ -3,8 +3,10 @@ use std::collections::BTreeMap;
 use crate::clock::Period;
 use crate::fingerprints;
 use crate::rng::DeterministicRng;
-use crate::v4::coach_adapter::evaluate_ai_managers;
-use crate::v4::substitution::apply_manual_substitution_group;
+use crate::v4::coach_adapter::plan_ai_managers;
+use crate::v4::substitution::{
+    apply_manual_substitution_group_for_period, apply_substitution_group_with_causes,
+};
 use crate::v4::attributes::normalize_attr;
 use crate::v4::ball_play::{resolve_carry_contact, execute_pass_and_first_touch_des, is_receiver_offside, pass_reach_candidate, EmittedPlayEvent};
 use crate::v4::checkpoint::{
@@ -456,6 +458,97 @@ impl MatchSessionV4 {
                     .collect::<Vec<_>>();
                 self.handle_substitution_command(command_id, side, &pairs, to_record)
             }
+            MatchCommandV4::SwapPositions {
+                side,
+                player_a_id,
+                player_b_id,
+            } => {
+                if player_a_id == player_b_id {
+                    return Err(V4Error::InvalidInput(
+                        "Cannot swap a player with themselves".to_string(),
+                    ));
+                }
+                let idx_a = self
+                    .state
+                    .players
+                    .iter()
+                    .position(|p| p.side == side && p.on_pitch && !p.sent_off && p.player_id == player_a_id)
+                    .ok_or_else(|| {
+                        V4Error::InvalidInput(format!(
+                            "Player {player_a_id} is not active on pitch for {side:?}"
+                        ))
+                    })?;
+                let idx_b = self
+                    .state
+                    .players
+                    .iter()
+                    .position(|p| p.side == side && p.on_pitch && !p.sent_off && p.player_id == player_b_id)
+                    .ok_or_else(|| {
+                        V4Error::InvalidInput(format!(
+                            "Player {player_b_id} is not active on pitch for {side:?}"
+                        ))
+                    })?;
+
+                let slot_a = self.state.players[idx_a].slot_id.clone();
+                let slot_idx_a = self.state.players[idx_a].slot_idx;
+                let gk_a = self.state.players[idx_a].is_goalkeeper;
+
+                let slot_b = self.state.players[idx_b].slot_id.clone();
+                let slot_idx_b = self.state.players[idx_b].slot_idx;
+                let gk_b = self.state.players[idx_b].is_goalkeeper;
+
+                self.state.players[idx_a].slot_id = slot_b.clone();
+                self.state.players[idx_a].slot_idx = slot_idx_b;
+                self.state.players[idx_a].is_goalkeeper = gk_b;
+
+                self.state.players[idx_b].slot_id = slot_a.clone();
+                self.state.players[idx_b].slot_idx = slot_idx_a;
+                self.state.players[idx_b].is_goalkeeper = gk_a;
+
+                let team_snap = match side {
+                    TeamSideV4::Home => &self.input.home_team,
+                    TeamSideV4::Away => &self.input.away_team,
+                };
+                if let Some(snap_a) = team_snap
+                    .lineup
+                    .iter()
+                    .chain(team_snap.bench.iter())
+                    .find(|p| p.player_id == player_a_id)
+                {
+                    self.state.players[idx_a].position_familiarity =
+                        crate::v4::state::compute_position_familiarity(
+                            &snap_a.primary_position,
+                            &snap_a.secondary_position,
+                            &slot_b,
+                        );
+                }
+                if let Some(snap_b) = team_snap
+                    .lineup
+                    .iter()
+                    .chain(team_snap.bench.iter())
+                    .find(|p| p.player_id == player_b_id)
+                {
+                    self.state.players[idx_b].position_familiarity =
+                        crate::v4::state::compute_position_familiarity(
+                            &snap_b.primary_position,
+                            &snap_b.secondary_position,
+                            &slot_a,
+                        );
+                }
+
+                self.command_timeline.push(AppliedCommandV4 {
+                    command_id,
+                    accepted_sim_time_ms: now_ms,
+                    scheduled_effective_sim_time_ms: now_ms,
+                    actual_effective_sim_time_ms: Some(now_ms),
+                    applied_step_index: self.completed_beats,
+                    status: CommandLifecycleStatus::Applied,
+                    completed_beats: self.completed_beats,
+                    game_second: (now_ms / 1000) as i32,
+                    command: to_record,
+                });
+                Ok(())
+            }
         }
     }
 
@@ -472,7 +565,7 @@ impl MatchSessionV4 {
         let now_ms = self.state.des_clock.sim_time_ms;
 
         // Validate basic eligibility and quota upfront so invalid requests fail immediately.
-        let period = self.state.des_clock.period;
+        let period = self.effective_rules_period();
         let max_subs = self.ruleset.max_substitutions_for_period(period);
         let max_windows = self.ruleset.max_in_play_sub_windows_for_period(period);
         let pending_for_side = self
@@ -495,12 +588,13 @@ impl MatchSessionV4 {
 
         if at_interval {
             // Interval substitutions execute immediately without consuming an in-play window.
-            let events = apply_manual_substitution_group(
+            let events = apply_manual_substitution_group_for_period(
                 &mut self.state,
                 &self.input,
                 side,
                 changes,
                 true,
+                period,
             )
             .map_err(|e| V4Error::InvalidInput(e.into()))?;
             let poss = self.possession_side;
@@ -590,6 +684,8 @@ impl MatchSessionV4 {
                 player_in_id: in_id.clone(),
                 accepted_sim_time_ms: now_ms,
                 status: CommandLifecycleStatus::QueuedForDeadBall,
+                cause: None,
+                rejection_reason: None,
             });
         }
 
@@ -605,6 +701,14 @@ impl MatchSessionV4 {
             command: recorded_command,
         });
         Ok(())
+    }
+
+    fn effective_rules_period(&self) -> Period {
+        match self.stage {
+            HalfStageV4::ExtraTimeBreak { next_period } => next_period,
+            HalfStageV4::HalfTimeBreak => Period::SecondHalf,
+            _ => self.state.des_clock.period,
+        }
     }
 
     fn is_interval_substitution(&self) -> bool {

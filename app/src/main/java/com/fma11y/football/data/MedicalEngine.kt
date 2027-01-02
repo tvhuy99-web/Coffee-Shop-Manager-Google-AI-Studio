@@ -215,28 +215,38 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
         )
 
         if (current.injectedForNextMatch && current.isInjured) {
-            val extraDays = ((current.injuryDaysLeft * 0.40).roundToInt()).coerceAtLeast(5)
-            val newDays = current.injuryDaysLeft + extraDays
-            updated = updated.copy(
-                injuryDaysLeft = newDays,
-                totalInjuryDays = current.totalInjuryDays + extraDays,
-                injectedForNextMatch = false,
-                canInject = false,
-                recurrenceCount = current.recurrenceCount + 1
-            )
-            if (isUserClub && inboxState != null && detail != null) {
-                postMedicalNews(
-                    inboxState = inboxState,
-                    currentYear = currentYear,
-                    currentMonth = currentMonth,
-                    currentDay = currentDay,
-                    epochDay = currentEpochDay,
-                    clubId = clubId,
-                    playerId = personId,
-                    playerName = detail.summary.displayName,
-                    title = "Báo cáo Y tế: ${detail.summary.displayName} tái phát sau mũi tiêm giảm đau",
-                    body = "Sau khi tiêm giảm đau để ra sân, chấn thương ${updated.injuryNameVi} (${updated.bodyPartVi}) của ${detail.summary.displayName} đã nặng thêm. Dự kiến phải nghỉ tổng cộng $newDays ngày và không thể tiếp tục tiêm giảm đau.",
-                    importance = 1
+            val injRng = Random(personId.toLong() * 6151L + currentEpochDay.toLong() * 97L + min.toLong())
+            val relapseProb = (0.30 + (injuryProneness - 8).coerceAtLeast(0) * 0.025 + (min / 90.0) * 0.15 + current.recurrenceCount * 0.08)
+                .coerceIn(0.25, 0.85)
+            if (injRng.nextDouble() < relapseProb) {
+                val extraDays = ((current.injuryDaysLeft * 0.40).roundToInt()).coerceAtLeast(5)
+                val newDays = current.injuryDaysLeft + extraDays
+                updated = updated.copy(
+                    injuryDaysLeft = newDays,
+                    totalInjuryDays = current.totalInjuryDays + extraDays,
+                    injectedForNextMatch = false,
+                    canInject = false,
+                    recurrenceCount = current.recurrenceCount + 1
+                )
+                if (isUserClub && inboxState != null && detail != null) {
+                    postMedicalNews(
+                        inboxState = inboxState,
+                        currentYear = currentYear,
+                        currentMonth = currentMonth,
+                        currentDay = currentDay,
+                        epochDay = currentEpochDay,
+                        clubId = clubId,
+                        playerId = personId,
+                        playerName = detail.summary.displayName,
+                        title = "Báo cáo Y tế: ${detail.summary.displayName} tái phát sau mũi tiêm giảm đau",
+                        body = "Sau khi tiêm giảm đau để ra sân, chấn thương ${updated.injuryNameVi} (${updated.bodyPartVi}) của ${detail.summary.displayName} đã nặng thêm. Dự kiến phải nghỉ tổng cộng $newDays ngày và không thể tiếp tục tiêm giảm đau.",
+                        importance = 1
+                    )
+                }
+            } else {
+                updated = updated.copy(
+                    injectedForNextMatch = false,
+                    canInject = false
                 )
             }
         } else if (!current.isInjured && min >= 15) {
@@ -372,7 +382,9 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
                     lastUpdatedEpochDay = currentEpochDay - 1
                 )
                 if (cur.lastUpdatedEpochDay >= currentEpochDay) {
-                    if (computeInjuryRisk(cur, 10) == InjuryRiskLevel.CRITICAL) redZone++
+                    val existingDetail = PlayerDatabase.getPlayerDetail(context, p.id)
+                    val existingProne = PlayerFormatters.attrValue(existingDetail?.attributes ?: ByteArray(0), 18).coerceIn(1, 20)
+                    if (computeInjuryRisk(cur, existingProne) == InjuryRiskLevel.CRITICAL) redZone++
                     continue
                 }
 

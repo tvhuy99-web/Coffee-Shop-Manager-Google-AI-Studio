@@ -21,6 +21,11 @@ import org.json.JSONObject
 import com.fma11y.football.model.StaffSummary
 
 class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 6) {
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        runCatching { db.enableWriteAheadLogging() }
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -418,16 +423,66 @@ object CareerWorldDb {
         }
     }
 
+    fun closeActiveCareer() {
+        synchronized(this) {
+            runCatching { helper?.close() }
+            helper = null
+            activeCareerId = ""
+        }
+    }
+
+    fun checkpointActiveCareer() {
+        synchronized(this) {
+            val h = helper ?: return
+            runCatching {
+                h.writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { c ->
+                    c.moveToFirst()
+                }
+            }
+        }
+    }
+
+    fun deleteCareerDatabase(context: Context, careerId: String) {
+        val clean = careerId.trim()
+        if (clean.isEmpty()) return
+        synchronized(this) {
+            if (activeCareerId == clean) {
+                runCatching { helper?.close() }
+                helper = null
+                activeCareerId = ""
+            }
+            val dbName = dbNameFor(clean)
+            runCatching { context.applicationContext.deleteDatabase(dbName) }
+            val dbFile = context.applicationContext.getDatabasePath(dbName)
+            listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
+                val f = java.io.File(dbFile.path + suffix)
+                if (f.exists()) runCatching { f.delete() }
+            }
+        }
+    }
+
     fun getActiveCareerId(): String = activeCareerId
 
     fun getWritableDb(context: Context, careerId: String): SQLiteDatabase {
-        setActiveCareer(context, careerId)
-        return helper!!.writableDatabase
+        val clean = careerId.trim()
+        synchronized(this) {
+            if (clean.isNotEmpty() && (activeCareerId != clean || helper == null)) {
+                runCatching { helper?.close() }
+                activeCareerId = clean
+                helper = CareerWorldOpenHelper(context.applicationContext, dbNameFor(clean))
+            }
+            val currentHelper = helper
+                ?: throw IllegalStateException("CareerWorldDb has no active career initialized (careerId='$careerId')")
+            return currentHelper.writableDatabase
+        }
     }
 
     fun getReadableDbIfActive(): SQLiteDatabase? {
-        if (activeCareerId.isBlank()) return null
-        return runCatching { helper?.readableDatabase }.getOrNull()
+        synchronized(this) {
+            if (activeCareerId.isBlank()) return null
+            val currentHelper = helper ?: return null
+            return runCatching { currentHelper.readableDatabase }.getOrNull()
+        }
     }
 
     fun isBootstrapped(context: Context, careerId: String): Boolean {
@@ -493,7 +548,10 @@ object CareerWorldDb {
 
     fun setPlayerAvailableForU21(context: Context, careerId: String, personId: Int, available: Boolean) {
         val db = getWritableDb(context, careerId)
-        val existingTier = loadSquadTierOverrides()[personId]?.first ?: TIER_FIRST
+        val existingTier = db.rawQuery(
+            "SELECT squad_tier FROM squad_tier_overrides WHERE person_id = ? LIMIT 1",
+            arrayOf(personId.toString())
+        ).use { c -> if (c.moveToFirst()) (c.getString(0) ?: TIER_FIRST) else TIER_FIRST }
         db.execSQL(
             "INSERT OR REPLACE INTO squad_tier_overrides(person_id, squad_tier, u21_match_fit) VALUES(?, ?, ?)",
             arrayOf(personId, existingTier, if (available) 1 else 0)
@@ -503,23 +561,74 @@ object CareerWorldDb {
     fun loadGeneratedClubs(context: Context, careerId: String): List<ClubInfo> {
         setActiveCareer(context, careerId)
         val db = getReadableDbIfActive() ?: return emptyList()
-        val out = mutableListOf<ClubInfo>()
+        data class RawGenClub(val id: Int, val divisionId: String, val name: String, val budgetM: Double, val rep: Int)
+        val raw = mutableListOf<RawGenClub>()
         db.rawQuery(
             "SELECT id, division_id, name, budget_m, reputation FROM gen_clubs ORDER BY reputation DESC, name ASC",
             null
         ).use { c ->
             while (c.moveToNext()) {
-                val id = c.getInt(0)
-                out.add(
-                    ClubInfo(
-                        id = "c_$id",
-                        divisionId = c.getString(1),
-                        name = c.getString(2),
-                        transferBudgetGbpMillions = c.getDouble(3),
-                        mediaPrediction = "Nửa dưới BXH",
-                        boardExpectation = "Nỗ lực trụ hạng thành công"
+                raw.add(RawGenClub(c.getInt(0), c.getString(1), c.getString(2), c.getDouble(3), c.getInt(4)))
+            }
+        }
+        val byDiv = raw.groupBy { it.divisionId }
+        val rankInDiv = HashMap<Int, Pair<Int, Int>>()
+        byDiv.values.forEach { divClubs ->
+            val sorted = divClubs.sortedByDescending { it.rep }
+            val n = sorted.size.coerceAtLeast(1)
+            sorted.forEachIndexed { idx, cl -> rankInDiv[cl.id] = (idx + 1) to n }
+        }
+        return raw.map { cl ->
+            val (rank, total) = rankInDiv[cl.id] ?: (1 to 1)
+            val pct = rank.toDouble() / total.toDouble()
+            val (pred, exp) = when {
+                pct <= 0.15 -> "Ứng viên vô địch" to "Cạnh tranh chức vô địch"
+                pct <= 0.35 -> "Top đầu BXH" to "Kết thúc trong nhóm dẫn đầu"
+                pct <= 0.65 -> "Giữa bảng xếp hạng" to "Giữ vững vị trí giữa BXH"
+                else -> "Nửa dưới BXH" to "Nỗ lực trụ hạng thành công"
+            }
+            ClubInfo(
+                id = "c_${cl.id}",
+                divisionId = cl.divisionId,
+                name = cl.name,
+                transferBudgetGbpMillions = cl.budgetM,
+                mediaPrediction = pred,
+                boardExpectation = exp
+            )
+        }
+    }
+
+    fun getGeneratedPlayersByIds(ids: Collection<Int>): Map<Int, PlayerSummary> {
+        val db = getReadableDbIfActive() ?: return emptyMap()
+        val cleanIds = ids.filter { it >= 1_000_000 }.distinct()
+        if (cleanIds.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<Int, PlayerSummary>()
+        cleanIds.chunked(500).forEach { chunk ->
+            val ph = chunk.joinToString(",") { "?" }
+            val args = chunk.map { it.toString() }.toTypedArray()
+            db.rawQuery(
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM gen_people WHERE id IN ($ph) AND is_player = 1",
+                args
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getInt(0)
+                    val common = c.getString(3) ?: ""
+                    val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                    val posBlob = c.getBlob(12)
+                    out[id] = PlayerSummary(
+                        id = id,
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = c.getInt(6),
+                        squadNumber = c.getInt(7),
+                        ca = c.getInt(8),
+                        pa = c.getInt(9),
+                        wage = c.getInt(10),
+                        value = c.getInt(11),
+                        positionLabelVi = PositionFormatter.formatPosition(posBlob)
                     )
-                )
+                }
             }
         }
         return out
@@ -665,21 +774,27 @@ object CareerWorldDb {
             TIER_U18 -> TIER_U18
             else -> TIER_FIRST
         }
-        if (personId >= 1_000_000) {
+        db.beginTransaction()
+        try {
+            if (personId >= 1_000_000) {
+                db.execSQL(
+                    "UPDATE gen_people SET club_id = ?, wage = ?, value = ?, contract_end = ?, squad_tier = ? WHERE id = ?",
+                    arrayOf(newClubId, newWage, newValue, newContractEnd, cleanTier, personId)
+                )
+            } else {
+                db.execSQL(
+                    "INSERT OR REPLACE INTO people_overrides(person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff) VALUES(?, ?, ?, ?, ?, ?, ?, 0, 'player', 1, 0)",
+                    arrayOf(personId, newClubId, newCa, newPa, newWage, newValue, newContractEnd)
+                )
+            }
             db.execSQL(
-                "UPDATE gen_people SET club_id = ?, wage = ?, value = ?, contract_end = ?, squad_tier = ? WHERE id = ?",
-                arrayOf(newClubId, newWage, newValue, newContractEnd, cleanTier, personId)
+                "INSERT OR REPLACE INTO squad_tier_overrides(person_id, squad_tier, u21_match_fit) VALUES(?, ?, 0)",
+                arrayOf(personId, cleanTier)
             )
-        } else {
-            db.execSQL(
-                "INSERT OR REPLACE INTO people_overrides(person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff) VALUES(?, ?, ?, ?, ?, ?, ?, 0, 'player', 1, 0)",
-                arrayOf(personId, newClubId, newCa, newPa, newWage, newValue, newContractEnd)
-            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        db.execSQL(
-            "INSERT OR REPLACE INTO squad_tier_overrides(person_id, squad_tier, u21_match_fit) VALUES(?, ?, 0)",
-            arrayOf(personId, cleanTier)
-        )
     }
 
     fun loadPersonOverridesMap(): Map<Int, PersonOverrideRow> {
@@ -1064,34 +1179,62 @@ object CareerWorldDb {
 
     fun recordPlayerMatchStatsBatch(context: Context, careerId: String, rows: List<PlayerSeasonStatRow>) {
         if (rows.isEmpty() || careerId.isBlank()) return
+        val validRows = rows.filter { it.personId > 0 }
+        if (validRows.isEmpty()) return
         val db = getWritableDb(context, careerId)
         db.beginTransaction()
         try {
-            for (r in rows) {
-                if (r.personId <= 0) continue
-                var curApps = 0
-                var curGoals = 0
-                var curAssists = 0
-                var curYc = 0
-                var curRc = 0
-                var curCs = 0
-                var curMotm = 0
-                var curRating = 0.0
-                db.rawQuery(
-                    "SELECT apps, goals, assists, yellow_cards, red_cards, clean_sheets, motm, rating_sum FROM player_season_stats WHERE person_id = ? AND season_year = ? LIMIT 1",
-                    arrayOf(r.personId.toString(), r.seasonYear.toString())
-                ).use { c ->
-                    if (c.moveToFirst()) {
-                        curApps = c.getInt(0)
-                        curGoals = c.getInt(1)
-                        curAssists = c.getInt(2)
-                        curYc = c.getInt(3)
-                        curRc = c.getInt(4)
-                        curCs = c.getInt(5)
-                        curMotm = c.getInt(6)
-                        curRating = c.getDouble(7)
+            // Batch-prefetch existing rows per seasonYear to avoid N+1 SELECTs while keeping minSdk 24 SQLite compatibility.
+            val existing = HashMap<Pair<Int, Int>, PlayerSeasonStatRow>()
+            validRows.groupBy { it.seasonYear }.forEach { (seasonYear, seasonRows) ->
+                seasonRows.map { it.personId }.distinct().chunked(500).forEach { chunk ->
+                    val ph = chunk.joinToString(",") { "?" }
+                    val args = Array(chunk.size + 1) { idx ->
+                        if (idx == 0) seasonYear.toString() else chunk[idx - 1].toString()
+                    }
+                    db.rawQuery(
+                        "SELECT person_id, season_year, club_id, club_name, apps, goals, assists, yellow_cards, red_cards, clean_sheets, motm, rating_sum FROM player_season_stats WHERE season_year = ? AND person_id IN ($ph)",
+                        args
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            val pid = c.getInt(0)
+                            val sy = c.getInt(1)
+                            existing[pid to sy] = PlayerSeasonStatRow(
+                                personId = pid,
+                                seasonYear = sy,
+                                clubId = c.getInt(2),
+                                clubName = c.getString(3) ?: "",
+                                apps = c.getInt(4),
+                                goals = c.getInt(5),
+                                assists = c.getInt(6),
+                                yellowCards = c.getInt(7),
+                                redCards = c.getInt(8),
+                                cleanSheets = c.getInt(9),
+                                motm = c.getInt(10),
+                                ratingSum = c.getDouble(11)
+                            )
+                        }
                     }
                 }
+            }
+            for (r in validRows) {
+                val key = r.personId to r.seasonYear
+                val cur = existing[key]
+                val merged = PlayerSeasonStatRow(
+                    personId = r.personId,
+                    seasonYear = r.seasonYear,
+                    clubId = r.clubId,
+                    clubName = r.clubName,
+                    apps = (cur?.apps ?: 0) + r.apps,
+                    goals = (cur?.goals ?: 0) + r.goals,
+                    assists = (cur?.assists ?: 0) + r.assists,
+                    yellowCards = (cur?.yellowCards ?: 0) + r.yellowCards,
+                    redCards = (cur?.redCards ?: 0) + r.redCards,
+                    cleanSheets = (cur?.cleanSheets ?: 0) + r.cleanSheets,
+                    motm = (cur?.motm ?: 0) + r.motm,
+                    ratingSum = (cur?.ratingSum ?: 0.0) + r.ratingSum
+                )
+                existing[key] = merged
                 db.execSQL(
                     """
                     INSERT OR REPLACE INTO player_season_stats (
@@ -1100,18 +1243,18 @@ object CareerWorldDb {
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """.trimIndent(),
                     arrayOf(
-                        r.personId,
-                        r.seasonYear,
-                        r.clubId,
-                        r.clubName,
-                        curApps + r.apps,
-                        curGoals + r.goals,
-                        curAssists + r.assists,
-                        curYc + r.yellowCards,
-                        curRc + r.redCards,
-                        curCs + r.cleanSheets,
-                        curMotm + r.motm,
-                        curRating + r.ratingSum
+                        merged.personId,
+                        merged.seasonYear,
+                        merged.clubId,
+                        merged.clubName,
+                        merged.apps,
+                        merged.goals,
+                        merged.assists,
+                        merged.yellowCards,
+                        merged.redCards,
+                        merged.cleanSheets,
+                        merged.motm,
+                        merged.ratingSum
                     )
                 )
             }
@@ -1186,33 +1329,37 @@ object CareerWorldDb {
         val db = getReadableDbIfActive() ?: return emptyList()
         if (clubIds.isEmpty()) return emptyList()
         val out = mutableListOf<PlayerSeasonStatRow>()
-        db.rawQuery(
-            """
-            SELECT person_id, season_year, club_id, club_name, apps, goals, assists,
-                   yellow_cards, red_cards, clean_sheets, motm, rating_sum
-            FROM player_season_stats WHERE season_year = ?
-            """.trimIndent(),
-            arrayOf(seasonYear.toString())
-        ).use { c ->
-            while (c.moveToNext()) {
-                val cid = c.getInt(2)
-                if (cid !in clubIds) continue
-                out.add(
-                    PlayerSeasonStatRow(
-                        personId = c.getInt(0),
-                        seasonYear = c.getInt(1),
-                        clubId = cid,
-                        clubName = c.getString(3) ?: "",
-                        apps = c.getInt(4),
-                        goals = c.getInt(5),
-                        assists = c.getInt(6),
-                        yellowCards = c.getInt(7),
-                        redCards = c.getInt(8),
-                        cleanSheets = c.getInt(9),
-                        motm = c.getInt(10),
-                        ratingSum = c.getDouble(11)
+        clubIds.toList().chunked(500).forEach { chunk ->
+            val ph = chunk.joinToString(",") { "?" }
+            val args = Array(chunk.size + 1) { idx ->
+                if (idx == 0) seasonYear.toString() else chunk[idx - 1].toString()
+            }
+            db.rawQuery(
+                """
+                SELECT person_id, season_year, club_id, club_name, apps, goals, assists,
+                       yellow_cards, red_cards, clean_sheets, motm, rating_sum
+                FROM player_season_stats WHERE season_year = ? AND club_id IN ($ph)
+                """.trimIndent(),
+                args
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.add(
+                        PlayerSeasonStatRow(
+                            personId = c.getInt(0),
+                            seasonYear = c.getInt(1),
+                            clubId = c.getInt(2),
+                            clubName = c.getString(3) ?: "",
+                            apps = c.getInt(4),
+                            goals = c.getInt(5),
+                            assists = c.getInt(6),
+                            yellowCards = c.getInt(7),
+                            redCards = c.getInt(8),
+                            cleanSheets = c.getInt(9),
+                            motm = c.getInt(10),
+                            ratingSum = c.getDouble(11)
+                        )
                     )
-                )
+                }
             }
         }
         return out
@@ -1346,10 +1493,17 @@ object CareerWorldDb {
     ) {
         val db = getWritableDb(context, careerId)
         if (personId >= 1_000_000) {
-            db.execSQL(
-                "UPDATE gen_people SET club_id = -1, wage = 0, contract_end = '' WHERE id = ?",
-                arrayOf(personId)
-            )
+            if (retired) {
+                db.execSQL(
+                    "UPDATE gen_people SET club_id = -1, wage = 0, value = 0, contract_end = '', is_player = 0 WHERE id = ?",
+                    arrayOf(personId)
+                )
+            } else {
+                db.execSQL(
+                    "UPDATE gen_people SET club_id = -1, wage = 0, contract_end = '' WHERE id = ?",
+                    arrayOf(personId)
+                )
+            }
             return
         }
         db.execSQL(

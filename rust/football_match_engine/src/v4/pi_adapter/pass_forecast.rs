@@ -6,7 +6,7 @@ use crate::v4::interaction::{BallTrajectory,PassReachCandidate};
 use crate::v4::rules::{nominal_ball_flight_ms,BallFlightKind,TimingModelConfig};
 use crate::v4::spatial::{point_to_segment_distance_m,TeamSideV4,Vec2};
 use crate::v4::state::MatchStateV4;
-use super::intent::PassKindV4;
+use ::player_intelligence::intent::PassKindV4;
 
 pub(crate) struct PassForecast {
     opponents:Vec<PassReachCandidate>,

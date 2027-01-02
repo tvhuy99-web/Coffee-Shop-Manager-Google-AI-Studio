@@ -436,7 +436,7 @@ class ScoutingEngine(private val context: Context, private val careerId: String)
                 if (CareerWorldDb.getMeta(context, careerId, feeKey) != "1") {
                     val fin = financeEngine.loadState(userClubId)
                     fin.balanceGbp -= scope.monthlyCostGbp
-                    financeEngine.saveState(fin)
+                    financeEngine.saveState(fin, userClubId)
                     val db = CareerWorldDb.getWritableDb(context, careerId)
                     CareerWorldDb.setMeta(db, feeKey, "1")
                 }

@@ -65,5 +65,6 @@ abstract class BaseScreenActivity : AppCompatActivity() {
         }
 
         setContentView(root)
+        TalkBackHelpers.applyEdgeToEdgeInsets(root)
     }
 }

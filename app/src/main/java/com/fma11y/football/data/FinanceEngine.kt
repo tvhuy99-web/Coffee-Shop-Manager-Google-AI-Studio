@@ -81,7 +81,7 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
         return st
     }
 
-    fun saveState(state: ClubFinanceState, clubId: Int = -1) {
+    fun saveState(state: ClubFinanceState, clubId: Int) {
         val editor = prefs.edit()
         val json = state.toJson().toString()
         if (clubId > 0) {
@@ -140,7 +140,7 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
         tr.userBudgetGbp = newTransfer
         fin.wageBudgetWeeklyGbp = newWageWeekly
         transferEngine.saveState(tr)
-        saveState(fin)
+        saveState(fin, clubId)
         return true to "Đã điều chỉnh ngân sách thành công."
     }
 
@@ -178,6 +178,22 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
         val fin = loadState(clubId)
         fin.balanceGbp += feeGbp
         fin.currentMonthSalesGbp += feeGbp
+        saveState(fin, clubId)
+    }
+
+    fun recordPrizeIncome(clubId: Int, amountGbp: Long) {
+        if (clubId <= 0 || amountGbp <= 0L) return
+        val fin = loadState(clubId)
+        fin.balanceGbp += amountGbp
+        fin.currentMonthPrizeGbp += amountGbp
+        saveState(fin, clubId)
+    }
+
+    fun recordStaffExpense(clubId: Int, amountGbp: Long) {
+        if (clubId <= 0 || amountGbp <= 0L) return
+        val fin = loadState(clubId)
+        fin.balanceGbp -= amountGbp
+        fin.currentMonthStaffCompGbp += amountGbp
         saveState(fin, clubId)
     }
 
@@ -279,7 +295,7 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
                     tr.userBudgetGbp += boost
                     transferEngine.saveState(tr)
                     fin.lastBoardRequestEpoch = currentEpochDay
-                    saveState(fin)
+                    saveState(fin, clubId)
                     BoardRequestOutcome(
                         approved = true,
                         titleVi = "Ban lãnh đạo đồng ý tăng Ngân sách chuyển nhượng",
@@ -298,7 +314,7 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
                     val boost = (fin.wageBudgetWeeklyGbp * 0.15).roundToLong().coerceAtLeast(10_000L)
                     fin.wageBudgetWeeklyGbp += boost
                     fin.lastBoardRequestEpoch = currentEpochDay
-                    saveState(fin)
+                    saveState(fin, clubId)
                     BoardRequestOutcome(
                         approved = true,
                         titleVi = "Ban lãnh đạo đồng ý nới Quỹ lương",
@@ -318,7 +334,7 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
                 } else if (conf >= 60 && fin.balanceGbp >= 3_000_000L) {
                     fin.transferRevenueRetainedPct = (fin.transferRevenueRetainedPct + 15).coerceAtMost(100)
                     fin.lastBoardRequestEpoch = currentEpochDay
-                    saveState(fin)
+                    saveState(fin, clubId)
                     BoardRequestOutcome(
                         approved = true,
                         titleVi = "Đã tăng % doanh thu chuyển nhượng giữ lại",
@@ -340,7 +356,7 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
                     if (conf >= 55 && fin.balanceGbp >= cost + 500_000L) {
                         fin.balanceGbp -= cost
                         fin.lastBoardRequestEpoch = currentEpochDay
-                        saveState(fin)
+                        saveState(fin, clubId)
                         CareerWorldDb.incrementFacilityUpgrade(context, careerId, clubId)
                         BoardRequestOutcome(
                             approved = true,
@@ -378,6 +394,17 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
         val playerWagesMonth = (wages.totalPlayerWeeklyGbp * 4.33).roundToLong()
         val staffWagesMonth = (wages.staffWeeklyGbp * 4.33).roundToLong()
 
+        val (installmentOutGbp, installmentInGbp) = transferEngine.settleMonthlyInstallments(userClubId)
+        if (installmentOutGbp > 0L) {
+            fin.balanceGbp -= installmentOutGbp
+            fin.currentMonthSpendGbp += installmentOutGbp
+        }
+        if (installmentInGbp > 0L) {
+            fin.balanceGbp += installmentInGbp
+            fin.currentMonthSalesGbp += installmentInGbp
+        }
+
+        val totalStaffMonth = staffWagesMonth + fin.currentMonthStaffCompGbp
         val entry = MonthlyLedgerEntry(
             year = currentYear,
             month = currentMonth,
@@ -387,16 +414,19 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
             transferSalesGbp = fin.currentMonthSalesGbp,
             prizeMoneyGbp = fin.currentMonthPrizeGbp,
             playerWagesGbp = playerWagesMonth,
-            staffWagesGbp = staffWagesMonth,
+            staffWagesGbp = totalStaffMonth,
             maintenanceGbp = maint,
             transferSpendGbp = fin.currentMonthSpendGbp
         )
 
-        fin.balanceGbp += (tv + sponsor + fin.currentMonthPrizeGbp) - (playerWagesMonth + staffWagesMonth + maint)
+        // Prize money, gate receipts, transfer sales/spend, and staff compensation are already
+        // reflected in balanceGbp at the time they occur; avoid double-counting prizeMoney here.
+        fin.balanceGbp += (tv + sponsor) - (playerWagesMonth + staffWagesMonth + maint)
         fin.currentMonthGateGbp = 0L
         fin.currentMonthSalesGbp = 0L
         fin.currentMonthSpendGbp = 0L
         fin.currentMonthPrizeGbp = 0L
+        fin.currentMonthStaffCompGbp = 0L
         fin.lastMonthlyReportEpoch = currentEpochDay
         fin.ledger.add(0, entry)
         while (fin.ledger.size > 12) fin.ledger.removeAt(fin.ledger.lastIndex)
@@ -410,7 +440,7 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
         } else if (entry.netCashflowGbp > 0L) {
             inboxState.boardConfidence = (inboxState.boardConfidence + 1).coerceIn(10, 100)
         }
-        saveState(fin)
+        saveState(fin, userClubId)
 
         val gp = SettingsStore(context).loadGameplay()
         val cur = gp.currency

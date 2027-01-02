@@ -1,6 +1,8 @@
 package com.fma11y.football.audio
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -28,7 +30,41 @@ class MatchCommentaryDirector(
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val soundPlayer = SoundPreviewPlayer(context, store)
+    private val soundPlayer = SoundPreviewPlayer(context, store, manageOwnAudioFocus = false)
+    private var isDucked = false
+    private var pausedByFocusLoss = false
+    private val audioFocusHelper = AudioFocusHelper(
+        context = context,
+        usage = AudioAttributes.USAGE_GAME,
+        contentType = AudioAttributes.CONTENT_TYPE_SPEECH,
+        focusGain = AudioManager.AUDIOFOCUS_GAIN,
+        onFocusLost = { permanent ->
+            mainHandler.post {
+                if (!isReleased && !isPaused) {
+                    pausedByFocusLoss = !permanent
+                    pauseInternal(abandonFocus = permanent)
+                } else if (permanent) {
+                    pausedByFocusLoss = false
+                }
+            }
+        },
+        onDuckChanged = { ducking ->
+            mainHandler.post {
+                isDucked = ducking
+                soundPlayer.setDucking(ducking)
+            }
+        },
+        onFocusGained = {
+            mainHandler.post {
+                isDucked = false
+                soundPlayer.setDucking(false)
+                if (!isReleased && pausedByFocusLoss && !isBackgrounded) {
+                    pausedByFocusLoss = false
+                    resume()
+                }
+            }
+        }
+    )
     private val queue = ArrayDeque<RenderedCommentary>()
     private val utteranceCounter = AtomicInteger(1)
 
@@ -129,12 +165,13 @@ class MatchCommentaryDirector(
         val audioCfg = store.loadAudio()
         val ttsCfg = store.loadTts()
         val effSfx = effectiveSfxVolumePercent(audioCfg, ttsCfg)
-        val canAudioRun = !isReleased &&
+        val wantAudio = !isReleased &&
             matchActive &&
             !isPaused &&
             !(isBackgrounded && audioCfg.muteInBackground) &&
             audioCfg.enabled &&
             effSfx > 0
+        val canAudioRun = wantAudio && audioFocusHelper.requestFocus()
 
         if (canAudioRun && "murmur" !in audioCfg.mutedSoundIds) {
             soundPlayer.startAmbientBed(effSfx)
@@ -311,6 +348,11 @@ class MatchCommentaryDirector(
     }
 
     fun pause() {
+        pausedByFocusLoss = false
+        pauseInternal(abandonFocus = true)
+    }
+
+    private fun pauseInternal(abandonFocus: Boolean) {
         isPaused = true
         cancelPendingAdvance()
         cancelAtmosphereScheduler()
@@ -319,11 +361,18 @@ class MatchCommentaryDirector(
         tts?.stop()
         isProcessing = false
         currentUtteranceId = null
+        if (abandonFocus) {
+            audioFocusHelper.abandonFocus()
+        }
     }
 
     fun resume() {
         if (isReleased) return
+        pausedByFocusLoss = false
         isPaused = false
+        if (matchActive || queue.isNotEmpty()) {
+            audioFocusHelper.requestFocus()
+        }
         syncStadiumAtmosphere()
         if (!isProcessing && queue.isNotEmpty()) {
             pumpNext()
@@ -354,15 +403,24 @@ class MatchCommentaryDirector(
         val muteInBg = store.loadAudio().muteInBackground
         AppLogger.i("AUDIO", "App backgrounded muteInBg=$muteInBg")
         if (muteInBg) {
+            cancelPendingAdvance()
             cancelAtmosphereScheduler()
             soundPlayer.stopEventSfx()
             soundPlayer.stopAmbientBed()
+            tts?.stop()
+            currentUtteranceId = null
+            isProcessing = false
+            pausedByFocusLoss = false
+            audioFocusHelper.abandonFocus()
         }
     }
 
     fun onAppForegrounded() {
         isBackgrounded = false
         syncStadiumAtmosphere()
+        if (!isReleased && !isPaused && !isProcessing && queue.isNotEmpty()) {
+            pumpNext()
+        }
     }
 
     fun pendingCount(): Int = queue.size
@@ -440,8 +498,10 @@ class MatchCommentaryDirector(
         applyTtsSettings()
         val uid = "fm_comm_${utteranceCounter.getAndIncrement()}"
         currentUtteranceId = uid
+        audioFocusHelper.requestFocus()
+        val ttsGain = ((ttsCfg.volumePercent.coerceIn(0, 100)) / 100f * if (isDucked) 0.35f else 1.0f).coerceIn(0f, 1f)
         val params = Bundle().apply {
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, (ttsCfg.volumePercent.coerceIn(0, 100)) / 100f)
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ttsGain)
         }
         val res = engine.speak(item.text, TextToSpeech.QUEUE_FLUSH, params, uid)
         if (res == TextToSpeech.SUCCESS) {
@@ -476,9 +536,11 @@ class MatchCommentaryDirector(
     fun release() {
         isReleased = true
         matchActive = false
+        pausedByFocusLoss = false
         cancelAtmosphereScheduler()
         clearQueue()
         soundPlayer.release()
+        audioFocusHelper.abandonFocus()
         tts?.shutdown()
         tts = null
     }

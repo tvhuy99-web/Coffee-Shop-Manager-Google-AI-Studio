@@ -14,6 +14,7 @@ pub mod coach_adapter;
 pub mod observation;
 pub mod own_goal;
 pub mod perception;
+pub(crate) mod pi_adapter;
 pub mod psychology;
 pub mod rules;
 pub mod scheduler;

@@ -183,18 +183,41 @@ impl MatchSessionV4 {
         self.state.ball.pos = ball_pos;
     }
 
+    fn run_ai_manager_evaluation(&mut self) {
+        let now_ms = self.state.des_clock.sim_time_ms;
+        let effective_period = self.effective_rules_period();
+        let plan = plan_ai_managers(
+            &mut self.state,
+            &self.input,
+            effective_period,
+            &self.pending_substitutions,
+        );
+        if !plan.tactical_events.is_empty() {
+            let poss = self.possession_side;
+            self.flush_play_events(plan.tactical_events, poss);
+        }
+        for sub in plan.substitutions {
+            self.pending_substitutions.push(PendingSubstitutionItem {
+                command_id: 0,
+                side: sub.side,
+                origin: CommandOrigin::AiManager,
+                player_out_id: sub.player_out_id,
+                player_in_id: sub.player_in_id,
+                accepted_sim_time_ms: now_ms,
+                status: CommandLifecycleStatus::QueuedForDeadBall,
+                cause: Some(sub.cause.to_string()),
+                rejection_reason: None,
+            });
+        }
+    }
+
     fn handle_ai_manager_check(&mut self, period: Period) -> Result<(), V4Error> {
         let now_ms = self.state.des_clock.sim_time_ms;
         self.state.last_ai_eval_second = (now_ms / 1000) as i32;
 
-        // Only apply AI tactical/substitution decisions when not mid-celebration;
-        // AI substitutions during live play are routed cleanly through dead-ball or immediate AI hook.
-        let ai_events = evaluate_ai_managers(&mut self.state, &self.input);
-        if !ai_events.is_empty() {
-            let poss = self.possession_side;
-            self.flush_play_events(ai_events, poss);
-            self.ensure_valid_carrier();
-        }
+        // Apply AI tactical adaptations immediately; queue AI substitutions for the next
+        // dead-ball stoppage so on-pitch rosters never mutate mid-play.
+        self.run_ai_manager_evaluation();
 
         // Schedule next periodic AI manager evaluation (+300_000 ms) if still within period.
         let period_end_est = self
@@ -485,51 +508,149 @@ impl MatchSessionV4 {
 
     fn flush_pending_substitutions(&mut self) {
         let now_ms = self.state.des_clock.sim_time_ms;
+        let effective_period = self.effective_rules_period();
+        let max_subs = self.ruleset.max_substitutions_for_period(effective_period) as usize;
+        let max_windows = self.ruleset.max_in_play_sub_windows_for_period(effective_period);
+
         for side in [TeamSideV4::Home, TeamSideV4::Away] {
-            let mut pairs: Vec<(String, String)> = Vec::new();
-            let mut cmd_ids: Vec<u64> = Vec::new();
-            for item in &self.pending_substitutions {
-                if item.side == side && item.status == CommandLifecycleStatus::QueuedForDeadBall {
-                    pairs.push((item.player_out_id.clone(), item.player_in_id.clone()));
-                    cmd_ids.push(item.command_id);
-                }
-            }
-            if pairs.is_empty() {
+            let queued_indices: Vec<usize> = self
+                .pending_substitutions
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| {
+                    item.side == side && item.status == CommandLifecycleStatus::QueuedForDeadBall
+                })
+                .map(|(i, _)| i)
+                .collect();
+            if queued_indices.is_empty() {
                 continue;
             }
-            match apply_manual_substitution_group(&mut self.state, &self.input, side, &pairs, false)
-            {
-                Ok(events) => {
-                    let poss = self.possession_side;
-                    self.flush_play_events(events, poss);
-                    self.ensure_valid_carrier();
-                    for item in &mut self.pending_substitutions {
-                        if item.side == side
-                            && item.status == CommandLifecycleStatus::QueuedForDeadBall
-                        {
+
+            let team_snap = match side {
+                TeamSideV4::Home => &self.input.home_team,
+                TeamSideV4::Away => &self.input.away_team,
+            };
+            let used_subs = self.state.team_state(side).substitutions_used as usize;
+            let windows_used = self.state.team_state(side).substitution_windows_used;
+
+            // Validate each queued item individually so one newly-ineligible player
+            // (e.g. sent off before the stoppage) does not cancel unrelated valid subs.
+            let mut valid_indices: Vec<usize> = Vec::new();
+            let mut seen_out: std::collections::HashSet<String> = std::collections::HashSet::new();
+            let mut seen_in: std::collections::HashSet<String> = std::collections::HashSet::new();
+            let mut rejected_cmd_ids: Vec<u64> = Vec::new();
+
+            for idx in queued_indices {
+                let (out_id, in_id, cmd_id) = {
+                    let item = &self.pending_substitutions[idx];
+                    (
+                        item.player_out_id.clone(),
+                        item.player_in_id.clone(),
+                        item.command_id,
+                    )
+                };
+                let rejection: Option<&'static str> = if windows_used >= max_windows {
+                    Some("substitution window limit reached")
+                } else if used_subs + valid_indices.len() >= max_subs {
+                    Some("substitution limit reached")
+                } else if out_id == in_id
+                    || seen_out.contains(&out_id)
+                    || seen_in.contains(&in_id)
+                    || seen_in.contains(&out_id)
+                    || seen_out.contains(&in_id)
+                {
+                    Some("duplicate or self-referential substitution")
+                } else if !self.state.players.iter().any(|p| {
+                    p.side == side && p.player_id == out_id && p.on_pitch && !p.sent_off
+                }) {
+                    Some("outgoing player no longer active on pitch")
+                } else if self.state.players.iter().any(|p| p.player_id == in_id) {
+                    Some("incoming player already played")
+                } else if !team_snap
+                    .bench
+                    .iter()
+                    .any(|p| p.player_id == in_id && !p.injured && p.eligible)
+                {
+                    Some("incoming player no longer available on bench")
+                } else {
+                    None
+                };
+
+                if let Some(reason) = rejection {
+                    let item = &mut self.pending_substitutions[idx];
+                    item.status = CommandLifecycleStatus::Rejected;
+                    item.rejection_reason = Some(reason.to_string());
+                    if cmd_id != 0 {
+                        rejected_cmd_ids.push(cmd_id);
+                    }
+                } else {
+                    seen_out.insert(out_id);
+                    seen_in.insert(in_id);
+                    valid_indices.push(idx);
+                }
+            }
+
+            let mut applied_cmd_ids: Vec<u64> = Vec::new();
+            if !valid_indices.is_empty() {
+                let owned_specs: Vec<(String, String, String)> = valid_indices
+                    .iter()
+                    .map(|&idx| {
+                        let item = &self.pending_substitutions[idx];
+                        let cause = item
+                            .cause
+                            .clone()
+                            .unwrap_or_else(|| "USER_MANUAL_SUB".to_string());
+                        (
+                            item.player_out_id.clone(),
+                            item.player_in_id.clone(),
+                            cause,
+                        )
+                    })
+                    .collect();
+                let borrowed_specs: Vec<(&str, &str, &str)> = owned_specs
+                    .iter()
+                    .map(|(o, i, c)| (o.as_str(), i.as_str(), c.as_str()))
+                    .collect();
+
+                match apply_substitution_group_with_causes(
+                    &mut self.state,
+                    &self.input,
+                    side,
+                    &borrowed_specs,
+                    false,
+                    effective_period,
+                ) {
+                    Ok(events) => {
+                        let poss = self.possession_side;
+                        self.flush_play_events(events, poss);
+                        self.ensure_valid_carrier();
+                        for &idx in &valid_indices {
+                            let item = &mut self.pending_substitutions[idx];
                             item.status = CommandLifecycleStatus::Applied;
+                            if item.command_id != 0 {
+                                applied_cmd_ids.push(item.command_id);
+                            }
                         }
                     }
-                    for rec in &mut self.command_timeline {
-                        if cmd_ids.contains(&rec.command_id) {
-                            rec.status = CommandLifecycleStatus::Applied;
-                            rec.actual_effective_sim_time_ms = Some(now_ms);
+                    Err(err_reason) => {
+                        for &idx in &valid_indices {
+                            let item = &mut self.pending_substitutions[idx];
+                            item.status = CommandLifecycleStatus::Rejected;
+                            item.rejection_reason = Some(err_reason.to_string());
+                            if item.command_id != 0 {
+                                rejected_cmd_ids.push(item.command_id);
+                            }
                         }
                     }
                 }
-                Err(_) => {
-                    for item in &mut self.pending_substitutions {
-                        if item.side == side
-                            && item.status == CommandLifecycleStatus::QueuedForDeadBall
-                        {
-                            item.status = CommandLifecycleStatus::Rejected;
-                        }
-                    }
-                    for rec in &mut self.command_timeline {
-                        if cmd_ids.contains(&rec.command_id) {
-                            rec.status = CommandLifecycleStatus::Rejected;
-                        }
-                    }
+            }
+
+            for rec in &mut self.command_timeline {
+                if applied_cmd_ids.contains(&rec.command_id) {
+                    rec.status = CommandLifecycleStatus::Applied;
+                    rec.actual_effective_sim_time_ms = Some(now_ms);
+                } else if rejected_cmd_ids.contains(&rec.command_id) {
+                    rec.status = CommandLifecycleStatus::Rejected;
                 }
             }
         }

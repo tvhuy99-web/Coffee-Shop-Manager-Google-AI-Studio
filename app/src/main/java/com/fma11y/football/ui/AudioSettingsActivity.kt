@@ -175,7 +175,11 @@ class AudioSettingsActivity : AppCompatActivity() {
             title = getString(R.string.audio_volume),
             max = 100,
             initialProgress = audio.effectsVolumePercent,
-            formatValue = { "$it%" }
+            formatValue = { v ->
+                val maxInMatch = (store.loadTts().volumePercent.coerceIn(0, 100) - 20).coerceAtLeast(0)
+                val eff = v.coerceAtMost(maxInMatch)
+                if (v > eff) "$v% (trần trong trận: $eff%)" else "$v%"
+            }
         ) { value ->
             audio = audio.copy(effectsVolumePercent = value)
             store.saveAudio(audio)
@@ -447,14 +451,22 @@ class AudioSettingsActivity : AppCompatActivity() {
             holder.button.contentDescription = labelText
 
             holder.button.setOnClickListener {
+                val ttsVol = store.loadTts().volumePercent.coerceIn(0, 100)
+                val maxInMatchSfx = (ttsVol - 20).coerceAtLeast(0)
+                val effectiveVol = audio.effectsVolumePercent.coerceAtMost(maxInMatchSfx)
                 val played = player.togglePreviewVariant(
                     row.uniqueKey,
                     row.entry,
                     row.customFile,
-                    audio.effectsVolumePercent
+                    effectiveVol
                 )
                 if (!played) {
                     TalkBackHelpers.announce(holder.button, getString(R.string.audio_no_file))
+                } else if (audio.effectsVolumePercent > effectiveVol) {
+                    TalkBackHelpers.announce(
+                        holder.button,
+                        getString(R.string.audio_preview_capped_notice, effectiveVol, ttsVol)
+                    )
                 }
             }
             holder.button.setOnLongClickListener {
@@ -524,7 +536,7 @@ class AudioSettingsActivity : AppCompatActivity() {
             ViewCompat.replaceAccessibilityAction(
                 holder.button,
                 AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
-                getString(R.string.settings_audio)
+                getString(R.string.audio_action_variant_options)
             ) { _, _ ->
                 showVariantOptions(row)
                 true

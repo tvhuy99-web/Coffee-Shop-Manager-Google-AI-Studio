@@ -70,6 +70,23 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
         prefs.edit().putString("club_dynamics_state", state.toJson().toString()).apply()
     }
 
+    fun onMonthlyMatchesReset(resetMatchesByPlayerId: Map<Int, Int>) {
+        if (resetMatchesByPlayerId.isEmpty()) return
+        val st = loadState()
+        var changed = false
+        for (pr in st.promises) {
+            if (pr.status == "ACTIVE" && pr.type == PromiseType.PLAYING_TIME) {
+                val oldMatches = resetMatchesByPlayerId[pr.playerId] ?: 0
+                if (oldMatches > 0) {
+                    // Carry earned progress across the day-1 monthlyMatches reset so curMatches >= baselineValue + 2 stays fair
+                    pr.baselineValue = (pr.baselineValue - oldMatches).coerceAtLeast(-2)
+                    changed = true
+                }
+            }
+        }
+        if (changed) saveState(st)
+    }
+
     fun saveCodeOfConduct(cfg: CodeOfConductConfig) {
         val st = loadState()
         st.codeOfConduct.straightRedPenalty = cfg.straightRedPenalty
@@ -466,7 +483,7 @@ class DynamicsEngine(private val context: Context, private val careerId: String)
                 val concern = when {
                     med != null && med.fatigue >= 74 -> "REDUCE_TRAINING"
                     endStr.isNotBlank() && endStr <= "$currentYear-06-30" && currentMonth in 1..5 -> "NEW_CONTRACT"
-                    dev != null && dev.monthlyMatches == 0 && currentMonth !in listOf(6, 7) -> "PLAYING_TIME"
+                    dev != null && dev.monthlyMatches == 0 && currentDay >= 14 && currentMonth !in listOf(6, 7) -> "PLAYING_TIME"
                     else -> ""
                 }
                 if (concern.isNotBlank()) {

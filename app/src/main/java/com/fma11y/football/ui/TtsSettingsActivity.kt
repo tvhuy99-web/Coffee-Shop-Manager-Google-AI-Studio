@@ -130,7 +130,11 @@ class TtsSettingsActivity : BaseScreenActivity() {
         tts?.shutdown()
         val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
-                refreshTtsMetadata()
+                if (isFinishing || isDestroyed) return@OnInitListener
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    refreshTtsMetadata()
+                }
             }
         }
         tts = if (enginePkg.isBlank()) {
@@ -141,6 +145,7 @@ class TtsSettingsActivity : BaseScreenActivity() {
     }
 
     private fun refreshTtsMetadata() {
+        if (isFinishing || isDestroyed) return
         val instance = tts ?: return
         engines = instance.engines.orEmpty()
         val engineLabel = engines.firstOrNull { it.name == draft.enginePackage }?.label
@@ -155,6 +160,7 @@ class TtsSettingsActivity : BaseScreenActivity() {
     }
 
     private fun updateVoicesForLanguage() {
+        if (isFinishing || isDestroyed) return
         val instance = tts ?: return
         val selectedLocale = Locale.forLanguageTag(draft.languageTag)
         voices = instance.voices.orEmpty()

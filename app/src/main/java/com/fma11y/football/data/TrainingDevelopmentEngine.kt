@@ -494,8 +494,23 @@ class TrainingDevelopmentEngine(private val context: Context, private val career
             }
         }
 
+        if (isMonthlyReportDay && toSave.isNotEmpty()) {
+            val resetMap = HashMap<Int, Int>()
+            for (saved in toSave) {
+                val prev = devMap[saved.personId]?.monthlyMatches ?: 0
+                if (prev > 0) resetMap[saved.personId] = prev
+            }
+            if (resetMap.isNotEmpty()) {
+                DynamicsEngine(context, careerId).onMonthlyMatchesReset(resetMap)
+            }
+        }
         if (toSave.isNotEmpty()) {
             CareerWorldDb.upsertDevelopmentStatesBatch(context, careerId, toSave)
+            if (improved > 0 || declined > 0) {
+                com.fma11y.football.engine.MatchInputBuilder.clearConvertedAttrCache()
+                LeagueEngine.invalidateStrengthCache()
+                CupEngine.invalidateStrengthCache()
+            }
         }
 
         var reportPosted = false

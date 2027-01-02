@@ -224,4 +224,11 @@
     <string name="audio_add_saved">Đã lưu âm thanh mới thành công.</string>
     <string name="audio_variant_deleted">Đã xóa biến thể âm thanh.</string>
     <string name="audio_list_heading_count">Danh sách âm thanh (%1$d mục)</string>
+    <string name="live_sub_status_title">Trạng thái thay người</string>
+    <string name="live_match_restored">Đã khôi phục trận đấu tại phút %1$s, tỷ số %2$d – %3$d. Trận đấu đang tạm dừng, nhấn Tiếp tục để đá tiếp.</string>
+    <string name="live_swap_rejected_default">Lệnh đổi vị trí không được engine chấp nhận.</string>
+    <string name="live_swap_rejected_reason">Không thể đổi vị trí: %1$s</string>
+    <string name="live_swap_success">Đã đổi vị trí giữa %1$s (%2$s) và %3$s (%4$s).</string>
+    <string name="audio_action_variant_options">Mở tùy chọn biến thể âm thanh</string>
+    <string name="audio_preview_capped_notice">Đang nghe thử ở mức trần thực tế trong trận %1$d%% (giới hạn dưới âm lượng giọng đọc %2$d%% trừ 20%%).</string>
 </resources>

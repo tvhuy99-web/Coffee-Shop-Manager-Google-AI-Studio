@@ -251,7 +251,7 @@ class StaffManagementEngine(private val context: Context, private val careerId: 
 
         val compFee = calculateCompensationFee(staff)
         if (compFee > 0L) {
-            financeEngine.recordTransferSpend(clubId, compFee)
+            financeEngine.recordStaffExpense(clubId, compFee)
         }
         val contractEnd = "${currentYear + contractYears.coerceIn(1, 5)}-06-30"
         CareerWorldDb.reassignStaffClub(
@@ -320,7 +320,7 @@ class StaffManagementEngine(private val context: Context, private val careerId: 
         if (staff.clubId != clubId) return StaffNegotiationResult(false, "Nhân sự này không thuộc CLB của bạn.")
         val sev = calculateSeveranceFee(staff)
         if (sev > 0L) {
-            financeEngine.recordTransferSpend(clubId, sev)
+            financeEngine.recordStaffExpense(clubId, sev)
         }
         CareerWorldDb.reassignStaffClub(
             context = context,

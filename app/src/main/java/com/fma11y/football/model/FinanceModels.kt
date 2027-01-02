@@ -88,6 +88,7 @@ data class ClubFinanceState(
     var currentMonthSalesGbp: Long = 0L,
     var currentMonthSpendGbp: Long = 0L,
     var currentMonthPrizeGbp: Long = 0L,
+    var currentMonthStaffCompGbp: Long = 0L,
     var lastMonthlyReportEpoch: Int = 0,
     var lastBoardRequestEpoch: Int = -100,
     val ledger: MutableList<MonthlyLedgerEntry> = mutableListOf()
@@ -101,6 +102,7 @@ data class ClubFinanceState(
         put("currentMonthSalesGbp", currentMonthSalesGbp)
         put("currentMonthSpendGbp", currentMonthSpendGbp)
         put("currentMonthPrizeGbp", currentMonthPrizeGbp)
+        put("currentMonthStaffCompGbp", currentMonthStaffCompGbp)
         put("lastMonthlyReportEpoch", lastMonthlyReportEpoch)
         put("lastBoardRequestEpoch", lastBoardRequestEpoch)
         val arr = JSONArray()
@@ -119,6 +121,7 @@ data class ClubFinanceState(
                 currentMonthSalesGbp = o.optLong("currentMonthSalesGbp", 0L),
                 currentMonthSpendGbp = o.optLong("currentMonthSpendGbp", 0L),
                 currentMonthPrizeGbp = o.optLong("currentMonthPrizeGbp", 0L),
+                currentMonthStaffCompGbp = o.optLong("currentMonthStaffCompGbp", 0L),
                 lastMonthlyReportEpoch = o.optInt("lastMonthlyReportEpoch", 0),
                 lastBoardRequestEpoch = o.optInt("lastBoardRequestEpoch", -100)
             )

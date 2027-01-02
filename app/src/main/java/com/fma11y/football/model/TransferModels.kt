@@ -195,10 +195,71 @@ data class CompletedTransferRecord(
     }
 }
 
+data class TransferInstallmentPlan(
+    val id: String,
+    val playerId: Int,
+    val playerName: String,
+    val payerClubId: Int,
+    val payeeClubId: Int,
+    var remainingAmountGbp: Long,
+    var remainingMonths: Int,
+    val monthlyAmountGbp: Long
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("playerId", playerId)
+        put("playerName", playerName)
+        put("payerClubId", payerClubId)
+        put("payeeClubId", payeeClubId)
+        put("remainingAmountGbp", remainingAmountGbp)
+        put("remainingMonths", remainingMonths)
+        put("monthlyAmountGbp", monthlyAmountGbp)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): TransferInstallmentPlan = TransferInstallmentPlan(
+            id = o.optString("id", ""),
+            playerId = o.optInt("playerId", -1),
+            playerName = o.optString("playerName", ""),
+            payerClubId = o.optInt("payerClubId", -1),
+            payeeClubId = o.optInt("payeeClubId", -1),
+            remainingAmountGbp = o.optLong("remainingAmountGbp", 0L),
+            remainingMonths = o.optInt("remainingMonths", 0),
+            monthlyAmountGbp = o.optLong("monthlyAmountGbp", 0L)
+        )
+    }
+}
+
+data class SellOnClause(
+    val playerId: Int,
+    val beneficiaryClubId: Int,
+    val currentOwnerClubId: Int,
+    val sellOnPct: Int
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("playerId", playerId)
+        put("beneficiaryClubId", beneficiaryClubId)
+        put("currentOwnerClubId", currentOwnerClubId)
+        put("sellOnPct", sellOnPct)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): SellOnClause = SellOnClause(
+            playerId = o.optInt("playerId", -1),
+            beneficiaryClubId = o.optInt("beneficiaryClubId", -1),
+            currentOwnerClubId = o.optInt("currentOwnerClubId", -1),
+            sellOnPct = o.optInt("sellOnPct", 0)
+        )
+    }
+}
+
 data class TransferMarketState(
     var userBudgetGbp: Long = -1L,
     val offers: MutableList<TransferOffer> = mutableListOf(),
-    val history: MutableList<CompletedTransferRecord> = mutableListOf()
+    val history: MutableList<CompletedTransferRecord> = mutableListOf(),
+    val installments: MutableList<TransferInstallmentPlan> = mutableListOf(),
+    val sellOnClauses: MutableList<SellOnClause> = mutableListOf(),
+    val aiClubBudgetsGbp: MutableMap<Int, Long> = mutableMapOf()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("userBudgetGbp", userBudgetGbp)
@@ -208,6 +269,15 @@ data class TransferMarketState(
         val hArr = JSONArray()
         history.forEach { hArr.put(it.toJson()) }
         put("history", hArr)
+        val iArr = JSONArray()
+        installments.forEach { iArr.put(it.toJson()) }
+        put("installments", iArr)
+        val sArr = JSONArray()
+        sellOnClauses.forEach { sArr.put(it.toJson()) }
+        put("sellOnClauses", sArr)
+        val bObj = JSONObject()
+        aiClubBudgetsGbp.forEach { (k, v) -> bObj.put(k.toString(), v) }
+        put("aiClubBudgetsGbp", bObj)
     }
 
     companion object {
@@ -220,10 +290,30 @@ data class TransferMarketState(
             o.optJSONArray("history")?.let { arr ->
                 for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { hist.add(CompletedTransferRecord.fromJson(it)) }
             }
+            val insts = mutableListOf<TransferInstallmentPlan>()
+            o.optJSONArray("installments")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { insts.add(TransferInstallmentPlan.fromJson(it)) }
+            }
+            val sellOns = mutableListOf<SellOnClause>()
+            o.optJSONArray("sellOnClauses")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { sellOns.add(SellOnClause.fromJson(it)) }
+            }
+            val aiBudgets = mutableMapOf<Int, Long>()
+            o.optJSONObject("aiClubBudgetsGbp")?.let { bObj ->
+                val keys = bObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val cid = k.toIntOrNull() ?: continue
+                    aiBudgets[cid] = bObj.optLong(k, 0L)
+                }
+            }
             return TransferMarketState(
                 userBudgetGbp = o.optLong("userBudgetGbp", -1L),
                 offers = offs,
-                history = hist
+                history = hist,
+                installments = insts,
+                sellOnClauses = sellOns,
+                aiClubBudgetsGbp = aiBudgets
             )
         }
     }

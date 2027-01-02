@@ -122,6 +122,7 @@ impl MatchSessionV4 {
                     .iter()
                     .position(|p| p.side == side && p.on_pitch && !p.sent_off)
             })
+            .or_else(|| self.state.players.iter().position(|p| p.side == side))
             .unwrap_or(0)
     }
 
@@ -135,7 +136,7 @@ impl MatchSessionV4 {
             .map(|(i, _)| i)
             .collect();
         if candidates.is_empty() {
-            return 0;
+            return self.find_goalkeeper_index(side);
         }
         let pick = self.rng.next_int(candidates.len() as i32) as usize;
         candidates[pick]

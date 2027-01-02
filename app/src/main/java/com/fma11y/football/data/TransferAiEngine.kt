@@ -13,7 +13,9 @@ import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerFormatters
 import com.fma11y.football.model.PlayerSummary
 import com.fma11y.football.model.PositionGap
+import com.fma11y.football.model.SellOnClause
 import com.fma11y.football.model.SquadGapReport
+import com.fma11y.football.model.TransferInstallmentPlan
 import com.fma11y.football.model.TransferMarketState
 import com.fma11y.football.model.TransferOffer
 import com.fma11y.football.model.TransferOfferStatus
@@ -47,6 +49,67 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
 
     fun saveState(state: TransferMarketState) {
         prefs.edit().putString("market_state", state.toJson().toString()).apply()
+    }
+
+    fun resetForClubSwitch(newClubId: Int) {
+        val st = loadState(0)
+        st.offers.clear()
+        st.userBudgetGbp = -1L
+        saveState(st)
+        if (newClubId > 0) loadState(newClubId)
+    }
+
+    fun getAiClubBudgetGbp(state: TransferMarketState, clubId: Int): Long {
+        if (clubId <= 0) return 0L
+        return state.aiClubBudgetsGbp.getOrPut(clubId) {
+            WorldCatalog.ensureLoaded(context)
+            val mil = WorldCatalog.clubById("c_$clubId")?.transferBudgetGbpMillions ?: 2.5
+            (mil * 1_000_000.0).roundToInt().toLong().coerceAtLeast(250_000L)
+        }
+    }
+
+    private fun adjustAiClubBudgetGbp(state: TransferMarketState, clubId: Int, deltaGbp: Long) {
+        if (clubId <= 0 || deltaGbp == 0L) return
+        val cur = getAiClubBudgetGbp(state, clubId)
+        state.aiClubBudgetsGbp[clubId] = (cur + deltaGbp).coerceAtLeast(0L)
+    }
+
+    fun settleMonthlyInstallments(userClubId: Int): Pair<Long, Long> {
+        val state = loadState(userClubId)
+        if (state.installments.isEmpty()) return 0L to 0L
+        var outgoingUser = 0L
+        var incomingUser = 0L
+        val it = state.installments.iterator()
+        while (it.hasNext()) {
+            val plan = it.next()
+            if (plan.remainingAmountGbp <= 0L || plan.remainingMonths <= 0) {
+                it.remove()
+                continue
+            }
+            val due = if (plan.remainingMonths <= 1) {
+                plan.remainingAmountGbp
+            } else {
+                plan.monthlyAmountGbp.coerceAtMost(plan.remainingAmountGbp)
+            }
+            plan.remainingAmountGbp = (plan.remainingAmountGbp - due).coerceAtLeast(0L)
+            plan.remainingMonths = (plan.remainingMonths - 1).coerceAtLeast(0)
+
+            if (plan.payerClubId == userClubId) {
+                outgoingUser += due
+            } else if (plan.payerClubId > 0) {
+                adjustAiClubBudgetGbp(state, plan.payerClubId, -due)
+            }
+            if (plan.payeeClubId == userClubId) {
+                incomingUser += due
+            } else if (plan.payeeClubId > 0) {
+                adjustAiClubBudgetGbp(state, plan.payeeClubId, due)
+            }
+            if (plan.remainingAmountGbp <= 0L || plan.remainingMonths <= 0) {
+                it.remove()
+            }
+        }
+        saveState(state)
+        return outgoingUser to incomingUser
     }
 
     fun isTransferWindowOpen(month: Int, day: Int): Boolean {
@@ -412,17 +475,87 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
         playerState.setActiveOfferLabel(offer.playerId, "")
         playerState.setTransferStatus(offer.playerId, "Không rao bán")
 
-        if (offer.toClubId == userClubId && !offer.isBosman && !offer.isLoan) {
+        if (!offer.isBosman && !offer.isLoan) {
             val upfront = offer.upfrontFeeGbp.toLong().coerceAtLeast(0L)
-            state.userBudgetGbp = (state.userBudgetGbp - upfront).coerceAtLeast(0L)
-            FinanceEngine(context, careerId).recordTransferSpend(userClubId, upfront)
-        } else if (offer.fromClubId == userClubId && !offer.isBosman && !offer.isLoan) {
-            val upfront = offer.upfrontFeeGbp.toLong().coerceAtLeast(0L)
+            val installmentTotal = offer.installmentFeeGbp.toLong().coerceAtLeast(0L)
+            val totalCommitment = upfront + installmentTotal
             val finEngine = FinanceEngine(context, careerId)
-            val retainedPct = finEngine.loadState(userClubId).transferRevenueRetainedPct.coerceIn(10, 100)
-            finEngine.recordTransferSale(userClubId, upfront)
-            state.userBudgetGbp += (upfront * retainedPct) / 100L
+
+            // Trigger any existing sell-on clause owned by a previous club
+            var sellOnDeduction = 0L
+            if (effectiveFee > 0 && offer.fromClubId > 0) {
+                val matchedClause = state.sellOnClauses.firstOrNull {
+                    it.playerId == offer.playerId && it.currentOwnerClubId == offer.fromClubId && it.sellOnPct > 0
+                }
+                if (matchedClause != null) {
+                    sellOnDeduction = ((effectiveFee.toLong() * matchedClause.sellOnPct.coerceIn(1, 50)) / 100L)
+                        .coerceAtMost(upfront)
+                    if (sellOnDeduction > 0L) {
+                        if (matchedClause.beneficiaryClubId == userClubId) {
+                            val retPct = finEngine.loadState(userClubId).transferRevenueRetainedPct.coerceIn(10, 100)
+                            finEngine.recordTransferSale(userClubId, sellOnDeduction)
+                            state.userBudgetGbp += (sellOnDeduction * retPct) / 100L
+                        } else if (matchedClause.beneficiaryClubId > 0) {
+                            adjustAiClubBudgetGbp(state, matchedClause.beneficiaryClubId, sellOnDeduction)
+                        }
+                    }
+                    state.sellOnClauses.remove(matchedClause)
+                }
+            }
+
+            // Buyer accounting
+            if (offer.toClubId == userClubId) {
+                state.userBudgetGbp = (state.userBudgetGbp - totalCommitment).coerceAtLeast(0L)
+                if (upfront > 0L) finEngine.recordTransferSpend(userClubId, upfront)
+            } else if (offer.toClubId > 0 && totalCommitment > 0L) {
+                adjustAiClubBudgetGbp(state, offer.toClubId, -totalCommitment)
+            }
+
+            // Seller accounting
+            val netUpfrontSeller = (upfront - sellOnDeduction).coerceAtLeast(0L)
+            if (offer.fromClubId == userClubId) {
+                val retainedPct = finEngine.loadState(userClubId).transferRevenueRetainedPct.coerceIn(10, 100)
+                if (netUpfrontSeller > 0L) {
+                    finEngine.recordTransferSale(userClubId, netUpfrontSeller)
+                    state.userBudgetGbp += (netUpfrontSeller * retainedPct) / 100L
+                }
+            } else if (offer.fromClubId > 0 && netUpfrontSeller > 0L) {
+                adjustAiClubBudgetGbp(state, offer.fromClubId, (netUpfrontSeller * 70L) / 100L)
+            }
+
+            // Persist installment schedule (12 monthly installments)
+            if (installmentTotal > 0L && offer.toClubId > 0) {
+                val months = 12
+                val monthly = (installmentTotal / months.toLong()).coerceAtLeast(1L)
+                state.installments.add(
+                    TransferInstallmentPlan(
+                        id = UUID.randomUUID().toString(),
+                        playerId = offer.playerId,
+                        playerName = offer.playerName,
+                        payerClubId = offer.toClubId,
+                        payeeClubId = offer.fromClubId,
+                        remainingAmountGbp = installmentTotal,
+                        remainingMonths = months,
+                        monthlyAmountGbp = monthly
+                    )
+                )
+            }
+
+            // Persist new sell-on clause
+            if (offer.sellOnPct > 0 && offer.fromClubId > 0 && offer.toClubId > 0) {
+                state.sellOnClauses.removeAll { it.playerId == offer.playerId }
+                state.sellOnClauses.add(
+                    SellOnClause(
+                        playerId = offer.playerId,
+                        beneficiaryClubId = offer.fromClubId,
+                        currentOwnerClubId = offer.toClubId,
+                        sellOnPct = offer.sellOnPct.coerceIn(1, 50)
+                    )
+                )
+            }
         }
+        LeagueEngine.invalidateStrengthCache()
+        CupEngine.invalidateStrengthCache()
 
         offer.status = TransferOfferStatus.COMPLETED
         state.history.add(
@@ -573,6 +706,7 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
 
         val dateLabel = CalendarDataRepository.epochDayToDateLabelVi(currentEpochDay)
         val userShortlist = playerState.getShortlistIds()
+        val sellerSquadSizeCache = mutableMapOf<Int, Int>()
         var completedCount = 0
 
         for ((buyerId, buyerName) in activeToday) {
@@ -580,16 +714,24 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
             val topGap = gap.gaps.firstOrNull() ?: continue
             if (topGap.urgencyScore < 18 && !isDeadlineDay(currentMonth, currentDay)) continue
 
-            val buyerBudget = ((WorldCatalog.clubById("c_$buyerId")?.transferBudgetGbpMillions ?: 3.0) * 1_000_000.0).roundToInt()
+            val buyerBudget = getAiClubBudgetGbp(state, buyerId).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val candidatePool = (
                 PlayerDatabase.getFreeAndExpiringPlayers(context, currentYear + 1, 18) +
                     PlayerDatabase.getWorldWonderkids(context, buyerId, currentYear - 22, 14) +
                     PlayerDatabase.getTopWorldStars(context, buyerId, 14)
                 ).distinctBy { it.id }
                 .filter { p ->
-                    p.clubId != buyerId &&
-                        posBucket(p.positionLabelVi) == topGap.bucket &&
-                        p.ca >= (gap.avgFirstTeamCa - 14).roundToInt()
+                    if (p.clubId == buyerId || playerState.isReleased(p.id)) return@filter false
+                    if (posBucket(p.positionLabelVi) != topGap.bucket) return@filter false
+                    if (p.ca < (gap.avgFirstTeamCa - 14).roundToInt()) return@filter false
+                    if (p.clubId > 0 && p.clubId != userClubId) {
+                        val squadSize = sellerSquadSizeCache.getOrPut(p.clubId) {
+                            PlayerDatabase.getSquadForClubByTier(context, p.clubId, CareerWorldDb.TIER_FIRST)
+                                .count { !playerState.isReleased(it.id) }
+                        }
+                        if (squadSize <= 18) return@filter false
+                    }
+                    true
                 }
             if (candidatePool.isEmpty()) continue
             val target = candidatePool[rng.nextInt(candidatePool.size)]
@@ -629,11 +771,10 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
                         isIncomingToUser = true
                     )
                     state.offers.add(0, incoming)
-                    val nextId = (inboxState.items.maxOfOrNull { it.id } ?: 0) + 1
                     inboxState.items.add(
                         0,
                         CareerNewsItem(
-                            id = nextId,
+                            id = inboxState.nextNewsId++,
                             typeCode = "transfer_incoming_bid",
                             category = NewsCategory.TRANSFERS,
                             sender = "Giám đốc Thể thao",
@@ -655,11 +796,10 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
             }
 
             if (target.id in userShortlist) {
-                val nextRivalId = (inboxState.items.maxOfOrNull { it.id } ?: 0) + 1
                 inboxState.items.add(
                     0,
                     CareerNewsItem(
-                        id = nextRivalId,
+                        id = inboxState.nextNewsId++,
                         typeCode = "transfer_shortlist_rival",
                         category = NewsCategory.TRANSFERS,
                         sender = "Trưởng bộ phận Tuyển trạch",
@@ -705,6 +845,9 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
                 isIncomingToUser = false
             )
             completeTransfer(state, aiOffer, userClubId, currentYear, currentEpochDay, dateLabel)
+            if (target.clubId > 0 && sellerSquadSizeCache.containsKey(target.clubId)) {
+                sellerSquadSizeCache[target.clubId] = (sellerSquadSizeCache[target.clubId]!! - 1).coerceAtLeast(0)
+            }
             completedCount++
         }
 

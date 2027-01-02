@@ -14,12 +14,20 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.random.Random
 
-class CupEngine(private val context: Context, careerId: String) {
+class CupEngine(private val context: Context, private val careerId: String) {
     private val safeId = careerId.ifBlank { "default" }
     private val prefs = context.getSharedPreferences("fm_a11y_cups_$safeId", Context.MODE_PRIVATE)
     private val strengthCache = HashMap<String, Double>()
+    private var localStrengthCacheEpoch = strengthCacheEpoch
 
     companion object {
+        @Volatile
+        private var strengthCacheEpoch: Long = 0L
+
+        fun invalidateStrengthCache() {
+            strengthCacheEpoch++
+        }
+
         @Volatile
         private var cachedContinentalRules: List<ContinentalCompRule>? = null
 
@@ -193,7 +201,7 @@ class CupEngine(private val context: Context, careerId: String) {
             rng = rng
         )
         val suffix = tierSuffixVi(squadTier)
-        val formatName = if (rule.format == "swiss_league") "Thể thức Cúp Châu lục hiện đại (2026/27)" else "Thể thức Cúp Châu lục liên đoàn ${rule.confed}"
+        val formatName = "Loại trực tiếp ${selected.size} đội đại diện ${rule.confed}"
         val prize = if (squadTier == CareerWorldDb.TIER_FIRST) rule.prizeChampionGbp else (rule.prizeChampionGbp / 25L).coerceAtLeast(100_000L)
         return CupCompetitionState(
             compId = rule.id,
@@ -201,7 +209,7 @@ class CupEngine(private val context: Context, careerId: String) {
             isContinental = true,
             squadTier = squadTier,
             seasonYear = seasonYear,
-            formatSummaryVi = "$formatName • ${selected.size} đội đại diện ${rule.confed} • Hòa đá luân lưu",
+            formatSummaryVi = "$formatName • Vòng knock-out trực tiếp • Hòa 90 phút đá luân lưu",
             prizeChampionGbp = prize,
             participantIds = selected.map { it.first },
             matches = matches
@@ -290,8 +298,20 @@ class CupEngine(private val context: Context, careerId: String) {
         if (roundMatches.isEmpty() || !roundMatches.all { it.played }) return false
         if (roundMatches.size == 1) {
             val finalMatch = roundMatches.first()
+            val alreadyCrowned = state.championClubId > 0
             state.championClubId = finalMatch.winnerClubId
             state.championName = if (finalMatch.winnerClubId == finalMatch.homeClubId) finalMatch.homeName else finalMatch.awayName
+            if (!alreadyCrowned && state.prizeChampionGbp > 0L && careerId.isNotBlank()) {
+                val finEngine = FinanceEngine(context, careerId)
+                if (state.championClubId > 0) {
+                    finEngine.recordPrizeIncome(state.championClubId, state.prizeChampionGbp)
+                }
+                val runnerUpId = if (state.championClubId == finalMatch.homeClubId) finalMatch.awayClubId else finalMatch.homeClubId
+                val runnerUpPrize = (state.prizeChampionGbp * 40L) / 100L
+                if (runnerUpId > 0 && runnerUpPrize > 0L) {
+                    finEngine.recordPrizeIncome(runnerUpId, runnerUpPrize)
+                }
+            }
             return false
         }
         val nextRound = completedRound + 1
@@ -433,6 +453,10 @@ class CupEngine(private val context: Context, careerId: String) {
 
     private fun clubStrength(clubId: Int, squadTier: String): Double {
         val key = "${clubId}_$squadTier"
+        if (localStrengthCacheEpoch != strengthCacheEpoch) {
+            strengthCache.clear()
+            localStrengthCacheEpoch = strengthCacheEpoch
+        }
         strengthCache[key]?.let { return it }
         val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, squadTier)
         val fallback = when (squadTier) {

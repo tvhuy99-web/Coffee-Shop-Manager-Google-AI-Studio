@@ -23,10 +23,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Compile Kotlin Debug sources
-        run: gradle compileDebugKotlin
+      - name: Compile Kotlin Debug & Run Unit Tests
+        run: gradle compileDebugKotlin testDebugUnitTest
 
   build:
+    needs: kotlin-check
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

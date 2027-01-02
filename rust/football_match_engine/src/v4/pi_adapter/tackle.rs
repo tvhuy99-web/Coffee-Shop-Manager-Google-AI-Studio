@@ -10,7 +10,7 @@ use crate::v4::interaction::{GroundContactGeometry,missed_ball_body_overlap,
     BallTrajectory,PassReachCandidate,find_earliest_ball_interaction};
 use crate::v4::ball_play::pass_reach_candidate;
 use crate::v4::state::MatchStateV4;
-use super::utility::territory_value;
+use ::player_intelligence::utility::territory_value;
 
 use ::player_intelligence::tackle::TackleObservation;
 pub use ::player_intelligence::tackle::TackleEvaluation;

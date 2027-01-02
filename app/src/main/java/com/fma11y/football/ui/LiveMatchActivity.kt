@@ -36,8 +36,11 @@ import com.fma11y.football.data.FinanceEngine
 import com.fma11y.football.data.InternationalTournamentEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
 import com.fma11y.football.data.SettingsStore
+import com.fma11y.football.engine.LiveMatchCheckpointStore
+import com.fma11y.football.engine.LiveMatchUiSnapshot
 import com.fma11y.football.engine.MatchInputBuilder
 import com.fma11y.football.engine.NativeMatchBridge
+import com.fma11y.football.engine.NativeMatchSession
 import com.fma11y.football.engine.PreparedMatchBundle
 import com.fma11y.football.engine.RustBatchSimulator
 import com.fma11y.football.model.CmMentality
@@ -83,6 +86,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         const val EXTRA_INTL_FIXTURE_ID = "extra_intl_fixture_id"
         const val EXTRA_USER_CLUB_ID = "extra_user_club_id"
         const val EXTRA_FIXTURE_ID = "extra_fixture_id"
+        private const val STATE_CHECKPOINT_UI_PATH = "state_checkpoint_ui_path"
+        private const val STATE_MATCH_SEED = "state_match_seed"
         private const val MAX_SUBS = 5
     }
 
@@ -125,8 +130,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private fun userClubIdResolved(): Int = if (userIsHome) bundle.homeClubId else bundle.awayClubId
     private fun oppClubIdResolved(): Int = if (userIsHome) bundle.awayClubId else bundle.homeClubId
 
-    private var nativeHandle: Long = 0L
+    private var nativeSession: NativeMatchSession? = null
     private var usingNativeEngine: Boolean = false
+    private var activeCheckpointUiPath: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var simLoopRunnable: Runnable? = null
 
@@ -215,7 +221,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         val homeFlagsExtra = intent.getLongExtra(EXTRA_HOME_FLAGS, -1L)
         val awayFlagsExtra = intent.getLongExtra(EXTRA_AWAY_FLAGS, -1L)
         val knockoutExtra = intent.getBooleanExtra(EXTRA_KNOCKOUT, false)
-        val fixedSeedExtra = intent.getLongExtra(EXTRA_FIXED_SEED, -1L).let { if (it > 0L) it else null }
+        val savedSeed = savedInstanceState?.getLong(STATE_MATCH_SEED, -1L)?.takeIf { it > 0L }
+        val fixedSeedExtra = intent.getLongExtra(EXTRA_FIXED_SEED, -1L).let { if (it > 0L) it else null } ?: savedSeed
         val homePlayerIdsExtra = intent.getIntArrayExtra(EXTRA_HOME_PLAYER_IDS)?.toList()?.takeIf { it.isNotEmpty() }
         val awayPlayerIdsExtra = intent.getIntArrayExtra(EXTRA_AWAY_PLAYER_IDS)?.toList()?.takeIf { it.isNotEmpty() }
         val competitionLabelExtra = intent.getStringExtra(EXTRA_COMPETITION_LABEL)
@@ -259,26 +266,62 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         ratingTeamIsHome = userIsHome
         fallbackRng = Random(bundle.seed)
 
-        if (NativeMatchBridge.isAvailable()) {
-            val createRes = runCatching { NativeMatchBridge.nativeCreateSession(bundle.matchInputJson) }
-            nativeHandle = createRes.getOrDefault(0L)
-            usingNativeEngine = nativeHandle > 0L
-            if (createRes.isFailure) {
-                AppLogger.e("LIVE_MATCH", "nativeCreateSession threw exception", createRes.exceptionOrNull())
-            } else {
-                AppLogger.i("LIVE_MATCH", "nativeCreateSession handle=$nativeHandle usingNative=$usingNativeEngine")
+        var restoredFromCheckpoint = false
+        val savedCheckpointPath = savedInstanceState?.getString(STATE_CHECKPOINT_UI_PATH)
+        if (!savedCheckpointPath.isNullOrBlank()) {
+            val loaded = LiveMatchCheckpointStore.load(savedCheckpointPath)
+            if (loaded != null) {
+                val (snap, rustCkptJson) = loaded
+                activeCheckpointUiPath = savedCheckpointPath
+                restoreUiSnapshot(snap)
+                if (!rustCkptJson.isNullOrBlank() && NativeMatchBridge.isAvailable()) {
+                    val importRes = runCatching { NativeMatchSession.fromCheckpoint(rustCkptJson) }
+                    nativeSession = importRes.getOrNull()
+                    usingNativeEngine = nativeSession?.isOpen == true
+                    if (usingNativeEngine) {
+                        AppLogger.i("LIVE_MATCH", "Restored native session from checkpoint handle=${nativeSession?.handle ?: 0L} min=$currentMinuteLabel score=$homeGoals-$awayGoals")
+                    } else {
+                        AppLogger.w("LIVE_MATCH", "Native checkpoint import failed; continuing with fallback engine")
+                    }
+                } else {
+                    usingNativeEngine = false
+                }
+                restoredFromCheckpoint = true
             }
-        } else {
-            AppLogger.w("LIVE_MATCH", "NativeMatchBridge unavailable; using Kotlin fallback")
+        }
+
+        if (!restoredFromCheckpoint) {
+            if (NativeMatchBridge.isAvailable()) {
+                val createRes = runCatching { NativeMatchSession.create(bundle.matchInputJson) }
+                nativeSession = createRes.getOrNull()
+                usingNativeEngine = nativeSession?.isOpen == true
+                if (createRes.isFailure) {
+                    AppLogger.e("LIVE_MATCH", "nativeCreateSession threw exception", createRes.exceptionOrNull())
+                } else {
+                    AppLogger.i("LIVE_MATCH", "nativeCreateSession handle=${nativeSession?.handle ?: 0L} usingNative=$usingNativeEngine")
+                }
+            } else {
+                AppLogger.w("LIVE_MATCH", "NativeMatchBridge unavailable; using Kotlin fallback")
+            }
         }
 
         buildUi()
+        if (restoredFromCheckpoint) {
+            updateControlButtonLabel()
+            commentaryAdapter.notifyDataSetChanged()
+        }
         refreshScoreboard()
         refreshOverviewTab()
         refreshStatsTab()
         refreshRatingsTab()
         refreshSubstitutionTab()
-        selectTab(0, announce = false)
+        selectTab(activeTabIndex.coerceIn(0, tabContainers.lastIndex.coerceAtLeast(0)), announce = false)
+        if (restoredFromCheckpoint) {
+            TalkBackHelpers.announce(
+                scoreboardCard,
+                getString(R.string.live_match_restored, currentMinuteLabel, homeGoals, awayGoals)
+            )
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -298,6 +341,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         }
 
         scoreboardCard = TalkBackHelpers.makeInfoCard(this, getString(R.string.live_match_title), "")
+        TalkBackHelpers.setPoliteLiveRegion(scoreboardCard)
         root.addView(scoreboardCard)
 
         val controlsRow = LinearLayout(this).apply {
@@ -484,7 +528,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         }
         box.addView(subPickingBanner)
 
-        subStatusCard = TalkBackHelpers.makeInfoCard(this, "Trạng thái thay người", "")
+        subStatusCard = TalkBackHelpers.makeInfoCard(this, getString(R.string.live_sub_status_title), "")
+        TalkBackHelpers.setPoliteLiveRegion(subStatusCard)
         box.addView(subStatusCard)
 
         box.addView(
@@ -603,8 +648,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 scheduleNextSimulationStep(250L)
             }
             MatchPhase.HALF_TIME -> {
-                if (usingNativeEngine && nativeHandle > 0L) {
-                    runCatching { NativeMatchBridge.nativeStartNextPeriod(nativeHandle) }
+                if (usingNativeEngine) {
+                    nativeSession?.startNextPeriod()
                 }
                 phase = MatchPhase.SECOND_HALF
                 isPaused = false
@@ -616,8 +661,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 scheduleNextSimulationStep(250L)
             }
             MatchPhase.EXTRA_TIME_BREAK -> {
-                if (usingNativeEngine && nativeHandle > 0L) {
-                    runCatching { NativeMatchBridge.nativeStartNextPeriod(nativeHandle) }
+                if (usingNativeEngine) {
+                    nativeSession?.startNextPeriod()
                 }
                 phase = when {
                     currentNativePeriod <= 2 -> MatchPhase.EXTRA_TIME_FIRST
@@ -704,9 +749,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             return
         }
 
-        if (usingNativeEngine && nativeHandle > 0L) {
+        if (usingNativeEngine && nativeSession?.isOpen == true) {
             val stepStart = android.os.SystemClock.elapsedRealtime()
-            val raw = runCatching { NativeMatchBridge.nativeAdvanceSession(nativeHandle, 18) }.onFailure { AppLogger.e("LIVE_MATCH", "nativeAdvanceSession failed", it) }.getOrNull()
+            val raw = runCatching { nativeSession?.advance(18) }.onFailure { AppLogger.e("LIVE_MATCH", "nativeAdvanceSession failed", it) }.getOrNull()
             val stepDt = android.os.SystemClock.elapsedRealtime() - stepStart
             nativeStepCount++
             nativeStepTotalMs += stepDt
@@ -937,8 +982,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         )
         isPaused = true
         cancelSimulationStep()
-        if (usingNativeEngine && nativeHandle > 0L) {
-            val finRaw = runCatching { NativeMatchBridge.nativeFinishSession(nativeHandle) }.getOrNull()
+        if (usingNativeEngine && nativeSession?.isOpen == true) {
+            val finRaw = nativeSession?.finish()
             if (finRaw != null) {
                 applyFinalNativeSummary(finRaw)
             }
@@ -1567,14 +1612,14 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
 
     private fun executeSubstitution(playerIn: LivePlayerState, playerOut: LivePlayerState, slotRole: String) {
         val side = userSideStr()
-        if (usingNativeEngine && nativeHandle > 0L) {
+        if (usingNativeEngine && nativeSession?.isOpen == true) {
             val cmd = JSONObject().apply {
                 put("type", "SUBSTITUTE")
                 put("side", side)
                 put("playerOutId", playerOut.enginePlayerId)
                 put("playerInId", playerIn.enginePlayerId)
             }
-            val rawRes = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }.getOrNull()
+            val rawRes = nativeSession?.submitCommandJson(cmd.toString())
             val parsedRes = rawRes?.let { runCatching { JSONObject(it) }.getOrNull() }
             val accepted = parsedRes?.optBoolean("ok", false) == true
             AppLogger.event("LIVE_MATCH", "cmd_sub", "ok" to accepted, "side" to side, "in" to playerIn.enginePlayerId, "out" to playerOut.enginePlayerId)
@@ -1617,6 +1662,37 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     }
 
     private fun executePositionSwap(first: LivePlayerState, second: LivePlayerState) {
+        val side = userSideStr()
+        if (usingNativeEngine && nativeSession?.isOpen == true) {
+            val cmd = JSONObject().apply {
+                put("type", "SWAP_POSITIONS")
+                put("side", side)
+                put("playerAId", first.enginePlayerId)
+                put("playerBId", second.enginePlayerId)
+            }
+            val rawRes = nativeSession?.submitCommandJson(cmd.toString())
+            val parsedRes = rawRes?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val accepted = parsedRes?.optBoolean("ok", false) == true
+            AppLogger.event(
+                "LIVE_MATCH",
+                "cmd_swap_positions",
+                "ok" to accepted,
+                "side" to side,
+                "a" to first.enginePlayerId,
+                "b" to second.enginePlayerId
+            )
+            if (!accepted) {
+                val errMsg = parsedRes?.optString("error", "").orEmpty()
+                pickedPlayer = null
+                refreshSubstitutionTab()
+                TalkBackHelpers.announce(
+                    subStatusCard,
+                    if (errMsg.isNotBlank()) getString(R.string.live_swap_rejected_reason, errMsg) else getString(R.string.live_swap_rejected_default)
+                )
+                return
+            }
+        }
+
         val tmpSlot = first.slotIndex
         first.slotIndex = second.slotIndex
         second.slotIndex = tmpSlot
@@ -1629,7 +1705,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         refreshRatingsTab()
         TalkBackHelpers.announce(
             subStatusCard,
-            "Đã đổi vị trí giữa ${first.displayName} (${first.positionVi}) và ${second.displayName} (${second.positionVi})."
+            getString(R.string.live_swap_success, first.displayName, first.positionVi, second.displayName, second.positionVi)
         )
     }
 
@@ -1674,7 +1750,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     }
 
     private fun pushLiveTacticsToEngine() {
-        if (!usingNativeEngine || nativeHandle <= 0L) return
+        if (!usingNativeEngine || nativeSession?.isOpen != true) return
         val side = userSideStr()
         val v4Instr = MatchInputBuilder.convertTeamInstructionsToV4Json(userPreset(), currentInstructions)
         val cmd = JSONObject().apply {
@@ -1682,7 +1758,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             put("side", side)
             put("instructions", v4Instr)
         }
-        val rawRes = runCatching { NativeMatchBridge.nativeSubmitCommandJson(nativeHandle, cmd.toString()) }.getOrNull()
+        val rawRes = nativeSession?.submitCommandJson(cmd.toString())
         val accepted = rawRes?.let { runCatching { JSONObject(it).optBoolean("ok", false) }.getOrDefault(false) } == true
         AppLogger.event("LIVE_MATCH", "cmd_tactics", "ok" to accepted, "side" to side, "mentality" to currentInstructions.mentality.name)
     }
@@ -1741,11 +1817,11 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         director.clearQueue()
         isPaused = true
 
-        if (usingNativeEngine && nativeHandle > 0L) {
+        if (usingNativeEngine && nativeSession?.isOpen == true) {
             var guard = 0
             while (guard < 500 && phase != MatchPhase.FULL_TIME) {
                 guard++
-                val raw = runCatching { NativeMatchBridge.nativeAdvanceSession(nativeHandle, 60) }.getOrNull() ?: break
+                val raw = nativeSession?.advance(60) ?: break
                 val obj = runCatching { JSONObject(raw) }.getOrNull() ?: break
                 if (!obj.optBoolean("ok", false)) break
                 homeGoals = obj.optInt("homeGoals", homeGoals)
@@ -1770,7 +1846,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                     return
                 }
                 if (stage == "HALF_TIME_BREAK" || stage == "EXTRA_TIME_BREAK") {
-                    runCatching { NativeMatchBridge.nativeStartNextPeriod(nativeHandle) }
+                    nativeSession?.startNextPeriod()
                 }
             }
             TalkBackHelpers.announce(scoreboardCard, "Không thể tua nhanh hết trận từ lõi mô phỏng, đã dừng lại tại phút $currentMinuteLabel.")
@@ -2105,9 +2181,118 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         if (::director.isInitialized) director.onAppForegrounded()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!::bundle.isInitialized) return
+        outState.putLong(STATE_MATCH_SEED, bundle.seed)
+        if (phase != MatchPhase.PRE_MATCH && phase != MatchPhase.FULL_TIME) {
+            val rustCkpt = nativeSession?.exportCheckpoint()
+            val snap = captureUiSnapshot()
+            val savedPath = LiveMatchCheckpointStore.save(this, bundle.matchId, rustCkpt, snap)
+            if (!savedPath.isNullOrBlank()) {
+                activeCheckpointUiPath = savedPath
+                outState.putString(STATE_CHECKPOINT_UI_PATH, savedPath)
+            }
+        }
+    }
+
+    private fun captureUiSnapshot(): LiveMatchUiSnapshot = LiveMatchUiSnapshot(
+        matchId = bundle.matchId,
+        phaseName = phase.name,
+        isPaused = true,
+        homeGoals = homeGoals,
+        awayGoals = awayGoals,
+        wentToShootout = wentToShootout,
+        shootoutHomeGoals = shootoutHomeGoals,
+        shootoutAwayGoals = shootoutAwayGoals,
+        currentNativePeriod = currentNativePeriod,
+        currentGameMinute = currentGameMinute,
+        currentMinuteLabel = currentMinuteLabel,
+        fallbackMinute = fallbackMinute,
+        fallbackSeq = fallbackSeq,
+        subsUsed = subsUsed,
+        subWindowsUsed = subWindowsUsed,
+        activeTabIndex = activeTabIndex,
+        ratingTeamIsHome = ratingTeamIsHome,
+        reportSaved = reportSaved,
+        instructionsFlags = currentInstructions.toTeamFlags(),
+        usingNativeEngine = usingNativeEngine,
+        nativeCheckpointFile = "",
+        homeStats = homeStats.copy(),
+        awayStats = awayStats.copy(),
+        homePlayers = bundle.homePlayers.map { it.copy() },
+        awayPlayers = bundle.awayPlayers.map { it.copy() },
+        timelineEvents = timelineEvents.toList(),
+        commentaryFeed = commentaryFeed.toList(),
+        inMatchInjuryKinds = inMatchInjuryKinds.toMap()
+    )
+
+    private fun restoreUiSnapshot(snap: LiveMatchUiSnapshot) {
+        phase = runCatching { MatchPhase.valueOf(snap.phaseName) }.getOrDefault(MatchPhase.PRE_MATCH)
+        isPaused = true
+        homeGoals = snap.homeGoals
+        awayGoals = snap.awayGoals
+        wentToShootout = snap.wentToShootout
+        shootoutHomeGoals = snap.shootoutHomeGoals
+        shootoutAwayGoals = snap.shootoutAwayGoals
+        currentNativePeriod = snap.currentNativePeriod
+        currentGameMinute = snap.currentGameMinute
+        currentMinuteLabel = snap.currentMinuteLabel
+        fallbackMinute = snap.fallbackMinute
+        fallbackSeq = snap.fallbackSeq
+        subsUsed = snap.subsUsed
+        subWindowsUsed = snap.subWindowsUsed
+        activeTabIndex = snap.activeTabIndex
+        ratingTeamIsHome = snap.ratingTeamIsHome
+        reportSaved = snap.reportSaved
+        currentInstructions = CmTeamInstructions.fromTeamFlags(snap.instructionsFlags)
+
+        copyStats(snap.homeStats, homeStats)
+        copyStats(snap.awayStats, awayStats)
+
+        if (snap.homePlayers.isNotEmpty()) {
+            bundle.homePlayers.clear()
+            bundle.homePlayers.addAll(snap.homePlayers)
+        }
+        if (snap.awayPlayers.isNotEmpty()) {
+            bundle.awayPlayers.clear()
+            bundle.awayPlayers.addAll(snap.awayPlayers)
+        }
+        playerNameByEngineId = (bundle.homePlayers + bundle.awayPlayers)
+            .associate { it.enginePlayerId to it.displayName }
+
+        timelineEvents.clear()
+        timelineEvents.addAll(snap.timelineEvents)
+        commentaryFeed.clear()
+        commentaryFeed.addAll(snap.commentaryFeed)
+        inMatchInjuryKinds.clear()
+        inMatchInjuryKinds.putAll(snap.inMatchInjuryKinds)
+    }
+
+    private fun copyStats(src: LiveTeamStats, dst: LiveTeamStats) {
+        dst.shots = src.shots
+        dst.shotsOnTarget = src.shotsOnTarget
+        dst.shotsOffTarget = src.shotsOffTarget
+        dst.shotsBlocked = src.shotsBlocked
+        dst.saves = src.saves
+        dst.corners = src.corners
+        dst.fouls = src.fouls
+        dst.offsides = src.offsides
+        dst.yellowCards = src.yellowCards
+        dst.redCards = src.redCards
+        dst.passesAttempted = src.passesAttempted
+        dst.passesCompleted = src.passesCompleted
+        dst.possessionTicks = src.possessionTicks
+        dst.possessionPctOverride = src.possessionPctOverride
+        dst.xg = src.xg
+        dst.zoneDefTicks = src.zoneDefTicks
+        dst.zoneMidTicks = src.zoneMidTicks
+        dst.zoneAttTicks = src.zoneAttTicks
+    }
+
     override fun onDestroy() {
         cancelSimulationStep()
-        if (::bundle.isInitialized && ::director.isInitialized && phase != MatchPhase.FULL_TIME && phase != MatchPhase.PRE_MATCH) {
+        if (::bundle.isInitialized && ::director.isInitialized && !isChangingConfigurations && phase != MatchPhase.FULL_TIME && phase != MatchPhase.PRE_MATCH) {
             val avgStep = if (nativeStepCount > 0) nativeStepTotalMs / nativeStepCount else 0L
             AppLogger.metric(
                 "LIVE_MATCH",
@@ -2115,11 +2300,13 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 "phase=$phase min=$currentMinuteLabel score=$homeGoals-$awayGoals shots=${homeStats.shots}-${awayStats.shots} steps=$nativeStepCount avgStepMs=$avgStep maxStepMs=$nativeStepMaxMs rawEvents=$totalResolvedEvents feed=${commentaryFeed.size} ${director.telemetrySummary()}"
             )
         }
-        if (::director.isInitialized) director.release()
-        if (usingNativeEngine && nativeHandle > 0L) {
-            runCatching { NativeMatchBridge.nativeDestroySession(nativeHandle) }
-            nativeHandle = 0L
+        if (isFinishing && !isChangingConfigurations) {
+            LiveMatchCheckpointStore.delete(activeCheckpointUiPath)
+            activeCheckpointUiPath = null
         }
+        if (::director.isInitialized) director.release()
+        nativeSession?.close()
+        nativeSession = null
         super.onDestroy()
     }
 

@@ -2,6 +2,7 @@
 //!
 //! Manual substitutions and window enforcement belong to Engine/Rules, not Coach Intelligence.
 
+use crate::clock::Period;
 use crate::v4::ball_play::EmittedPlayEvent;
 use crate::v4::events::{EventMetadataV4, EventTypeV4, HighlightTier};
 use crate::v4::input::{MatchInputV4, PlayerMatchSnapshotV4};
@@ -37,16 +38,18 @@ pub(crate) fn resolve_bench_profile_idx(
     idx
 }
 
-/// Applies a user-requested interactive substitution (`player_out_id` -> `player_in_id`).
+/// Applies a single validated substitution (`player_out_id` -> `player_in_id`).
 fn apply_manual_substitution_single(
     state: &mut MatchStateV4,
     input: &MatchInputV4,
     side: TeamSideV4,
     player_out_id: &str,
     player_in_id: &str,
+    effective_period: Period,
+    cause: &str,
 ) -> Result<EmittedPlayEvent, &'static str> {
     let ruleset = input.effective_ruleset();
-    let max_subs = ruleset.max_substitutions_for_period(state.des_clock.period);
+    let max_subs = ruleset.max_substitutions_for_period(effective_period);
     if state.team_state(side).substitutions_used >= max_subs {
         return Err("substitution limit reached");
     }
@@ -109,7 +112,7 @@ fn apply_manual_substitution_single(
         injury: None,
         position_familiarity: fam,
         fatigue: TwoPoolFatigueState::from_condition(bench_snap.condition),
-        psychology: substitute_psychology(input,side,bench_snap),
+        psychology: substitute_psychology(input, side, bench_snap),
         goals: 0,
         own_goals: 0,
         assists: 0,
@@ -130,29 +133,28 @@ fn apply_manual_substitution_single(
         target: Some(player_out_id.to_string()),
         ball_pos: Vec3::ground(out_pos.x, out_pos.y).clamp_to_pitch(),
         metadata: EventMetadataV4 {
-            cause: Some("USER_MANUAL_SUB".into()),
+            cause: Some(cause.into()),
             ..EventMetadataV4::default()
         },
     })
 }
 
-/// Executes a grouped substitution atomically. Changes made at half-time or
-/// the extra-time interval use player slots but not one of three in-play windows.
-/// The caller must issue one batch per actual stoppage, never infer a shared
-/// stoppage from identical game-second values.
-pub fn apply_manual_substitution_group(
+/// Executes a grouped substitution atomically with per-item event causes and an explicit
+/// effective rules period (e.g., `Period::ExtraTimeFirst` during the pre-ET break).
+pub(crate) fn apply_substitution_group_with_causes(
     state: &mut MatchStateV4,
     input: &MatchInputV4,
     side: TeamSideV4,
-    changes: &[(String, String)],
+    changes: &[(&str, &str, &str)],
     during_interval: bool,
+    effective_period: Period,
 ) -> Result<Vec<EmittedPlayEvent>, &'static str> {
     if changes.is_empty() {
         return Err("substitution group cannot be empty");
     }
     let ruleset = input.effective_ruleset();
-    let max_subs = ruleset.max_substitutions_for_period(state.des_clock.period);
-    let max_windows = ruleset.max_in_play_sub_windows_for_period(state.des_clock.period);
+    let max_subs = ruleset.max_substitutions_for_period(effective_period);
+    let max_windows = ruleset.max_in_play_sub_windows_for_period(effective_period);
     if changes.len() > max_subs as usize {
         return Err("too many substitutions in one stoppage");
     }
@@ -165,8 +167,8 @@ pub fn apply_manual_substitution_group(
     }
     let mut outs = std::collections::HashSet::new();
     let mut ins = std::collections::HashSet::new();
-    for (out, incoming) in changes {
-        if out == incoming || !outs.insert(out.as_str()) || !ins.insert(incoming.as_str()) {
+    for (out, incoming, _) in changes {
+        if out == incoming || !outs.insert(*out) || !ins.insert(*incoming) {
             return Err("duplicate or self-referential substitution");
         }
     }
@@ -180,9 +182,15 @@ pub fn apply_manual_substitution_group(
     // the entire batch fails and no player/slot/window is consumed.
     let mut candidate = state.clone();
     let mut events = Vec::with_capacity(changes.len());
-    for (out, incoming) in changes {
+    for (out, incoming, cause) in changes {
         events.push(apply_manual_substitution_single(
-            &mut candidate, input, side, out, incoming,
+            &mut candidate,
+            input,
+            side,
+            out,
+            incoming,
+            effective_period,
+            cause,
         )?);
     }
     if !during_interval {
@@ -192,3 +200,46 @@ pub fn apply_manual_substitution_group(
     Ok(events)
 }
 
+/// Executes a grouped manual substitution atomically using an explicit effective rules period.
+pub fn apply_manual_substitution_group_for_period(
+    state: &mut MatchStateV4,
+    input: &MatchInputV4,
+    side: TeamSideV4,
+    changes: &[(String, String)],
+    during_interval: bool,
+    effective_period: Period,
+) -> Result<Vec<EmittedPlayEvent>, &'static str> {
+    let specs: Vec<(&str, &str, &str)> = changes
+        .iter()
+        .map(|(out, incoming)| (out.as_str(), incoming.as_str(), "USER_MANUAL_SUB"))
+        .collect();
+    apply_substitution_group_with_causes(
+        state,
+        input,
+        side,
+        &specs,
+        during_interval,
+        effective_period,
+    )
+}
+
+/// Executes a grouped substitution atomically. Changes made at half-time or
+/// the extra-time interval use player slots but not one of three in-play windows.
+/// The caller must issue one batch per actual stoppage, never infer a shared
+/// stoppage from identical game-second values.
+pub fn apply_manual_substitution_group(
+    state: &mut MatchStateV4,
+    input: &MatchInputV4,
+    side: TeamSideV4,
+    changes: &[(String, String)],
+    during_interval: bool,
+) -> Result<Vec<EmittedPlayEvent>, &'static str> {
+    apply_manual_substitution_group_for_period(
+        state,
+        input,
+        side,
+        changes,
+        during_interval,
+        state.des_clock.period,
+    )
+}

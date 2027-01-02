@@ -18,7 +18,13 @@ class FmA11yApplication : Application() {
                 AppLogger.screen("CREATE", activity.javaClass.simpleName, detail)
             }
 
-            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityStarted(activity: Activity) {
+                if (activity !is com.fma11y.football.ui.BaseScreenActivity) {
+                    activity.findViewById<android.view.View>(android.R.id.content)?.let { content ->
+                        com.fma11y.football.a11y.TalkBackHelpers.applyEdgeToEdgeInsets(content)
+                    }
+                }
+            }
 
             override fun onActivityResumed(activity: Activity) {
                 if (!AppLogger.isEnabled()) return

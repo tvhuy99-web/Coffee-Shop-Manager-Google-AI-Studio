@@ -44,7 +44,7 @@ data class PlayerPromise(
     val descriptionVi: String,
     val createdEpochDay: Int,
     val deadlineEpochDay: Int,
-    val baselineValue: Int,
+    var baselineValue: Int,
     var status: String
 ) {
     fun toJson(): JSONObject = JSONObject().apply {

@@ -346,6 +346,13 @@ impl MatchSessionV4 {
             .players
             .iter()
             .rposition(|p| p.side == side && !p.is_goalkeeper && p.on_pitch && !p.sent_off)
+            .or_else(|| {
+                self.state
+                    .players
+                    .iter()
+                    .rposition(|p| p.side == side && p.on_pitch && !p.sent_off)
+            })
+            .or_else(|| self.state.players.iter().position(|p| p.side == side))
             .unwrap_or(0)
     }
 
@@ -353,6 +360,7 @@ impl MatchSessionV4 {
         if self.carrier_idx >= self.state.players.len()
             || !self.state.players[self.carrier_idx].on_pitch
             || self.state.players[self.carrier_idx].sent_off
+            || self.state.players[self.carrier_idx].side != self.possession_side
         {
             self.carrier_idx = self.kickoff_carrier_index(self.possession_side);
         }

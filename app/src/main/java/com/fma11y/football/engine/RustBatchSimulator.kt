@@ -108,7 +108,14 @@ object RustBatchSimulator {
                 val h = sum.optJSONObject("home") ?: continue
                 val a = sum.optJSONObject("away") ?: continue
                 val resMatchId = sum.optString("matchId", res.optString("matchId", ""))
-                val pair = (if (resMatchId.isNotBlank()) byMatchId[resMatchId] else null) ?: prepared[i]
+                val pair = if (resMatchId.isNotBlank()) {
+                    byMatchId[resMatchId] ?: run {
+                        AppLogger.w("RUST_BATCH", "Unmatched batch result matchId=$resMatchId at index=$i; skipping")
+                        continue
+                    }
+                } else {
+                    prepared[i]
+                }
                 val req = pair.first
                 val bundle = pair.second
 
@@ -123,9 +130,31 @@ object RustBatchSimulator {
                 val homeById = bundle.homePlayers.associateBy { it.enginePlayerId }
                 val awayById = bundle.awayPlayers.associateBy { it.enginePlayerId }
                 val playersOut = mutableListOf<BatchPlayerOutcome>()
-                val scorersHome = mutableListOf<String>()
-                val scorersAway = mutableListOf<String>()
+                val scorersHome = mutableListOf<Pair<Int, String>>()
+                val scorersAway = mutableListOf<Pair<Int, String>>()
                 val minuteRng = Random(req.seed xor 0x5151L)
+
+                // Extract real goal minutes from Rust match events when present
+                val eventsArr = res.optJSONArray("events") ?: sum.optJSONArray("events")
+                if (eventsArr != null) {
+                    for (ei in 0 until eventsArr.length()) {
+                        val ev = eventsArr.optJSONObject(ei) ?: continue
+                        val evType = ev.optString("eventType", ev.optString("type", "")).uppercase()
+                        if (evType != "GOAL") continue
+                        val actorId = ev.optString("actorPlayerId", ev.optString("playerId", ""))
+                        val lp = homeById[actorId] ?: awayById[actorId] ?: continue
+                        val sideStr = ev.optString("side", "")
+                        val isHomeGoal = if (sideStr.isNotBlank()) sideStr.equals("HOME", ignoreCase = true) else homeById.containsKey(actorId)
+                        val min = ev.optInt("minute", (ev.optInt("gameSecond", 0) / 60).coerceAtLeast(1)).coerceIn(1, 125)
+                        val label = "${lp.displayName} ($min')"
+                        if (isHomeGoal) scorersHome.add(min to label) else scorersAway.add(min to label)
+                    }
+                }
+                val hasRealGoalEvents = scorersHome.size == hg && scorersAway.size == ag
+                if (!hasRealGoalEvents) {
+                    scorersHome.clear()
+                    scorersAway.clear()
+                }
 
                 val pArr = sum.optJSONArray("players")
                 if (pArr != null) {
@@ -155,10 +184,12 @@ object RustBatchSimulator {
                                 rating = (rating * 100.0).roundToInt() / 100.0
                             )
                         )
-                        for (g in 0 until goals) {
-                            val min = minuteRng.nextInt(2, 91)
-                            val label = "${lp.displayName} ($min')"
-                            if (isHome) scorersHome.add(label) else scorersAway.add(label)
+                        if (!hasRealGoalEvents) {
+                            for (g in 0 until goals) {
+                                val min = minuteRng.nextInt(2, 91)
+                                val label = "${lp.displayName} ($min')"
+                                if (isHome) scorersHome.add(min to label) else scorersAway.add(min to label)
+                            }
                         }
                     }
                 }
@@ -173,8 +204,8 @@ object RustBatchSimulator {
                     wentToShootout = wentPen,
                     shootoutHomeGoals = penH,
                     shootoutAwayGoals = penA,
-                    scorersHome = scorersHome,
-                    scorersAway = scorersAway,
+                    scorersHome = scorersHome.sortedBy { it.first }.map { it.second },
+                    scorersAway = scorersAway.sortedBy { it.first }.map { it.second },
                     players = playersOut
                 )
             }

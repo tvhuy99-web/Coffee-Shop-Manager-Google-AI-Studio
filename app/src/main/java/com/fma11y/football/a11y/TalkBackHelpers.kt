@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.fma11y.football.R
 
 object TalkBackHelpers {
@@ -258,7 +259,64 @@ object TalkBackHelpers {
         return SliderBinding(container, labelView, seekBar)
     }
 
+    /**
+     * Applies Android 15 (targetSdk 35) Edge-to-Edge WindowInsets padding (status bar,
+     * navigation bar, display cutout, and IME) idempotently so TalkBack touch exploration
+     * never overlaps system bars.
+     */
+    fun applyEdgeToEdgeInsets(view: View) {
+        if (view.getTag(R.id.tag_edge_insets_applied) == true) return
+        view.setTag(R.id.tag_edge_insets_applied, true)
+        val initLeft = view.paddingLeft
+        val initTop = view.paddingTop
+        val initRight = view.paddingRight
+        val initBottom = view.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(
+                initLeft + insets.left,
+                initTop + insets.top,
+                initRight + insets.right,
+                initBottom + insets.bottom
+            )
+            windowInsets
+        }
+        if (view.isAttachedToWindow) {
+            ViewCompat.requestApplyInsets(view)
+        } else {
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    ViewCompat.requestApplyInsets(v)
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {}
+            })
+        }
+    }
+
+    /**
+     * Marks a status view as ACCESSIBILITY_LIVE_REGION_POLITE so TalkBack reads updates
+     * politely without interrupting active TTS match commentary.
+     */
+    fun setPoliteLiveRegion(view: View) {
+        ViewCompat.setAccessibilityLiveRegion(view, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+    }
+
     fun announce(view: View, message: String) {
+        if (message.isBlank()) return
+        val liveMode = ViewCompat.getAccessibilityLiveRegion(view)
+        if (liveMode != ViewCompat.ACCESSIBILITY_LIVE_REGION_NONE) {
+            // Updating contentDescription on a polite live region triggers a non-interrupting
+            // TalkBack announcement without relying on deprecated announceForAccessibility().
+            view.contentDescription = message
+            return
+        }
+        @Suppress("DEPRECATION")
         view.announceForAccessibility(message)
     }
 }

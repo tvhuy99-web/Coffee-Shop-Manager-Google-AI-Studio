@@ -33,6 +33,13 @@ pub enum MatchCommandV4 {
         side: TeamSideV4,
         changes: Vec<SubstitutionChangeV4>,
     },
+    SwapPositions {
+        side: TeamSideV4,
+        #[serde(rename = "playerAId")]
+        player_a_id: String,
+        #[serde(rename = "playerBId")]
+        player_b_id: String,
+    },
     StartNextPeriod,
 }
 
