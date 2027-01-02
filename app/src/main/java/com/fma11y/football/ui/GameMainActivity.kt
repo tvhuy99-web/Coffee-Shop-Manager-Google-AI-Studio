@@ -1355,10 +1355,12 @@ Lý do dừng: $stopReason"
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,
-            currentEpochDay = epoch
+            currentEpochDay = epoch,
+            loadedDivisionIds = loadedDivIds
         )
         val activeTrainingCode = aiBrain.getAppliedTrainingCode()
-        MedicalEngine(this, career?.id ?: "").runDailyMedicalTick(
+        val medEngine = MedicalEngine(this, career?.id ?: "")
+        medEngine.runDailyMedicalTick(
             userClubId = clubId,
             trainingTemplateCode = activeTrainingCode,
             currentYear = inboxState.currentYear,
@@ -1367,7 +1369,16 @@ Lý do dừng: $stopReason"
             currentEpochDay = epoch,
             inboxState = inboxState
         )
-        TrainingDevelopmentEngine(this, career?.id ?: "").runDailyDevelopmentTick(
+        medEngine.runAiClubsWeeklyMedicalTick(
+            loadedClubIds = loadedClubIds,
+            userClubId = clubId,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch
+        )
+        val devEngine = TrainingDevelopmentEngine(this, career?.id ?: "")
+        devEngine.runDailyDevelopmentTick(
             userClubId = clubId,
             trainingTemplateCode = activeTrainingCode,
             currentYear = inboxState.currentYear,
@@ -1375,6 +1386,12 @@ Lý do dừng: $stopReason"
             currentDay = inboxState.currentDay,
             currentEpochDay = epoch,
             inboxState = inboxState
+        )
+        devEngine.runAiClubsWeeklyDevelopmentTick(
+            loadedClubIds = loadedClubIds,
+            userClubId = clubId,
+            currentYear = inboxState.currentYear,
+            currentEpochDay = epoch
         )
         val finEngine = FinanceEngine(this, career?.id ?: "")
         finEngine.runDailyWorldFinanceTick(
@@ -1427,7 +1444,8 @@ Lý do dừng: $stopReason"
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,
             currentEpochDay = epoch,
-            inboxState = inboxState
+            inboxState = inboxState,
+            loadedClubIds = loadedClubIds
         )
         DynamicsEngine(this, career?.id ?: "").runDailyDynamicsTick(
             clubId = clubId,

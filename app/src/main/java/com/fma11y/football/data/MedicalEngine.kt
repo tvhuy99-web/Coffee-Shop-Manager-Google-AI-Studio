@@ -659,4 +659,173 @@ class MedicalEngine(private val context: Context, private val careerId: String) 
         )
         inboxState.items.add(0, item)
     }
+
+    fun applyPostMatchLoadBatch(
+        entries: List<Triple<Int, Int, Int>>,
+        currentEpochDay: Int
+    ): Int {
+        if (careerId.isBlank() || entries.isEmpty()) return 0
+        ensureDbActive()
+        val existingMap = CareerWorldDb.getMedicalStatesMap()
+        val catalog = loadCatalog(context)
+        val bonusCache = HashMap<Int, Int>()
+        val toSave = ArrayList<PlayerMedicalState>(entries.size)
+        var newInjuries = 0
+
+        for ((personId, clubId, rawMin) in entries) {
+            if (personId <= 0 || rawMin <= 0) continue
+            val min = rawMin.coerceIn(1, 120)
+            val current = existingMap[personId] ?: PlayerMedicalState(
+                personId = personId,
+                condition = 96,
+                sharpness = 85,
+                fatigue = 12,
+                lastUpdatedEpochDay = currentEpochDay
+            )
+            val condDrain = ((min / 90.0) * 16.0).roundToInt().coerceIn(3, 28)
+            val sharpGain = ((min / 9.0) * (if (min >= 60) 1.05 else 0.8)).roundToInt().coerceIn(2, 10)
+            val fatGain = ((min / 13.0) * 1.05).roundToInt().coerceIn(2, 14)
+
+            var updated = current.copy(
+                condition = (current.condition - condDrain).coerceIn(24, 100),
+                sharpness = (current.sharpness + sharpGain).coerceIn(20, 100),
+                fatigue = (current.fatigue + fatGain).coerceIn(0, 100),
+                lastUpdatedEpochDay = currentEpochDay
+            )
+
+            if (!updated.isInjured && catalog.isNotEmpty()) {
+                val rng = Random(personId.toLong() * 313L + currentEpochDay.toLong() * 19L + min.toLong())
+                val fatRisk = when {
+                    updated.fatigue >= 75 -> 0.022
+                    updated.fatigue >= 55 -> 0.012
+                    else -> 0.0055
+                }
+                if (rng.nextDouble() < fatRisk) {
+                    val picked = pickWeightedInjury(forMatch = true, rng = rng)
+                    if (picked != null) {
+                        val bonusPct = bonusCache.getOrPut(clubId) { getClubMedicalBonusPct(clubId) }
+                        val rawDays = rng.nextInt(picked.minDays, picked.maxDays + 1)
+                        val adjDays = ((rawDays * (100 - bonusPct)) / 100.0).roundToInt().coerceAtLeast(3)
+                        updated = updated.copy(
+                            injuryId = picked.id,
+                            injuryNameVi = picked.nameVi,
+                            injuryBodyPartVi = picked.bodyPartVi,
+                            injurySeverity = picked.severity,
+                            injuryDaysLeft = adjDays,
+                            injuryTotalDays = adjDays,
+                            condition = (updated.condition - 12).coerceIn(20, 100)
+                        )
+                        newInjuries++
+                    }
+                }
+            }
+            toSave.add(updated)
+        }
+
+        if (toSave.isNotEmpty()) {
+            CareerWorldDb.upsertMedicalStatesBatch(context, careerId, toSave)
+        }
+        return newInjuries
+    }
+
+    fun runAiClubsWeeklyMedicalTick(
+        loadedClubIds: List<Int>,
+        userClubId: Int,
+        currentYear: Int,
+        currentMonth: Int,
+        currentDay: Int,
+        currentEpochDay: Int
+    ): Int {
+        if (careerId.isBlank() || loadedClubIds.isEmpty()) return 0
+        val activeClubs = loadedClubIds
+            .filter { it > 0 && it != userClubId && (it + currentEpochDay) % 7 == 0 }
+            .take(16)
+        if (activeClubs.isEmpty()) return 0
+
+        ensureDbActive()
+        val isPreSeason = (currentMonth == 6) || (currentMonth == 7) || (currentMonth == 8 && currentDay < 12)
+        val existingMap = CareerWorldDb.getMedicalStatesMap()
+        val playerStateStore = PlayerStateStore(context, careerId)
+        val toSave = ArrayList<PlayerMedicalState>()
+        val tiers = listOf(CareerWorldDb.TIER_FIRST, CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)
+        var updatedCount = 0
+
+        for (cid in activeClubs) {
+            val bonusPct = getClubMedicalBonusPct(cid)
+            val seenIds = HashSet<Int>()
+            for (tier in tiers) {
+                val squad = PlayerDatabase.getSquadForClubByTier(context, cid, tier)
+                for (p in squad) {
+                    if (!seenIds.add(p.id) || playerStateStore.isReleased(p.id)) continue
+                    val cur = existingMap[p.id] ?: PlayerMedicalState(
+                        personId = p.id,
+                        condition = if (isPreSeason) 84 else 95,
+                        sharpness = if (isPreSeason) 68 else 84,
+                        fatigue = 12,
+                        lastUpdatedEpochDay = currentEpochDay - 7
+                    )
+                    val rng = Random(p.id.toLong() * 991L + currentEpochDay.toLong() * 37L)
+                    var updated = cur.copy(lastUpdatedEpochDay = currentEpochDay)
+
+                    if (updated.isInjured) {
+                        val healStep = if (bonusPct >= 15) 8 else 7
+                        val rem = (updated.injuryDaysLeft - healStep).coerceAtLeast(0)
+                        updated = if (rem == 0) {
+                            updated.copy(
+                                injuryId = "",
+                                injuryNameVi = "",
+                                injuryBodyPartVi = "",
+                                injurySeverity = 0,
+                                injuryDaysLeft = 0,
+                                injuryTotalDays = 0,
+                                condition = updated.condition.coerceAtLeast(74),
+                                sharpness = (updated.sharpness - 8).coerceIn(30, 82)
+                            )
+                        } else {
+                            updated.copy(
+                                injuryDaysLeft = rem,
+                                condition = (updated.condition + 6).coerceIn(30, 86),
+                                fatigue = (updated.fatigue - 10).coerceIn(0, 100),
+                                sharpness = (updated.sharpness - 4).coerceIn(22, 100)
+                            )
+                        }
+                    } else {
+                        val condRec = 24 + (bonusPct / 4)
+                        val fatDecay = 18 + (bonusPct / 5)
+                        val sharpDelta = if (isPreSeason) 7 else -2
+                        updated = updated.copy(
+                            condition = (updated.condition + condRec).coerceIn(35, 100),
+                            fatigue = (updated.fatigue - fatDecay).coerceIn(0, 100),
+                            sharpness = (updated.sharpness + sharpDelta).coerceIn(35, 100)
+                        )
+                        // Weekly training injury risk (~0.45% per player/week, higher if fatigued)
+                        val trainRisk = if (updated.fatigue >= 60) 0.009 else 0.004
+                        if (rng.nextDouble() < trainRisk) {
+                            val entry = pickWeightedInjury(forMatch = false, rng = rng)
+                            if (entry != null) {
+                                val rawDays = rng.nextInt(entry.minDays, entry.maxDays + 1)
+                                val adjDays = ((rawDays * (100 - bonusPct)) / 100.0).roundToInt().coerceAtLeast(3)
+                                updated = updated.copy(
+                                    injuryId = entry.id,
+                                    injuryNameVi = entry.nameVi,
+                                    injuryBodyPartVi = entry.bodyPartVi,
+                                    injurySeverity = entry.severity,
+                                    injuryDaysLeft = adjDays,
+                                    injuryTotalDays = adjDays,
+                                    condition = (updated.condition - 14).coerceIn(25, 100)
+                                )
+                            }
+                        }
+                    }
+                    toSave.add(updated)
+                    updatedCount++
+                }
+            }
+        }
+
+        if (toSave.isNotEmpty()) {
+            CareerWorldDb.upsertMedicalStatesBatch(context, careerId, toSave)
+        }
+        return updatedCount
+    }
 }

@@ -759,23 +759,19 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
         currentYear: Int,
         currentMonth: Int,
         currentDay: Int,
-        currentEpochDay: Int
+        currentEpochDay: Int,
+        loadedDivisionIds: List<String> = emptyList()
     ): Int {
         WorldCatalog.ensureLoaded(context)
-        val primaryClubs = WorldCatalog.clubsForDivision(userDivisionId)
+        val effectiveDivs = if (loadedDivisionIds.isNotEmpty()) loadedDivisionIds else listOf(userDivisionId)
+        val allLoadedClubs = effectiveDivs
+            .flatMap { WorldCatalog.clubsForDivision(it) }
             .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
+            .distinct()
             .filter { it > 0 && it != userClubId }
-        val extraDivs = WorldCatalog.divisions.filter { it.tier == 1 && it.id != userDivisionId }
-        val extraClubs = if (extraDivs.isNotEmpty()) {
-            val pickedDiv = extraDivs[(currentEpochDay.coerceAtLeast(0)) % extraDivs.size]
-            WorldCatalog.clubsForDivision(pickedDiv.id)
-                .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
-                .filter { it > 0 && it != userClubId }
-        } else {
-            emptyList()
-        }
-        val activeToday = (primaryClubs.filter { (it + currentEpochDay) % 7 == 0 }.take(3) +
-            extraClubs.filter { (it + currentEpochDay) % 7 == 0 }.take(2)).distinct()
+        val activeToday = allLoadedClubs
+            .filter { (it + currentEpochDay) % 7 == 0 }
+            .take(12)
         var actionsApplied = 0
         for (cid in activeToday) {
             val bb = buildClubBlackboard(cid, currentYear, currentMonth, currentDay, currentEpochDay)

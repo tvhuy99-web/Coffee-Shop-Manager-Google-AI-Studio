@@ -659,4 +659,151 @@ class TrainingDevelopmentEngine(private val context: Context, private val career
         }
         return obj.toString()
     }
+
+    fun recordMatchParticipationBatch(entries: List<Triple<Int, Int, Double>>) {
+        if (careerId.isBlank() || entries.isEmpty()) return
+        ensureDbActive()
+        val existingMap = CareerWorldDb.getDevelopmentStatesMap()
+        val toSave = ArrayList<PlayerDevelopmentState>(entries.size)
+        for ((personId, minutesPlayed, rating) in entries) {
+            if (personId <= 0 || minutesPlayed <= 0) continue
+            val cur = existingMap[personId] ?: PlayerDevelopmentState(personId = personId)
+            toSave.add(
+                cur.copy(
+                    recentMatchMinutes = (cur.recentMatchMinutes + minutesPlayed).coerceAtMost(900),
+                    recentMatchRatingSum = cur.recentMatchRatingSum + rating,
+                    recentMatchCount = cur.recentMatchCount + 1
+                )
+            )
+        }
+        if (toSave.isNotEmpty()) {
+            CareerWorldDb.upsertDevelopmentStatesBatch(context, careerId, toSave)
+        }
+    }
+
+    fun runAiClubsWeeklyDevelopmentTick(
+        loadedClubIds: List<Int>,
+        userClubId: Int,
+        currentYear: Int,
+        currentEpochDay: Int
+    ): Int {
+        if (careerId.isBlank() || loadedClubIds.isEmpty()) return 0
+        val activeClubs = loadedClubIds
+            .filter { it > 0 && it != userClubId && (it + currentEpochDay) % 7 == 0 }
+            .take(16)
+        if (activeClubs.isEmpty()) return 0
+
+        ensureDbActive()
+        val existingDev = CareerWorldDb.getDevelopmentStatesMap()
+        val existingMed = CareerWorldDb.getMedicalStatesMap()
+        val playerStateStore = PlayerStateStore(context, careerId)
+        val toSave = ArrayList<PlayerDevelopmentState>()
+        val tiers = listOf(CareerWorldDb.TIER_FIRST, CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)
+        var caChanges = 0
+
+        for (cid in activeClubs) {
+            val coaching = computeCoachingRating(cid)
+            val (_, facility) = PlayerDatabase.getClubMeta(context, cid)
+            val envMult = (0.70 + coaching.stars * 0.11 + (facility.coerceIn(1, 20) * 0.015)).coerceIn(0.75, 1.45)
+            val seenIds = HashSet<Int>()
+
+            for (tier in tiers) {
+                val squad = PlayerDatabase.getSquadForClubByTier(context, cid, tier)
+                for (p in squad) {
+                    if (!seenIds.add(p.id) || playerStateStore.isReleased(p.id)) continue
+                    val med = existingMed[p.id]
+                    if (med?.isInjured == true) continue
+
+                    val cur = existingDev[p.id] ?: PlayerDevelopmentState(personId = p.id)
+                    val age = (currentYear - p.birthYear).coerceIn(15, 45)
+                    val headroom = (p.pa - p.ca).coerceAtLeast(0)
+                    val matchBonus = when {
+                        cur.recentMatchMinutes >= 150 -> 1.35
+                        cur.recentMatchMinutes >= 60 -> 1.15
+                        tier != CareerWorldDb.TIER_FIRST && age <= 20 -> 1.05
+                        else -> 0.72
+                    }
+                    val avgRating = if (cur.recentMatchCount > 0) cur.recentMatchRatingSum / cur.recentMatchCount else 6.7
+                    val formMult = when {
+                        avgRating >= 7.3 -> 1.20
+                        avgRating >= 6.9 -> 1.08
+                        avgRating < 6.2 -> 0.85
+                        else -> 1.0
+                    }
+
+                    val progressMap = parseDoubleMap(cur.attrProgressJson).toMutableMap()
+                    val deltaAcc = progressMap[0] ?: 0.0
+                    var newCa = p.ca
+                    var nextProgress = deltaAcc
+
+                    if (age <= 24 && headroom > 0) {
+                        val ageFactor = when {
+                            age <= 18 -> 0.28
+                            age <= 21 -> 0.22
+                            else -> 0.14
+                        }
+                        nextProgress += ageFactor * envMult * matchBonus * formMult
+                        if (nextProgress >= 1.0) {
+                            val gain = nextProgress.toInt().coerceAtMost(headroom)
+                            if (gain > 0) {
+                                newCa = (p.ca + gain).coerceAtMost(p.pa)
+                                nextProgress -= gain.toDouble()
+                                caChanges++
+                            }
+                        }
+                    } else if (age >= 32) {
+                        val declineStep = when {
+                            age >= 36 -> 0.22
+                            age >= 34 -> 0.14
+                            else -> 0.08
+                        }
+                        nextProgress -= declineStep
+                        if (nextProgress <= -1.0) {
+                            val drop = (-nextProgress).toInt().coerceAtMost(2)
+                            if (drop > 0) {
+                                newCa = (p.ca - drop).coerceAtLeast(35)
+                                nextProgress += drop.toDouble()
+                                caChanges++
+                            }
+                        }
+                    }
+
+                    if (newCa != p.ca) {
+                        val newVal = (p.valueGbp.toDouble() * (newCa.toDouble() / p.ca.coerceAtLeast(1).toDouble()))
+                            .roundToInt()
+                            .coerceAtLeast(25_000)
+                        val existingContractEnd = CareerWorldDb.getPersonOverride(p.id)?.contractEnd?.takeIf { it.isNotBlank() }
+                            ?: CareerWorldDb.getGeneratedContractEnd(p.id)
+                        CareerWorldDb.updatePlayerCaAndValue(
+                            context = context,
+                            careerId = careerId,
+                            personId = p.id,
+                            clubId = cid,
+                            newCa = newCa,
+                            pa = p.pa,
+                            wage = p.wage,
+                            newValue = newVal,
+                            contractEnd = existingContractEnd
+                        )
+                    }
+
+                    progressMap[0] = (nextProgress * 1000.0).roundToInt() / 1000.0
+                    toSave.add(
+                        cur.copy(
+                            attrProgressJson = encodeDoubleMap(progressMap),
+                            recentMatchMinutes = (cur.recentMatchMinutes * 0.65).roundToInt(),
+                            recentMatchRatingSum = 0.0,
+                            recentMatchCount = 0,
+                            lastUpdatedEpochDay = currentEpochDay
+                        )
+                    )
+                }
+            }
+        }
+
+        if (toSave.isNotEmpty()) {
+            CareerWorldDb.upsertDevelopmentStatesBatch(context, careerId, toSave)
+        }
+        return caChanges
+    }
 }

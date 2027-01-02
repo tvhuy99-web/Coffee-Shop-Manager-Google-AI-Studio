@@ -356,6 +356,20 @@ class LeagueEngine(private val context: Context, private val careerId: String) {
         if (dbRows.isNotEmpty() && careerId.isNotBlank()) {
             CareerWorldDb.recordPlayerMatchStatsBatch(context, careerId, dbRows)
         }
+        if (careerId.isNotBlank() && out.players.isNotEmpty()) {
+            val medEntries = ArrayList<Triple<Int, Int, Int>>(out.players.size)
+            val devEntries = ArrayList<Triple<Int, Int, Double>>(out.players.size)
+            for (po in out.players) {
+                if (po.dbPlayerId <= 0) continue
+                val cId = if (po.isHome) fx.homeClubId else fx.awayClubId
+                medEntries.add(Triple(po.dbPlayerId, cId, 82))
+                devEntries.add(Triple(po.dbPlayerId, 82, po.rating))
+            }
+            if (medEntries.isNotEmpty()) {
+                MedicalEngine(context, careerId).applyPostMatchLoadBatch(medEntries, fx.epochDay)
+                TrainingDevelopmentEngine(context, careerId).recordMatchParticipationBatch(devEntries)
+            }
+        }
     }
 
     private fun simulateFixture(state: LeagueSeasonState, fx: LeagueFixture) {

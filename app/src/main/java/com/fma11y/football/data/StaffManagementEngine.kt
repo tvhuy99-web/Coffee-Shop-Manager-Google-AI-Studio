@@ -367,7 +367,8 @@ class StaffManagementEngine(private val context: Context, private val careerId: 
         currentMonth: Int,
         currentDay: Int,
         currentEpochDay: Int,
-        inboxState: CareerInboxState
+        inboxState: CareerInboxState,
+        loadedClubIds: List<Int> = emptyList()
     ): StaffTickOutcome {
         if (careerId.isBlank()) return StaffTickOutcome()
         CareerWorldDb.setActiveCareer(context, careerId)
@@ -452,14 +453,19 @@ class StaffManagementEngine(private val context: Context, private val careerId: 
             }
         }
 
-        if (seasonState != null && currentEpochDay - st.lastAiStaffSyncEpochDay >= 14) {
+        val aiPool = if (loadedClubIds.isNotEmpty()) {
+            loadedClubIds.filter { it != userClubId && it > 0 }
+        } else {
+            seasonState?.clubIds?.filter { it != userClubId && it > 0 }.orEmpty()
+        }
+        val aiClubsDue = aiPool.filter { (it + currentEpochDay) % 14 == 0 }.take(8)
+        if (aiClubsDue.isNotEmpty()) {
             st.lastAiStaffSyncEpochDay = currentEpochDay
-            val aiClubs = seasonState.clubIds.filter { it != userClubId && it > 0 }
-                .shuffled(Random(currentEpochDay.toLong())).take(4)
-            for (cid in aiClubs) {
+            for (cid in aiClubsDue) {
                 val counts = countClubStaffByRole(cid)
                 val missingRole = when {
                     (counts[StaffRoleCategory.ASSISTANT] ?: 0) == 0 -> StaffRoleCategory.ASSISTANT
+                    (counts[StaffRoleCategory.COACH] ?: 0) < 2 -> StaffRoleCategory.COACH
                     (counts[StaffRoleCategory.PHYSIO] ?: 0) == 0 -> StaffRoleCategory.PHYSIO
                     (counts[StaffRoleCategory.SCOUT] ?: 0) == 0 -> StaffRoleCategory.SCOUT
                     else -> null
