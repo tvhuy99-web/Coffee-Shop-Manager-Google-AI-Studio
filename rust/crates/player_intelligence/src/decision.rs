@@ -8,13 +8,14 @@ use super::on_ball::{choose_carry,choose_hold};
 fn perception_quality(state:&DecisionObservation<'_>,idx:usize,pressure_norm:f32)->f32 {
     let carrier=&state.players[idx];
     let attrs=state.attrs;
-    let vision=normalize_attr(attrs.mental.vision);
-    let concentration=normalize_attr(attrs.mental.concentration);
-    let composure=normalize_attr(attrs.mental.composure);
+    let vision=normalize_attr(attrs.mental.creativity);
+    let concentration=attrs.effective_concentration();
+    let composure=attrs.effective_composure();
     (vision * 0.45
         + normalize_attr(attrs.mental.anticipation) * 0.25
         + concentration * 0.15
         + state.position_familiarity * 0.15
+        + ((state.team_cohesion as f32 - 50.0) / 50.0) * 0.05
         - pressure_norm * (0.28 - composure * 0.14))
         .clamp(0.18, 1.0)
 }
@@ -44,15 +45,18 @@ fn collect_pass_candidates(
     let ti=state.own_instructions;
     let def_ti=state.opponent_line_height;
     let att_phase=state.phase;
-    let vision=normalize_attr(attrs.mental.vision);
+    let vision=normalize_attr(attrs.mental.creativity);
     let decisions=normalize_attr(attrs.mental.decisions);
-    let concentration=normalize_attr(attrs.mental.concentration);
+    let concentration=attrs.effective_concentration();
     let teamwork=normalize_attr(attrs.mental.teamwork);
     let pressure_norm=(carrier_ctx.pressure/100.0).clamp(0.0,1.0);
     let perception_quality=perception_quality(state,carrier_idx,pressure_norm);
     let max_vision_range_m=22.0+perception_quality*40.0;
     let carrier_progress=attacking_progress_m(att_side,carrier.pos);
-    let risk_appetite=(ti.build_up_risk as f32/100.0).clamp(0.0,1.0);
+    let risk_appetite=((ti.build_up_risk as f32 * 0.65 + state.slot_passing_risk as f32 * 0.35)/100.0).clamp(0.0,1.0);
+    let cohesion_bonus=((state.team_cohesion as f32 - 50.0)/50.0)*0.035;
+    let slot_pass_risk_bias=((state.slot_passing_risk as f32 - 50.0)/50.0)*0.012;
+    let slot_cross_bias=((state.slot_crossing_tendency as f32 - 50.0)/50.0)*0.016;
     let tempo=ti.tempo as f32/100.0;
     let time_wasting=ti.time_wasting as f32/100.0;
     let loss=turnover_cost(carrier_progress)*(1.15-0.30*risk_appetite);
@@ -116,14 +120,16 @@ fn collect_pass_candidates(
         // Retain the existing utility weight, but evaluate future
         // playable contacts rather than static distance to the lane.
         let predicted_risk=forecast.pass_risk(att_side,perception_quality,carrier.pos,t_idx,kind);
-        let success = (0.76 + 0.18 * skill + 0.07 * touch - 0.46 * predicted_risk
+        let success = (0.76 + 0.18 * skill + 0.07 * touch + cohesion_bonus - 0.46 * predicted_risk
             - 0.16 * target_pressure - 0.12 * pressure_norm
             - 0.12 * (dist_m / 65.0) - 0.07 * (1.0 - readiness)).clamp(0.06,0.98);
         let destination = possession_value(mate_progress,mate.pos.y,target_pressure);
         let support = if mate_ctx.overload && !carrier_ctx.overload { 0.010 * teamwork } else { 0.0 };
         let transition = counter * (progress_gain / 22.0).clamp(0.0,1.0);
         let cross_option = if kind == PassKindV4::Cross {
-            0.012 * normalize_attr(mate.heading)
+            0.012 * normalize_attr(mate.heading) + slot_cross_bias
+        } else if matches!(kind, PassKindV4::Through | PassKindV4::Switch | PassKindV4::Long) {
+            slot_pass_risk_bias
         } else { 0.0 };
         let safe_recycle = 0.008 * time_wasting * (1.0 - target_pressure);
         let gk_cost = if mate.is_goalkeeper && carrier_progress > 35.0 { 0.025 } else { 0.0 };
@@ -219,13 +225,13 @@ pub fn decision_uncertainty(state:&DecisionObservation<'_>,idx:usize,pressure_no
     let p=&state.players[idx];
     let attrs=state.attrs;
     let decisions=normalize_attr(attrs.mental.decisions);
-    let composure=normalize_attr(attrs.mental.composure);
+    let composure=attrs.effective_composure();
     let mental_pressure=normalize_attr(attrs.hidden.pressure);
     let base=0.025*(1.0-decisions*0.78)
         +0.012*pressure_norm.clamp(0.0,1.0)*(1.0-(composure*0.5+mental_pressure*0.5)*0.65);
     // Relative to fresh concentration of this player, so this does not
     // add a second permanent concentration rating to the base model.
-    let fresh=0.74+0.26*normalize_attr(attrs.mental.concentration);
+    let fresh=0.74+0.26*attrs.effective_concentration();
     let focus=(state.concentration_level/fresh).clamp(0.35,1.0);
     let form=state.match_form_multiplier.clamp(0.84,1.16);
     // The existing psychology model already combines score pressure,
@@ -239,7 +245,8 @@ pub fn decision_uncertainty(state:&DecisionObservation<'_>,idx:usize,pressure_no
     // observed actor-specific outcomes affect this additional term.
     let bound=state.personal_confidence_bound;
     let personal=1.0-state.personal_confidence_delta.clamp(-bound,bound);
-    (base*contextual*personal/(form*focus)).clamp(0.002,0.04)
+    let fam_scale=(1.0-((state.system_familiarity as f32 - 50.0)/50.0)*0.12).clamp(0.85,1.15);
+    (base*contextual*personal*fam_scale/(form*focus)).clamp(0.002,0.04)
 }
 
 pub fn decide_with_forecast(
@@ -257,9 +264,9 @@ pub fn decide_with_forecast(
     let def_ti = state.opponent_line_height;
     let att_phase = state.phase;
 
-    let vision = normalize_attr(attrs.mental.vision);
+    let vision = normalize_attr(attrs.mental.creativity);
     let decisions = normalize_attr(attrs.mental.decisions);
-    let composure = normalize_attr(attrs.mental.composure);
+    let composure = attrs.effective_composure();
     let flair = normalize_attr(attrs.mental.flair);
     let teamwork = normalize_attr(attrs.mental.teamwork);
     let pressure_norm = (carrier_ctx.pressure / 100.0).clamp(0.0, 1.0);
@@ -317,8 +324,9 @@ pub fn decide_with_forecast(
         // or corner. A rough continuation prior, not guaranteed retention.
         let retain_if_miss=(unblocked*on_target*(1.0-conditional_goal)*0.25
             / (1.0-success).max(0.01)).clamp(0.0,1.0);
+        let slot_shoot_bias=((state.slot_shooting_tendency as f32 - 50.0)/50.0)*0.014;
         let shot_utility=shot_value(success,retain_if_miss,current_value,
-            turnover_cost(99.5),current_value,0.004*urgency+0.01*time_wasting);
+            turnover_cost(99.5),current_value,0.004*urgency+0.01*time_wasting) + slot_shoot_bias;
         candidates.push(CandidateOption {
             action: PlannedActionV4::Shoot {
                 distance_m: goal_dist,
@@ -333,8 +341,9 @@ pub fn decide_with_forecast(
         choose_carry(state,forecast,carrier_idx,carrier_ctx,loss,urgency,counter,readiness)
     };
     if let Some((_,utility,risk))=carry {
+        let slot_dribble_bias=((state.slot_dribbling_tendency as f32 - 50.0)/50.0)*0.016;
         candidates.push(CandidateOption {
-            action:PlannedActionV4::Dribble{defender_idx:carrier_ctx.nearest_defender_idx},utility,risk,
+            action:PlannedActionV4::Dribble{defender_idx:carrier_ctx.nearest_defender_idx},utility:utility+slot_dribble_bias,risk,
         });
     }
 

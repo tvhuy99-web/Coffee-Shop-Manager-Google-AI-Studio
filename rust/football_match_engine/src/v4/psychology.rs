@@ -1,5 +1,5 @@
 use crate::rng::DeterministicRng;
-use crate::v4::attributes::{normalize_attr, PlayerAttributes54};
+use crate::v4::attributes::{normalize_attr, PlayerAttributes};
 use crate::v4::ball_play::EmittedPlayEvent;
 use crate::v4::events::{EventMetadataV4, EventTypeV4, HighlightTier};
 use crate::v4::input::{MatchInputV4, PitchQuality, PlayerMatchSnapshotV4};
@@ -78,7 +78,7 @@ pub fn update_in_match_psychology(
         };
         let attrs = *lookup_attrs(input, &state.players[idx]);
 
-        let conc = normalize_attr(attrs.mental.concentration);
+        let conc = attrs.effective_concentration();
         let det = normalize_attr(attrs.mental.determination);
         let press_res = normalize_attr(attrs.hidden.pressure);
 
@@ -100,11 +100,15 @@ pub fn update_in_match_psychology(
             * (1.15 - press_res * 0.55);
         state.players[idx].psychology.pressure_load = raw_load.clamp(0.0, 1.0);
 
-        // Composure delta combines momentum + determination when trailing + pressure resistance
+        // Composure delta combines momentum + collective confidence/cohesion + determination when trailing
+        let collective = state.team_state(side).collective;
+        let team_conf_delta = ((collective.confidence as f32 - 50.0) / 50.0) * 0.05;
+        let team_coh_delta = ((collective.cohesion as f32 - 50.0) / 50.0) * 0.03;
         let mom_effect = team_mom * 0.15;
         let det_rally = if goal_diff < 0 { (det - 0.5) * 0.10 } else { 0.0 };
         state.players[idx].psychology.composure_delta =
-            (mom_effect + det_rally - state.players[idx].psychology.pressure_load * 0.18)
+            (mom_effect + det_rally + team_conf_delta + team_coh_delta
+                - state.players[idx].psychology.pressure_load * 0.18)
                 .clamp(-0.28, 0.25);
     }
 }
@@ -369,7 +373,7 @@ fn team_leadership_aura(state: &MatchStateV4, input: &MatchInputV4, side: TeamSi
     let mut best = 0.0f32;
     for p in &state.players {
         if p.side == side && p.on_pitch && !p.sent_off {
-            let lead = normalize_attr(lookup_attrs(input, p).mental.leadership);
+            let lead = normalize_attr(lookup_attrs(input, p).mental.influence);
             if lead > best {
                 best = lead;
             }

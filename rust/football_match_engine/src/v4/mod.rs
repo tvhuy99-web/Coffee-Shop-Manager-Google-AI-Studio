@@ -49,7 +49,7 @@ pub const EXTRA_TIME_HALF_MS_V4: i64 = 900_000;
 
 pub use attributes::{
     normalize_attr, normalize_attr_elite, GoalkeepingAttributes, HiddenAttributes,
-    MentalAttributes, PhysicalAttributes, PlayerAttributes54, TechnicalAttributes,
+    MentalAttributes, PhysicalAttributes, PlayerAttributes, TechnicalAttributes,
 };
 pub use calibration::{run_monte_carlo_v4, verify_seed_replay_parity, MonteCarloReportV4};
 pub use checkpoint::{

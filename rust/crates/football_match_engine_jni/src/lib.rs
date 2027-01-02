@@ -128,7 +128,7 @@ pub extern "system" fn Java_com_fma11y_football_engine_NativeMatchBridge_nativeB
     v4::JNI_BRIDGE_VERSION
 }
 
-/// Highest supported Match Engine wire protocol version (`5` = V4.1 DES 54-attribute protocol).
+/// Highest supported Match Engine wire protocol version (`5` = V4.1 DES native-attribute protocol).
 #[no_mangle]
 pub extern "system" fn Java_com_fma11y_football_engine_NativeMatchBridge_nativeEngineProtocolVersion(
     _env: *mut c_void,

@@ -45,7 +45,8 @@ pub fn update_tactical_phases(
         // Turnover triggers a 12_000..=18_000 ms transition window scaled by work_rate and tempo
         let tempo_norm = (state.active_instructions(new_possession).tempo as f32 / 100.0).clamp(0.0, 1.0);
         let wr_norm = avg_work_rate_norm.clamp(0.0, 1.0);
-        let speed_factor = (wr_norm * 0.55 + tempo_norm * 0.45).clamp(0.0, 1.0);
+        let fam_norm = (state.team_state(new_possession).collective.system_familiarity as f32 / 100.0).clamp(0.0, 1.0);
+        let speed_factor = (wr_norm * 0.45 + tempo_norm * 0.35 + fam_norm * 0.20).clamp(0.0, 1.0);
         let transition_ms = (TRANSITION_WINDOW_MAX_MS as f32
             - speed_factor * (TRANSITION_WINDOW_MAX_MS - TRANSITION_WINDOW_MIN_MS) as f32)
             .round() as i32;

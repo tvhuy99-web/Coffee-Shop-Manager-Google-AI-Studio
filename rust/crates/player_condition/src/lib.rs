@@ -1,6 +1,6 @@
 //! Continuous fatigue integration and match-day form/career carryover.
 //! Engine owns condition state and RNG streams; no world-state access.
-use match_contracts::attributes::{normalize_attr,PlayerAttributes54};
+use match_contracts::attributes::{normalize_attr,PlayerAttributes};
 use match_contracts::ports::RngSampleSource;
 use serde::{Deserialize,Serialize};
 
@@ -90,10 +90,10 @@ impl TwoPoolFatigueState {
     }
 }
 
-/// Computes deterministic pre-match form multiplier from `consistency`, `big_matches`,
+/// Computes deterministic pre-match form multiplier from `consistency`, `important_matches`,
 /// `match_importance`, and the meta/career readiness hook (`professionalism` + `adaptability`).
 pub fn compute_prematch_form_multiplier(
-    attrs: &PlayerAttributes54,
+    attrs: &PlayerAttributes,
     match_importance: u8,
     rng: &mut impl RngSampleSource,
 ) -> f32 {
@@ -104,10 +104,10 @@ pub fn compute_prematch_form_multiplier(
 /// (football match-day form, legacy career-influenced confidence factor).
 /// Only the first is consumed by match decision uncertainty.
 pub fn sample_prematch_form(
-    attrs:&PlayerAttributes54,match_importance:u8,rng:&mut impl RngSampleSource
+    attrs:&PlayerAttributes,match_importance:u8,rng:&mut impl RngSampleSource
 )->(f32,f32) {
     let cons = normalize_attr(attrs.hidden.consistency);
-    let big = normalize_attr(attrs.hidden.big_matches);
+    let big = normalize_attr(attrs.hidden.important_matches);
     let readiness = attrs.career_readiness_hook();
 
     // Higher consistency shrinks random match-day variance
@@ -131,7 +131,7 @@ pub fn sample_prematch_form(
 /// Computes post-match career carryover delta (`morale_delta`) using `ambition` & `loyalty`
 /// (completing the 4 meta/career attribute hooks alongside `professionalism` & `adaptability`).
 pub fn compute_post_match_morale_delta(
-    attrs: &PlayerAttributes54,
+    attrs: &PlayerAttributes,
     won: bool,
     drew: bool,
     rating: f32,

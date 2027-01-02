@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attributes::{
     GoalkeepingAttributes, HiddenAttributes, MentalAttributes, PhysicalAttributes,
-    PlayerAttributes54, TechnicalAttributes, ATTR_MAX, ATTR_MIN,
+    PlayerAttributes, TechnicalAttributes, ATTR_MAX, ATTR_MIN,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,12 +67,6 @@ fn clamp_attr(v: u8) -> u8 {
     }
 }
 
-fn blend2(a: u8, wa: u16, b: u8, wb: u16) -> u8 {
-    let total = wa + wb;
-    let sum = (a as u16) * wa + (b as u16) * wb + total / 2;
-    (sum / total).clamp(ATTR_MIN as u16, ATTR_MAX as u16) as u8
-}
-
 impl Cm0102PlayerAttributes {
     pub fn from_raw_blobs(attr42: &[u8], pers8: &[u8]) -> Self {
         let a = |idx: usize| clamp_attr(attr42.get(idx).copied().unwrap_or(10));
@@ -131,28 +125,14 @@ impl Cm0102PlayerAttributes {
         }
     }
 
-    pub fn to_engine_attributes(&self) -> PlayerAttributes54 {
-        let first_touch = blend2(clamp_attr(self.technique), 7, clamp_attr(self.balance), 3);
-        let composure = blend2(clamp_attr(self.decisions), 6, clamp_attr(self.pressure), 4);
-        let concentration = blend2(clamp_attr(self.decisions), 5, clamp_attr(self.consistency), 5);
-
-        let command_of_area = blend2(clamp_attr(self.positioning), 6, clamp_attr(self.influence), 4);
-        let aerial_reach = blend2(clamp_attr(self.jumping), 6, clamp_attr(self.handling), 4);
-        let kicking = blend2(clamp_attr(self.passing), 6, clamp_attr(self.strength), 4);
-        let throwing = blend2(clamp_attr(self.handling), 5, clamp_attr(self.passing), 5);
-        let rushing_out = blend2(clamp_attr(self.anticipation), 5, clamp_attr(self.bravery), 5);
-        let punching = blend2(clamp_attr(self.bravery), 6, clamp_attr(self.jumping), 4);
-
-        let aggression_with_dirtiness =
-            blend2(clamp_attr(self.aggression), 7, clamp_attr(self.dirtiness), 3);
-
-        PlayerAttributes54 {
+    /// Direct 1-to-1 copy into `PlayerAttributes` without synthetic blending.
+    pub fn to_engine_attributes(&self) -> PlayerAttributes {
+        PlayerAttributes {
             technical: TechnicalAttributes {
                 finishing: clamp_attr(self.finishing),
                 passing: clamp_attr(self.passing),
                 dribbling: clamp_attr(self.dribbling),
                 technique: clamp_attr(self.technique),
-                first_touch,
                 crossing: clamp_attr(self.crossing),
                 heading: clamp_attr(self.heading),
                 long_shots: clamp_attr(self.long_shots),
@@ -161,22 +141,22 @@ impl Cm0102PlayerAttributes {
                 free_kicks: clamp_attr(self.free_kicks),
                 penalties: clamp_attr(self.penalties),
                 corners: clamp_attr(self.corners),
+                throw_ins: clamp_attr(self.throw_ins),
             },
             mental: MentalAttributes {
-                vision: clamp_attr(self.creativity),
+                creativity: clamp_attr(self.creativity),
                 decisions: clamp_attr(self.decisions),
-                composure,
-                concentration,
                 off_the_ball: clamp_attr(self.off_the_ball),
                 positioning: clamp_attr(self.positioning),
                 anticipation: clamp_attr(self.anticipation),
                 teamwork: clamp_attr(self.teamwork),
                 determination: clamp_attr(self.determination),
                 work_rate: clamp_attr(self.work_rate),
-                leadership: clamp_attr(self.influence),
+                influence: clamp_attr(self.influence),
                 flair: clamp_attr(self.flair),
-                aggression: aggression_with_dirtiness,
+                aggression: clamp_attr(self.aggression),
                 bravery: clamp_attr(self.bravery),
+                versatility: clamp_attr(self.versatility),
             },
             physical: PhysicalAttributes {
                 pace: clamp_attr(self.pace),
@@ -185,31 +165,26 @@ impl Cm0102PlayerAttributes {
                 stamina: clamp_attr(self.stamina),
                 balance: clamp_attr(self.balance),
                 agility: clamp_attr(self.agility),
-                jumping_reach: clamp_attr(self.jumping),
+                jumping: clamp_attr(self.jumping),
                 natural_fitness: clamp_attr(self.natural_fitness),
             },
             goalkeeping: GoalkeepingAttributes {
                 reflexes: clamp_attr(self.reflexes),
                 handling: clamp_attr(self.handling),
                 one_on_ones: clamp_attr(self.one_on_ones),
-                command_of_area,
-                aerial_reach,
-                kicking,
-                throwing,
-                rushing_out,
-                punching,
             },
             hidden: HiddenAttributes {
                 professionalism: clamp_attr(self.professionalism),
                 ambition: clamp_attr(self.ambition),
                 consistency: clamp_attr(self.consistency),
-                big_matches: clamp_attr(self.important_matches),
+                important_matches: clamp_attr(self.important_matches),
                 adaptability: clamp_attr(self.adaptability),
                 loyalty: clamp_attr(self.loyalty),
                 pressure: clamp_attr(self.pressure),
                 injury_proneness: clamp_attr(self.injury_proneness),
                 temperament: clamp_attr(self.temperament),
                 sportsmanship: clamp_attr(self.sportsmanship),
+                dirtiness: clamp_attr(self.dirtiness),
             },
         }
     }
@@ -257,8 +232,11 @@ mod tests {
         let eng = cm.to_engine_attributes();
         assert!(eng.validate().is_ok());
         assert_eq!(eng.technical.finishing, 15);
-        assert_eq!(eng.mental.vision, 15);
+        assert_eq!(eng.technical.throw_ins, 15);
+        assert_eq!(eng.mental.creativity, 15);
+        assert_eq!(eng.mental.versatility, 15);
         assert_eq!(eng.hidden.professionalism, 14);
+        assert_eq!(eng.hidden.dirtiness, 15);
     }
 
     #[test]

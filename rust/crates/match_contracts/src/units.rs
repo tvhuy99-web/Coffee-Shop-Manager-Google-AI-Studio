@@ -17,7 +17,7 @@ pub type PlayerId = String;
 pub type EventId = u64;
 pub type CommandId = u64;
 
-/// Canonical attribute scale bounds (`PlayerAttributes54` uses 1..=20).
+/// Canonical attribute scale bounds (`PlayerAttributes` uses 1..=20).
 pub use crate::attributes::{ATTR_MIN as ATTRIBUTE_MIN, ATTR_MAX as ATTRIBUTE_MAX};
 
 /// Canonical regulation half and extra-time durations in milliseconds.

@@ -2,7 +2,7 @@
 //! A defending player is the actor, but the goal is awarded to the opposition.
 //! Unlike normal goals, own goals are not credited as a scorer/assist to attackers.
 use crate::rng::DeterministicRng;
-use crate::v4::attributes::{normalize_attr, PlayerAttributes54};
+use crate::v4::attributes::{normalize_attr, PlayerAttributes};
 use crate::v4::ball_play::EmittedPlayEvent;
 use crate::v4::events::{EventMetadataV4, EventTypeV4, HighlightTier};
 use crate::v4::spatial::{attacking_goal_center, distance_to_attacking_goal, TeamSideV4, Vec2, Vec3};
@@ -23,12 +23,12 @@ impl DeflectionCause {
 /// Better concentration/technique lowers risk; never use a global random goal.
 pub fn own_goal_risk(
     defender_pos: Vec2, beneficiary: TeamSideV4,
-    attrs: &PlayerAttributes54, cause: DeflectionCause,
+    attrs: &PlayerAttributes, cause: DeflectionCause,
 ) -> f32 {
     let distance = distance_to_attacking_goal(beneficiary, defender_pos);
     if distance > 16.5 { return 0.0; }
     let proximity = ((16.5 - distance) / 16.5).clamp(0.0, 1.0);
-    let control = normalize_attr(attrs.mental.concentration) * 0.35
+    let control = attrs.effective_concentration() * 0.35
         + normalize_attr(attrs.mental.anticipation) * 0.25
         + normalize_attr(attrs.technical.heading) * 0.20
         + normalize_attr(attrs.physical.balance) * 0.20;
@@ -45,7 +45,7 @@ pub fn maybe_own_goal(
     scorer_idx: usize,
     beneficiary: TeamSideV4,
     cause: DeflectionCause,
-    attrs: &PlayerAttributes54,
+    attrs: &PlayerAttributes,
     sequence_id: u32,
     rng: &mut DeterministicRng,
 ) -> Option<EmittedPlayEvent> {

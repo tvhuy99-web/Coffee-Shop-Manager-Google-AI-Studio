@@ -91,12 +91,12 @@ pub(crate) fn build_defender_candidates(
         let accel = normalize_attr(attrs.physical.acceleration);
         let ant = normalize_attr(attrs.mental.anticipation);
         let pos_skill = normalize_attr(attrs.mental.positioning);
-        let conc = normalize_attr(attrs.mental.concentration);
+        let conc = attrs.effective_concentration();
         let max_speed_mps = 4.2 + pace * 2.8 + accel * 1.1;
         let fatigue_factor =
             ((p.fatigue.aerobic * 0.6 + p.fatigue.anaerobic * 0.4) / 100.0).clamp(0.45, 1.0);
         let reach_m = if is_aerial {
-            0.85 + pos_skill * 0.25 + normalize_attr(attrs.physical.jumping_reach) * 0.35
+            0.85 + pos_skill * 0.25 + normalize_attr(attrs.physical.jumping) * 0.35
         } else {
             0.90 + pos_skill * 0.30 + ant * 0.20
         };
@@ -126,7 +126,7 @@ pub(crate) fn pass_reach_candidate(
     let accel = normalize_attr(attrs.physical.acceleration);
     let agility = normalize_attr(attrs.physical.agility);
     let ant = normalize_attr(attrs.mental.anticipation);
-    let concentration = normalize_attr(attrs.mental.concentration);
+    let concentration = attrs.effective_concentration();
     let fatigue = ((p.fatigue.aerobic * 0.6 + p.fatigue.anaerobic * 0.4) / 100.0).clamp(0.45, 1.0);
     PassReachCandidate {
         player_id: p.player_id.clone(),
@@ -139,7 +139,7 @@ pub(crate) fn pass_reach_candidate(
         reaction_ms: (310.0 - ant * 120.0 - concentration * 55.0).round() as i64,
         reach_m: 0.85 + agility * 0.25,
         playable_height_m: if is_aerial {
-            1.65 + normalize_attr(attrs.physical.jumping_reach) * 0.75
+            1.65 + normalize_attr(attrs.physical.jumping) * 0.75
         } else { 1.20 },
     }
 }
@@ -284,28 +284,28 @@ pub fn execute_pass_and_first_touch_des(
         PassKindV4::Cross => {
             normalize_attr(passer_attrs.technical.crossing) * 0.55
                 + normalize_attr(passer_attrs.technical.technique) * 0.25
-                + normalize_attr(passer_attrs.mental.vision) * 0.20
+                + normalize_attr(passer_attrs.mental.creativity) * 0.20
         }
         PassKindV4::Long | PassKindV4::Switch => {
             normalize_attr(passer_attrs.technical.passing) * 0.50
                 + normalize_attr(passer_attrs.technical.technique) * 0.25
-                + normalize_attr(passer_attrs.mental.vision) * 0.25
+                + normalize_attr(passer_attrs.mental.creativity) * 0.25
         }
         PassKindV4::Through => {
             normalize_attr(passer_attrs.technical.passing) * 0.42
-                + normalize_attr(passer_attrs.mental.vision) * 0.36
+                + normalize_attr(passer_attrs.mental.creativity) * 0.36
                 + normalize_attr(passer_attrs.technical.technique) * 0.22
         }
         PassKindV4::Short => {
             normalize_attr(passer_attrs.technical.passing) * 0.62
                 + normalize_attr(passer_attrs.technical.technique) * 0.20
-                + normalize_attr(passer_attrs.mental.composure) * 0.18
+                + passer_attrs.effective_composure() * 0.18
         }
     };
 
     let pressure_norm = (passer_ctx.pressure / 100.0).clamp(0.0, 1.0);
-    let composure = (normalize_attr(passer_attrs.mental.composure) + psych_comp).clamp(0.1, 1.0);
-    let passer_ft = normalize_attr(passer_attrs.technical.first_touch);
+    let composure = (passer_attrs.effective_composure() + psych_comp).clamp(0.1, 1.0);
+    let passer_ft = passer_attrs.effective_first_touch();
     let one_touch_mod = if is_one_touch {
         // One-touch release requires clean first touch & composure to keep accuracy intact.
         (0.91 + passer_ft * 0.065 + composure * 0.045).clamp(0.88, 1.02)
@@ -318,10 +318,12 @@ pub fn execute_pass_and_first_touch_des(
     let fatigue_mod =
         (0.82 + 0.18 * ((passer_aero * 0.65 + passer_ana * 0.35) / 100.0)).clamp(0.75, 1.0);
 
+    let cohesion_mod = 1.0 + ((state.team_state(att_side).collective.cohesion as f32 - 50.0) / 50.0) * 0.03;
     let execution_accuracy = ((0.745 + pass_skill * 0.20)
         * fatigue_mod
         * foot_mod
         * one_touch_mod
+        * cohesion_mod
         * (0.90 + 0.10 * passer_fam)
         - pressure_pen
         - dist_pen
@@ -629,8 +631,8 @@ pub fn execute_pass_and_first_touch_des(
     // Reception & First Touch: distinguish one-touch vs multi-touch control via `first_touch` & `composure`.
     let target_ctx = evaluate_local_context(state, input, att_side, target_pos);
     let target_pressure_norm = (target_ctx.pressure / 100.0).clamp(0.0, 1.0);
-    let target_ft = normalize_attr(target_attrs.technical.first_touch);
-    let target_comp = normalize_attr(target_attrs.mental.composure);
+    let target_ft = target_attrs.effective_first_touch();
+    let target_comp = target_attrs.effective_composure();
     let first_touch_skill = target_ft * 0.50
         + normalize_attr(target_attrs.technical.technique) * 0.22
         + normalize_attr(target_attrs.physical.balance) * 0.14
@@ -877,9 +879,9 @@ pub(crate) fn tackle_control_probability(state:&MatchStateV4,input:&MatchInputV4
     let carrier=&state.players[carrier_idx];
     let defender=&state.players[def_idx];
     let attrs=player_attrs(state,defender);
-    let skill=normalize_attr(attrs.technical.first_touch)*0.45
+    let skill=attrs.effective_first_touch()*0.45
         +normalize_attr(attrs.technical.technique)*0.30
-        +normalize_attr(attrs.mental.composure)*0.25;
+        +attrs.effective_composure()*0.25;
     let fatigue=(defender.fatigue.aerobic*0.6+defender.fatigue.anaerobic*0.4)/100.0;
     let dx=carrier.vel.x-defender.vel.x;
     let dy=carrier.vel.y-defender.vel.y;
@@ -924,7 +926,7 @@ pub(crate) fn carrier_duel_win_probability(
     let att_score=if shielding {
         (normalize_attr(carrier_attrs.physical.balance)*0.30
             +normalize_attr(carrier_attrs.physical.strength)*0.25
-            +normalize_attr(carrier_attrs.mental.composure)*0.20
+            +carrier_attrs.effective_composure()*0.20
             +normalize_attr(carrier_attrs.technical.technique)*0.15
             +normalize_attr(carrier_attrs.technical.dribbling)*0.10)*att_ana-wet_pen*0.5-pitch_pen*0.5
     }else{dribble_score};
@@ -947,10 +949,10 @@ pub(crate) fn carrier_duel_win_probability(
     1.0-geometry.apply_to_duel(1.0-neutral_carrier_win)
 }
 
-pub(crate) fn duel_foul_given_defender_win(input:&MatchInputV4,def_attrs:&crate::v4::attributes::PlayerAttributes54)->f32 {
+pub(crate) fn duel_foul_given_defender_win(input:&MatchInputV4,def_attrs:&crate::v4::attributes::PlayerAttributes)->f32 {
     let ref_strict = input.referee_profile.strictness as f32 / 100.0;
     let foul_prob = (0.14
-        + normalize_attr(def_attrs.mental.aggression) * 0.14
+        + def_attrs.effective_foul_aggression() * 0.15
         + (1.0 - normalize_attr(def_attrs.hidden.temperament)) * 0.08
         + (1.0 - normalize_attr(def_attrs.hidden.sportsmanship)) * 0.06
         - normalize_attr(def_attrs.technical.tackling) * 0.10

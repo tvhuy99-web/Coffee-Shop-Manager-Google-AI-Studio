@@ -1,5 +1,5 @@
 use crate::rng::DeterministicRng;
-use crate::v4::attributes::{normalize_attr, normalize_attr_elite, PlayerAttributes54};
+use crate::v4::attributes::{normalize_attr, normalize_attr_elite, PlayerAttributes};
 use crate::v4::input::{MatchInputV4, WeatherCondition};
 use crate::v4::spatial::{TeamSideV4, Vec3};
 use crate::v4::state::MatchStateV4;
@@ -31,7 +31,7 @@ pub enum GkAerialOutcome {
 /// - `punching`: clearing crowded box deliveries safely
 /// - `kicking` & `throwing`: post-save distribution quality
 pub fn resolve_gk_shot_reaction(
-    gk_attrs: &PlayerAttributes54,
+    gk_attrs: &PlayerAttributes,
     gk_familiarity: f32,
     gk_aerobic: f32,
     shot_power_xg: f32,
@@ -46,10 +46,10 @@ pub fn resolve_gk_shot_reaction(
     let reflexes = normalize_attr_elite(g.reflexes);
     let handling = normalize_attr(g.handling);
     let one_on_ones = normalize_attr_elite(g.one_on_ones);
-    let rushing = normalize_attr(g.rushing_out);
-    let aerial = normalize_attr(g.aerial_reach);
+    let rushing = gk_attrs.effective_rushing_out();
+    let aerial = gk_attrs.effective_aerial_reach();
     let positioning = normalize_attr(gk_attrs.mental.positioning);
-    let concentration = normalize_attr(gk_attrs.mental.concentration);
+    let concentration = gk_attrs.effective_concentration();
 
     let fatigue_mod = (0.78 + 0.22 * (gk_aerobic / 100.0)).clamp(0.72, 1.0);
     let wet_slip = match input.match_environment.weather {
@@ -98,7 +98,7 @@ pub fn resolve_gk_shot_reaction(
 /// Evaluates whether the goalkeeper claims, punches, or stays on the line against
 /// an aerial delivery (cross, corner, lofted free kick) into the penalty area.
 pub fn resolve_gk_aerial_claim(
-    gk_attrs: &PlayerAttributes54,
+    gk_attrs: &PlayerAttributes,
     gk_height_cm: u16,
     crowded_box: bool,
     ball_z: f32,
@@ -106,10 +106,10 @@ pub fn resolve_gk_aerial_claim(
     rng: &mut DeterministicRng,
 ) -> GkAerialOutcome {
     let g = &gk_attrs.goalkeeping;
-    let command = normalize_attr(g.command_of_area);
-    let aerial = normalize_attr(g.aerial_reach);
+    let command = gk_attrs.effective_command_of_area();
+    let aerial = gk_attrs.effective_aerial_reach();
     let handling = normalize_attr(g.handling);
-    let punching = normalize_attr(g.punching);
+    let punching = gk_attrs.effective_punching();
     let bravery = normalize_attr(gk_attrs.mental.bravery);
 
     let height_bonus = ((gk_height_cm as f32 - 185.0) * 0.008).clamp(-0.08, 0.12);

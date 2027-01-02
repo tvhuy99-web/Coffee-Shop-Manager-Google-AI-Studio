@@ -1,6 +1,6 @@
 use crate::rng::DeterministicRng;
 use crate::player_intelligence::{select_movement_target, MovementObservation, ObservedPlayer, SupportObservation, select_coordinated_support_target, assign_defense, DefenderObservation, DefensiveIntent};
-use crate::v4::attributes::{normalize_attr, PlayerAttributes54};
+use crate::v4::attributes::{normalize_attr, PlayerAttributes};
 use crate::v4::ball_play::offside_reference_progress_m;
 use crate::v4::input::{MatchInputV4, TeamInstructionsV4};
 use crate::v4::spatial::{
@@ -12,12 +12,12 @@ use crate::v4::tactics::effective_press_multiplier;
 
 pub use crate::contracts::ports::LocalSpatialContext;
 
-/// O(1) lookup of a player's 54 attributes via `MatchStateV4::player_profiles[player.profile_idx]`.
+/// O(1) lookup of a player's attributes via `MatchStateV4::player_profiles[player.profile_idx]`.
 #[inline]
 pub fn player_attrs<'a>(
     state: &'a MatchStateV4,
     player: &PlayerRuntimeStateV4,
-) -> &'a PlayerAttributes54 {
+) -> &'a PlayerAttributes {
     state
         .player_profiles
         .get(player.profile_idx)
@@ -28,7 +28,7 @@ pub fn player_attrs<'a>(
 
 /// Computes a player's current effective max running speed (m/s) given attributes and two-pool fatigue.
 #[inline]
-pub fn player_max_speed_mps(attrs: &PlayerAttributes54, player: &PlayerRuntimeStateV4) -> f32 {
+pub fn player_max_speed_mps(attrs: &PlayerAttributes, player: &PlayerRuntimeStateV4) -> f32 {
     let pace = normalize_attr(attrs.physical.pace);
     let accel = normalize_attr(attrs.physical.acceleration);
     let energy = ((player.fatigue.aerobic * 0.6 + player.fatigue.anaerobic * 0.4) / 100.0)
@@ -129,7 +129,7 @@ pub fn evaluate_passing_lane(
         let attrs = player_attrs(state, p);
         let read_skill = normalize_attr(attrs.mental.anticipation) * 0.42
             + normalize_attr(attrs.mental.positioning) * 0.28
-            + normalize_attr(attrs.mental.concentration) * 0.15
+            + attrs.effective_concentration() * 0.15
             + normalize_attr(attrs.physical.acceleration) * 0.15;
         let reach_m = 1.6 + read_skill * 1.6 + (pass_len * 0.025).min(0.8);
         let proximity = ((reach_m - seg_dist) / reach_m).clamp(0.0, 1.0);
@@ -138,7 +138,7 @@ pub fn evaluate_passing_lane(
         }
 
         let aerial_mod = if is_aerial {
-            0.55 + normalize_attr(attrs.physical.jumping_reach) * 0.30
+            0.55 + normalize_attr(attrs.physical.jumping) * 0.30
         } else {
             1.0
         };
@@ -216,6 +216,8 @@ pub(crate) fn advance_off_ball_movement_with_report(
 
         let anchor = slot_anchor_m(state, input, &state.players[idx], in_poss);
 
+        let slot_instr = state.slot_instructions_for(side, state.players[idx].slot_id.as_str());
+        let sys_fam = state.team_state(side).collective.system_familiarity;
         let target = select_movement_target(MovementObservation {
             is_carrier: idx == carrier_idx,
             is_gk, in_poss, side, phase,
@@ -224,6 +226,11 @@ pub(crate) fn advance_off_ball_movement_with_report(
             slot_id: state.players[idx].slot_id.as_str(),
             position_familiarity: state.players[idx].position_familiarity,
             aerobic: state.players[idx].fatigue.aerobic,
+            system_familiarity: sys_fam,
+            slot_forward_movement: slot_instr.map_or(50, |s| s.forward_movement),
+            slot_support_distance: slot_instr.map_or(50, |s| s.support_distance),
+            slot_roaming: slot_instr.map_or(50, |s| s.roaming),
+            slot_defensive_aggression: slot_instr.map_or(50, |s| s.defensive_aggression),
         }, rng);
 
         targets[idx]=Some(target);
@@ -317,12 +324,12 @@ pub(crate) fn advance_off_ball_movement_with_report(
     defense
 }
 
-/// Legacy fallback lookup of a player's 54 attributes from `MatchInputV4` (lineup + bench).
+/// Legacy fallback lookup of a player's attributes from `MatchInputV4` (lineup + bench).
 /// Prefer `player_attrs(state, player)` for O(1) runtime access.
 pub fn lookup_attrs<'a>(
     input: &'a MatchInputV4,
     player: &PlayerRuntimeStateV4,
-) -> &'a PlayerAttributes54 {
+) -> &'a PlayerAttributes {
     let team = match player.side {
         TeamSideV4::Home => &input.home_team,
         TeamSideV4::Away => &input.away_team,

@@ -82,9 +82,9 @@ fn forecast_second_ball(state:&MatchStateV4,carrier_idx:usize,def_idx:usize,reac
     let spot=tackle_loose_contact_point(carrier.pos,carrier.facing_rad,projected,reach_m);
     let vel=tackle_loose_velocity(carrier.vel,defender.vel,projected,spot);
     let relative=GroundContactGeometry::observe(carrier.pos,carrier.vel,carrier.facing_rad,projected,defender.vel).relative_speed_mps;
-    let skill=normalize_attr(attrs.technical.first_touch)*0.45
+    let skill=attrs.effective_first_touch()*0.45
         +normalize_attr(attrs.technical.technique)*0.30
-        +normalize_attr(attrs.mental.composure)*0.25;
+        +attrs.effective_composure()*0.25;
     let fatigue=(defender.fatigue.aerobic*0.6+defender.fatigue.anaerobic*0.4)/100.0;
     // Same proximity shape as pressure, without hidden opponent skills,
     // fatigue or team instructions. A subjective neutral pressure prior.
@@ -144,7 +144,7 @@ pub(crate) fn evaluate_tackle(state:&MatchStateV4,carrier_idx:usize,def_idx:usiz
         own_box:is_in_attacking_penalty_box(carrier.side,carrier.pos),skill,
         tackling:normalize_attr(attrs.technical.tackling),
         decisions:normalize_attr(attrs.mental.decisions),aggression:normalize_attr(attrs.mental.aggression),
-        composure:normalize_attr(attrs.mental.composure),
+        composure:attrs.effective_composure(),
         energy:(defender.fatigue.anaerobic/100.0).clamp(0.0,1.0),
         intensity:state.active_instructions(defender.side).pressing_intensity as f32/100.0})
 }

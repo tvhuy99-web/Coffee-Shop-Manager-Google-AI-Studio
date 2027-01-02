@@ -5,7 +5,7 @@
 use serde_json::{json, Value};
 
 use crate::rng::DeterministicRng;
-use crate::v4::attributes::PlayerAttributes54;
+use crate::v4::attributes::PlayerAttributes;
 use crate::v4::calibration::run_monte_carlo_v4;
 use crate::v4::goalkeeper::{choose_gk_distribution, resolve_gk_aerial_claim, GkAerialOutcome};
 use crate::v4::input::{RulesModeV4, SimulationMode};
@@ -15,12 +15,11 @@ use crate::v4::stats::validate_summary;
 use super::tests::{make_v4_input, make_v4_input_teams, make_v4_team, make_v4_team_with_attrs};
 
 const CAREER_ONLY: [&str; 4] = ["professionalism", "ambition", "adaptability", "loyalty"];
-const GOALKEEPING: [&str; 9] = [
-    "reflexes", "handling", "one_on_ones", "command_of_area", "aerial_reach",
-    "kicking", "throwing", "rushing_out", "punching",
+const GOALKEEPING: [&str; 3] = [
+    "reflexes", "handling", "one_on_ones",
 ];
 
-fn modify_one_field(profile: PlayerAttributes54, name: &str, value: u8) -> PlayerAttributes54 {
+fn modify_one_field(profile: PlayerAttributes, name: &str, value: u8) -> PlayerAttributes {
     let mut tree = serde_json::to_value(profile).expect("serializable player attributes");
     let mut matches = 0;
     for group in ["technical", "mental", "physical", "goalkeeping", "hidden"] {
@@ -32,7 +31,7 @@ fn modify_one_field(profile: PlayerAttributes54, name: &str, value: u8) -> Playe
         }
     }
     assert_eq!(matches, 1, "attribute must occur in exactly one group: {name}");
-    let updated: PlayerAttributes54 = serde_json::from_value(tree).unwrap();
+    let updated: PlayerAttributes = serde_json::from_value(tree).unwrap();
     updated.validate().unwrap();
     let changed = profile.all_named().iter().zip(updated.all_named())
         .filter(|(old, new)| old.1 != new.1).count();
@@ -43,7 +42,7 @@ fn modify_one_field(profile: PlayerAttributes54, name: &str, value: u8) -> Playe
 fn paired_fixture(seed: i64, attribute: &str, value: u8) -> crate::v4::MatchInputV4 {
     let gk_only = GOALKEEPING.contains(&attribute);
     let home = make_v4_team_with_attrs("H", "HOME_IMPACT", |slot| {
-        let base = PlayerAttributes54::uniform(12).unwrap();
+        let base = PlayerAttributes::uniform(12).unwrap();
         if (gk_only && slot == 0) || (!gk_only && slot != 0) {
             modify_one_field(base, attribute, value)
         } else {
@@ -55,7 +54,7 @@ fn paired_fixture(seed: i64, attribute: &str, value: u8) -> crate::v4::MatchInpu
         home, make_v4_team("A", "AWAY_IMPACT", 12),
     );
     // Different match contexts activate different hidden attributes.
-    if attribute == "big_matches" || attribute == "pressure" {
+    if attribute == "important_matches" || attribute == "pressure" {
         input.match_environment.match_importance = 95;
     }
     input.ruleset = crate::v4::rules::RulesetConfig::from_rules_mode(RulesModeV4::Standard);
@@ -79,13 +78,13 @@ fn write_json_report(env_key: &str, value: &Value) {
 #[test]
 fn goalkeeper_aerial_skills_have_isolated_directional_effects() {
     let input = make_v4_input(777, SimulationMode::FastBatch, RulesModeV4::Standard);
-    let base = PlayerAttributes54::uniform(12).unwrap();
-    let command_low = modify_one_field(base, "command_of_area", 4);
-    let command_high = modify_one_field(base, "command_of_area", 19);
+    let base = PlayerAttributes::uniform(12).unwrap();
+    let command_low = modify_one_field(base, "positioning", 4);
+    let command_high = modify_one_field(base, "positioning", 19);
     let handling_low = modify_one_field(base, "handling", 4);
     let handling_high = modify_one_field(base, "handling", 19);
-    let punching_low = modify_one_field(base, "punching", 4);
-    let punching_high = modify_one_field(base, "punching", 19);
+    let punching_low = modify_one_field(base, "bravery", 4);
+    let punching_high = modify_one_field(base, "bravery", 19);
 
     let mut command_out_low = 0;
     let mut command_out_high = 0;
@@ -96,7 +95,7 @@ fn goalkeeper_aerial_skills_have_isolated_directional_effects() {
 
     for seed in 1..=800i64 {
         // Same PRNG seed on BOTH sides of each isolated counterfactual.
-        let roll = |attributes: &PlayerAttributes54| {
+        let roll = |attributes: &PlayerAttributes| {
             let mut rng = DeterministicRng::new(seed * 31);
             resolve_gk_aerial_claim(attributes, 190, true, 2.4, &input, &mut rng)
         };
@@ -119,9 +118,9 @@ fn goalkeeper_aerial_skills_have_isolated_directional_effects() {
 fn goalkeeper_distribution_and_fatigue_attributes_have_directional_effects() {
     let input = make_v4_input(1188, SimulationMode::FastBatch, RulesModeV4::Standard);
     let state = MatchStateV4::from_input(&input);
-    let base = PlayerAttributes54::uniform(12).unwrap();
-    let low = modify_one_field(base, "kicking", 4);
-    let high = modify_one_field(base, "kicking", 19);
+    let base = PlayerAttributes::uniform(12).unwrap();
+    let low = modify_one_field(base, "strength", 4);
+    let high = modify_one_field(base, "strength", 19);
     let mut low_long = 0;
     let mut high_long = 0;
     for seed in 1..=640i64 {
@@ -152,9 +151,9 @@ fn goalkeeper_distribution_and_fatigue_attributes_have_directional_effects() {
 #[test]
 fn big_matches_activates_only_in_high_importance_fixtures() {
     use crate::v4::psychology::compute_prematch_form_multiplier;
-    let base = PlayerAttributes54::uniform(12).unwrap();
-    let low = modify_one_field(base, "big_matches", 2);
-    let high = modify_one_field(base, "big_matches", 19);
+    let base = PlayerAttributes::uniform(12).unwrap();
+    let low = modify_one_field(base, "important_matches", 2);
+    let high = modify_one_field(base, "important_matches", 19);
     let mut rng_low = DeterministicRng::new(911);
     let mut rng_high = DeterministicRng::new(911);
     assert_eq!(
@@ -175,7 +174,7 @@ fn big_matches_activates_only_in_high_importance_fixtures() {
 fn paired_match_core_attribute_changes_real_event_stream_not_only_input_hash() {
     // Reflexes are verified in an isolated shot-stopping test; ordinary matches may
     // produce too few shots on target to detect that rarer outcome reliably.
-    for name in ["passing", "first_touch", "finishing", "dribbling"] {
+    for name in ["passing", "technique", "finishing", "dribbling"] {
         let mut actual_behavior_changes = 0;
         for index in 0..20i64 {
             let seed = 81001 + index * 109;
@@ -199,15 +198,15 @@ fn paired_match_core_attribute_changes_real_event_stream_not_only_input_hash() {
 /// (penalties, corners, injuries, etc.). Such rows are explicitly marked.
 #[test]
 #[ignore = "Extended paired-seed audit; run in dedicated V4 impact workflow"]
-fn exhaustive_50_attribute_counterfactual_report() {
+fn exhaustive_attribute_counterfactual_report() {
     let count = std::env::var("V4_IMPACT_SEEDS").ok()
         .and_then(|s| s.parse::<usize>().ok()).unwrap_or(12).clamp(4, 96);
-    let baseline = PlayerAttributes54::uniform(12).unwrap();
+    let baseline = PlayerAttributes::uniform(12).unwrap();
     let names: Vec<_> = baseline.all_named().into_iter()
         .map(|(name, _)| name)
         .filter(|name| !CAREER_ONLY.contains(name))
         .collect();
-    assert_eq!(names.len(), 50);
+    assert_eq!(names.len(), 44);
     let mut rows = Vec::with_capacity(names.len());
     let mut unobserved = Vec::new();
     for name in names {
@@ -366,7 +365,7 @@ fn defensive_tackling_marking_and_attacking_strength_affect_real_duels() {
 fn goalkeeper_one_on_ones_reduce_conceded_goals_in_isolated_duel() {
     use crate::v4::goalkeeper::{resolve_gk_shot_reaction, GkShotOutcome};
     let input = make_v4_input(30049, SimulationMode::FastBatch, RulesModeV4::Standard);
-    let base = PlayerAttributes54::uniform(12).unwrap();
+    let base = PlayerAttributes::uniform(12).unwrap();
     let low = modify_one_field(base, "one_on_ones", 4);
     let high = modify_one_field(base, "one_on_ones", 19);
     let mut conceded_low = 0;

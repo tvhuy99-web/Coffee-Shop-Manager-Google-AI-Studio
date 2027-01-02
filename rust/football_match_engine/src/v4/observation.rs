@@ -3,7 +3,7 @@ use crate::contracts::{MatchInputV4, SpatialForecastPort, TeamSideV4, Vec2};
 use crate::contracts::ports::LocalSpatialContext;
 use crate::v4::state::MatchStateV4;
 use crate::v4::{ball_play, movement,rules::{TimingModelConfig,estimate_reaction_decision_ms}};
-use crate::contracts::{PlayerAttributes54,RngSampleSource};
+use crate::contracts::{PlayerAttributes,RngSampleSource};
 use crate::player_intelligence::{PassKindV4,CarryIntentV4,carry_target};
 use crate::player_intelligence::pass_forecast::PassForecast;
 use std::cell::RefCell;
@@ -45,8 +45,8 @@ impl SpatialForecastPort for EngineForecastAdapter<'_> {
         let target=carry_target(p.pos,profile.speed_mps,CarryIntentV4{direction,duration_ms,shielding:false});
         profile.position_toward(target,duration_ms)
     }
-    fn reaction_delay(&self,attrs:&PlayerAttributes54,pressure:f32,tempo:u8,one_touch:bool,rng:&mut impl RngSampleSource)->i64 {
-        estimate_reaction_decision_ms(self.timing,attrs.technical.first_touch,attrs.mental.vision,attrs.mental.decisions,attrs.mental.composure,pressure,tempo,one_touch,rng)
+    fn reaction_delay(&self,attrs:&PlayerAttributes,pressure:f32,tempo:u8,one_touch:bool,rng:&mut impl RngSampleSource)->i64 {
+        estimate_reaction_decision_ms(self.timing,attrs.effective_first_touch_raw(),attrs.mental.creativity,attrs.mental.decisions,attrs.effective_composure_raw(),pressure,tempo,one_touch,rng)
     }
     fn reaction_bounds(&self)->(i64,i64){(self.timing.one_touch_reaction_ms.min_ms,self.timing.reaction_base_ms.max_ms)}
 }

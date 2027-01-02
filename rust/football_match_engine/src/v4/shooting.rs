@@ -129,33 +129,33 @@ pub fn resolve_shot_v4_des(
     let fin_skill = match kind {
         ShotKindV4::Header => {
             normalize_attr_elite(shooter_attrs.technical.heading) * 0.55
-                + normalize_attr(shooter_attrs.physical.jumping_reach) * 0.25
+                + normalize_attr(shooter_attrs.physical.jumping) * 0.25
                 + normalize_attr(shooter_attrs.mental.bravery) * 0.20
         }
         ShotKindV4::LongRange => {
             normalize_attr_elite(shooter_attrs.technical.long_shots) * 0.62
                 + normalize_attr(shooter_attrs.technical.technique) * 0.24
-                + normalize_attr(shooter_attrs.mental.composure) * 0.14
+                + shooter_attrs.effective_composure() * 0.14
         }
         ShotKindV4::OneTouch | ShotKindV4::Rebound => {
             normalize_attr_elite(shooter_attrs.technical.finishing) * 0.48
-                + normalize_attr(shooter_attrs.technical.first_touch) * 0.24
+                + shooter_attrs.effective_first_touch() * 0.24
                 + normalize_attr(shooter_attrs.mental.anticipation) * 0.16
-                + normalize_attr(shooter_attrs.mental.composure) * 0.12
+                + shooter_attrs.effective_composure() * 0.12
         }
         ShotKindV4::Curled => {
             normalize_attr_elite(shooter_attrs.technical.finishing) * 0.42
                 + normalize_attr(shooter_attrs.technical.technique) * 0.34
-                + normalize_attr(shooter_attrs.mental.composure) * 0.24
+                + shooter_attrs.effective_composure() * 0.24
         }
         ShotKindV4::Driven => {
             normalize_attr_elite(shooter_attrs.technical.finishing) * 0.56
                 + normalize_attr(shooter_attrs.technical.technique) * 0.22
-                + normalize_attr(shooter_attrs.mental.composure) * 0.22
+                + shooter_attrs.effective_composure() * 0.22
         }
     };
 
-    let composure = normalize_attr(shooter_attrs.mental.composure);
+    let composure = shooter_attrs.effective_composure();
     let press_pen = pressure_norm * (0.30 - composure * 0.14);
     let energy_mod =
         (0.80 + 0.20 * (state.players[shooter_idx].fatigue.anaerobic / 100.0)).clamp(0.74, 1.0);
@@ -198,7 +198,7 @@ pub fn resolve_shot_v4_des(
     };
 
     // Emit GoalkeeperRush when an aggressive sweeper-keeper narrows a 1v1
-    if one_vs_one && gk_attrs.goalkeeping.rushing_out >= 13 {
+    if one_vs_one && gk_attrs.effective_rushing_out() >= 0.65 {
         events.push(EmittedPlayEvent {
             kind: EventTypeV4::GoalkeeperRush,
             tier: HighlightTier::Extended,

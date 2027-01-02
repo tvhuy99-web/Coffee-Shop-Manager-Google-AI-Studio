@@ -1,5 +1,5 @@
 use match_contracts::ports::RngSampleSource;
-use match_contracts::attributes::{normalize_attr, PlayerAttributes54};
+use match_contracts::attributes::{normalize_attr, PlayerAttributes};
 use super::intent::{PassKindV4, PlannedActionV4};
 
 /// Evaluates whether the carrier intends a one-touch release vs taking a controlling touch.
@@ -11,17 +11,17 @@ use super::intent::{PassKindV4, PlannedActionV4};
 ///   "la pausa" restraint — taking a beat to draw defenders and pick the optimal release window.
 pub fn evaluate_one_touch_intent(
     action: &PlannedActionV4,
-    attrs: &PlayerAttributes54,
+    attrs: &PlayerAttributes,
     pressure_norm: f32,
     tempo: u8,
     time_wasting: u8,
     rng: &mut impl RngSampleSource,
 ) -> bool {
     let p_norm = pressure_norm.clamp(0.0, 1.0);
-    let ft = normalize_attr(attrs.technical.first_touch);
-    let vis = normalize_attr(attrs.mental.vision);
+    let ft = attrs.effective_first_touch();
+    let vis = normalize_attr(attrs.mental.creativity);
     let dec = normalize_attr(attrs.mental.decisions);
-    let comp = normalize_attr(attrs.mental.composure);
+    let comp = attrs.effective_composure();
     let tempo_norm = (tempo as f32 / 100.0).clamp(0.0, 1.0);
     let tw_norm = (time_wasting as f32 / 100.0).clamp(0.0, 1.0);
 

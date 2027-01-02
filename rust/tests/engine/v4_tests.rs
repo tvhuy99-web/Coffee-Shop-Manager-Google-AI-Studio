@@ -1,5 +1,5 @@
 use crate::rng::DeterministicRng;
-use crate::v4::attributes::{normalize_attr, normalize_attr_elite, PlayerAttributes54};
+use crate::v4::attributes::{normalize_attr, normalize_attr_elite, PlayerAttributes};
 use crate::v4::error::V4Error;
 use crate::v4::events::EventTypeV4;
 use crate::v4::goalkeeper::{resolve_gk_shot_reaction, GkShotOutcome};
@@ -19,7 +19,7 @@ use crate::v4::{ENGINE_PROTOCOL_VERSION_V4, ENGINE_VERSION_V4, HALF_MS_V4, REGUL
 
 pub(super) fn make_v4_team_with_attrs<F>(prefix: &str, team_id: &str, mut attr_fn: F) -> TeamMatchSnapshotV4
 where
-    F: FnMut(usize) -> PlayerAttributes54,
+    F: FnMut(usize) -> PlayerAttributes,
 {
     let slots = [
         ("GK", 50, 5, 50, 8, "GK"),
@@ -100,7 +100,7 @@ where
 
 pub(super) fn make_v4_team(prefix: &str, team_id: &str, attr_level: u8) -> TeamMatchSnapshotV4 {
     make_v4_team_with_attrs(prefix, team_id, |_| {
-        PlayerAttributes54::uniform(attr_level).unwrap()
+        PlayerAttributes::uniform(attr_level).unwrap()
     })
 }
 
@@ -143,15 +143,15 @@ pub(super) fn make_v4_input(seed: i64, mode: SimulationMode, rules: RulesModeV4)
 }
 
 #[test]
-fn attributes_54_validation_and_nonlinear_curve() {
-    assert!(PlayerAttributes54::uniform(1).is_ok());
-    assert!(PlayerAttributes54::uniform(20).is_ok());
+fn attributes_validation_and_nonlinear_curve() {
+    assert!(PlayerAttributes::uniform(1).is_ok());
+    assert!(PlayerAttributes::uniform(20).is_ok());
     assert!(matches!(
-        PlayerAttributes54::uniform(0),
+        PlayerAttributes::uniform(0),
         Err(V4Error::InvalidAttribute { .. })
     ));
     assert!(matches!(
-        PlayerAttributes54::uniform(21),
+        PlayerAttributes::uniform(21),
         Err(V4Error::InvalidAttribute { .. })
     ));
 
@@ -165,36 +165,36 @@ fn attributes_54_validation_and_nonlinear_curve() {
 }
 
 #[test]
-fn attributes_deserialize_england_v2_json_54_keys() {
+fn attributes_deserialize_native_data_keys() {
     let raw = r#"{
         "technical": {
             "finishing": 15, "passing": 14, "dribbling": 16, "technique": 15,
-            "first_touch": 15, "crossing": 12, "heading": 11, "long_shots": 13,
-            "tackling": 7, "marking": 6, "free_kicks": 12, "penalties": 14, "corners": 11
+            "crossing": 12, "heading": 11, "long_shots": 13,
+            "tackling": 7, "marking": 6, "free_kicks": 12, "penalties": 14,
+            "corners": 11, "throw_ins": 10
         },
         "mental": {
-            "vision": 15, "decisions": 14, "composure": 16, "concentration": 13,
+            "creativity": 15, "decisions": 14,
             "off_the_ball": 17, "positioning": 8, "anticipation": 15, "teamwork": 13,
-            "determination": 15, "work_rate": 14, "leadership": 11, "flair": 16,
-            "aggression": 9, "bravery": 10
+            "determination": 15, "work_rate": 14, "influence": 11, "flair": 16,
+            "aggression": 9, "bravery": 10, "versatility": 13
         },
         "physical": {
             "pace": 17, "acceleration": 18, "strength": 12, "stamina": 15,
-            "balance": 14, "agility": 16, "jumping_reach": 11, "natural_fitness": 15
+            "balance": 14, "agility": 16, "jumping": 11, "natural_fitness": 15
         },
         "goalkeeping": {
-            "reflexes": 3, "handling": 2, "one_on_ones": 2, "command_of_area": 2,
-            "aerial_reach": 3, "kicking": 5, "throwing": 4, "rushing_out": 2, "punching": 2
+            "reflexes": 3, "handling": 2, "one_on_ones": 2
         },
         "hidden": {
-            "professionalism": 14, "ambition": 16, "consistency": 15, "big_matches": 14,
+            "professionalism": 14, "ambition": 16, "consistency": 15, "important_matches": 14,
             "adaptability": 13, "loyalty": 12, "pressure": 15, "injury_proneness": 7,
-            "temperament": 13, "sportsmanship": 12
+            "temperament": 13, "sportsmanship": 12, "dirtiness": 8
         }
     }"#;
-    let parsed: PlayerAttributes54 = serde_json::from_str(raw).unwrap();
+    let parsed: PlayerAttributes = serde_json::from_str(raw).unwrap();
     assert!(parsed.validate().is_ok());
-    assert_eq!(parsed.all_named().len(), 54);
+    assert_eq!(parsed.all_named().len(), 48);
 }
 
 #[test]
@@ -291,12 +291,12 @@ fn stage_b_passing_attribute_impact_test() {
 
     for seed in 1..=20i64 {
         let home_low = make_v4_team_with_attrs("H", "HOME_LOW_PASS", |_| {
-            let mut a = PlayerAttributes54::uniform(10).unwrap();
+            let mut a = PlayerAttributes::uniform(10).unwrap();
             a.technical.passing = 5;
             a
         });
         let home_high = make_v4_team_with_attrs("H", "HOME_HIGH_PASS", |_| {
-            let mut a = PlayerAttributes54::uniform(10).unwrap();
+            let mut a = PlayerAttributes::uniform(10).unwrap();
             a.technical.passing = 18;
             a
         });
@@ -340,13 +340,13 @@ fn stage_b_first_touch_reduces_miscontrol_errors() {
 
     for seed in 1..=20i64 {
         let home_low = make_v4_team_with_attrs("H", "HOME_LOW_FT", |_| {
-            let mut a = PlayerAttributes54::uniform(11).unwrap();
-            a.technical.first_touch = 4;
+            let mut a = PlayerAttributes::uniform(11).unwrap();
+            a.technical.technique = 4;
             a
         });
         let home_high = make_v4_team_with_attrs("H", "HOME_HIGH_FT", |_| {
-            let mut a = PlayerAttributes54::uniform(11).unwrap();
-            a.technical.first_touch = 19;
+            let mut a = PlayerAttributes::uniform(11).unwrap();
+            a.technical.technique = 19;
             a
         });
         let away = make_v4_team("A", "AWAY_BASE", 12);
@@ -399,11 +399,11 @@ fn stage_c_gk_handling_reduces_rebounds_in_rain() {
     let mut input = make_v4_input(101, SimulationMode::FastBatch, RulesModeV4::Standard);
     input.match_environment.weather = WeatherCondition::HeavyRain;
 
-    let mut gk_low = PlayerAttributes54::uniform(12).unwrap();
+    let mut gk_low = PlayerAttributes::uniform(12).unwrap();
     gk_low.goalkeeping.reflexes = 15;
     gk_low.goalkeeping.handling = 4;
 
-    let mut gk_high = PlayerAttributes54::uniform(12).unwrap();
+    let mut gk_high = PlayerAttributes::uniform(12).unwrap();
     gk_high.goalkeeping.reflexes = 15;
     gk_high.goalkeeping.handling = 19;
 
@@ -437,9 +437,9 @@ fn stage_c_gk_handling_reduces_rebounds_in_rain() {
 #[test]
 fn stage_c_gk_reflexes_reduces_goals_conceded() {
     let input = make_v4_input(202, SimulationMode::FastBatch, RulesModeV4::Standard);
-    let mut gk_low = PlayerAttributes54::uniform(12).unwrap();
+    let mut gk_low = PlayerAttributes::uniform(12).unwrap();
     gk_low.goalkeeping.reflexes = 4;
-    let mut gk_high = PlayerAttributes54::uniform(12).unwrap();
+    let mut gk_high = PlayerAttributes::uniform(12).unwrap();
     gk_high.goalkeeping.reflexes = 19;
 
     let mut low_conceded = 0u32;
@@ -473,13 +473,13 @@ fn stage_c_finishing_boosts_team_goal_conversion() {
 
     for seed in 1..=24i64 {
         let home_low = make_v4_team_with_attrs("H", "HOME_LOW_FIN", |_| {
-            let mut a = PlayerAttributes54::uniform(12).unwrap();
+            let mut a = PlayerAttributes::uniform(12).unwrap();
             a.technical.finishing = 4;
             a.technical.long_shots = 4;
             a
         });
         let home_high = make_v4_team_with_attrs("H", "HOME_HIGH_FIN", |_| {
-            let mut a = PlayerAttributes54::uniform(12).unwrap();
+            let mut a = PlayerAttributes::uniform(12).unwrap();
             a.technical.finishing = 19;
             a.technical.long_shots = 18;
             a
@@ -594,7 +594,7 @@ fn stage_d_ai_manager_executes_substitutions_deterministically() {
         home.bench.push(PlayerMatchSnapshotV4 {
             player_id: format!("HB{:02}", b),
             display_name: format!("Home Sub {}", b),
-            attributes: PlayerAttributes54::uniform(12).unwrap(),
+            attributes: PlayerAttributes::uniform(12).unwrap(),
             condition: 98,
             morale: 70,
             form: 65,
@@ -645,9 +645,9 @@ fn stage_d_ai_manager_executes_substitutions_deterministically() {
 fn stage_e_consistency_narrows_variance_and_big_matches_activates() {
     use crate::v4::psychology::compute_prematch_form_multiplier;
 
-    let mut low_cons = PlayerAttributes54::uniform(12).unwrap();
+    let mut low_cons = PlayerAttributes::uniform(12).unwrap();
     low_cons.hidden.consistency = 3;
-    let mut high_cons = PlayerAttributes54::uniform(12).unwrap();
+    let mut high_cons = PlayerAttributes::uniform(12).unwrap();
     high_cons.hidden.consistency = 19;
 
     let mut rng_l = DeterministicRng::new(12345);
@@ -664,11 +664,11 @@ fn stage_e_consistency_narrows_variance_and_big_matches_activates() {
         "Expected low consistency variance ({low_spread:.3}) > 2x high consistency ({high_spread:.3})"
     );
 
-    let mut big_star = PlayerAttributes54::uniform(12).unwrap();
-    big_star.hidden.big_matches = 20;
+    let mut big_star = PlayerAttributes::uniform(12).unwrap();
+    big_star.hidden.important_matches = 20;
     big_star.hidden.consistency = 20;
-    let mut big_shy = PlayerAttributes54::uniform(12).unwrap();
-    big_shy.hidden.big_matches = 2;
+    let mut big_shy = PlayerAttributes::uniform(12).unwrap();
+    big_shy.hidden.important_matches = 2;
     big_shy.hidden.consistency = 20;
 
     let mut rng_s = DeterministicRng::new(555);
@@ -879,14 +879,14 @@ fn stage_a0_offside_law_and_kotlin_metadata_contract() {
 fn stage_a0_isolated_single_attribute_and_no_unintended_gk_side_effect() {
     // Isolate ONLY `handling` (4 vs 19) on GK and verify GK distance_m is unaffected
     let home_h4 = make_v4_team_with_attrs("H", "GK_H4", |i| {
-        let mut a = PlayerAttributes54::uniform(12).unwrap();
+        let mut a = PlayerAttributes::uniform(12).unwrap();
         if i == 0 {
             a.goalkeeping.handling = 4;
         }
         a
     });
     let home_h19 = make_v4_team_with_attrs("H", "GK_H19", |i| {
-        let mut a = PlayerAttributes54::uniform(12).unwrap();
+        let mut a = PlayerAttributes::uniform(12).unwrap();
         if i == 0 {
             a.goalkeeping.handling = 19;
         }
@@ -913,7 +913,7 @@ fn stage_a0_interactive_session_step_advance_and_live_commands() {
     home.bench.push(PlayerMatchSnapshotV4 {
         player_id: "HB00".into(),
         display_name: "Bench Sub 0".into(),
-        attributes: PlayerAttributes54::uniform(14).unwrap(),
+        attributes: PlayerAttributes::uniform(14).unwrap(),
         condition: 100,
         morale: 75,
         form: 70,
@@ -1425,7 +1425,7 @@ fn p1_fourth_inplay_window_is_rejected_even_with_player_slots_left() {
 
 // ============================================================================
 // P2: own-goal causality, score attribution, event/summary reconciliation,
-// 54-attribute transport integrity, and FastBatch/FullEvent parity.
+// native attribute transport integrity, and FastBatch/FullEvent parity.
 // ============================================================================
 
 #[test]
@@ -1457,8 +1457,8 @@ fn p2_own_goal_is_awarded_to_opponent_not_ordinary_scorer() {
 #[test]
 fn p2_own_goals_only_possible_near_goal_and_skill_reduces_risk() {
     use crate::v4::own_goal::{own_goal_risk, DeflectionCause};
-    let low = PlayerAttributes54::uniform(4).unwrap();
-    let high = PlayerAttributes54::uniform(19).unwrap();
+    let low = PlayerAttributes::uniform(4).unwrap();
+    let high = PlayerAttributes::uniform(19).unwrap();
     for cause in [DeflectionCause::BlockedShot, DeflectionCause::MishitAerialClearance] {
         let near = Vec2::new(103.0, 34.0);
         let low_risk = own_goal_risk(near, TeamSideV4::Home, &low, cause);
@@ -1479,7 +1479,7 @@ fn p2_actual_own_goal_outcome_depends_on_seed_and_correct_side() {
         let mut state = MatchStateV4::from_input(&input);
         let idx = state.players.iter().position(|p| p.player_id == "A02").unwrap();
         state.players[idx].pos = Vec2::new(103.0, 34.0);
-        let attrs = PlayerAttributes54::uniform(4).unwrap();
+        let attrs = PlayerAttributes::uniform(4).unwrap();
         let mut rng = DeterministicRng::new(seed);
         let own = maybe_own_goal(&mut state, idx, TeamSideV4::Home,
             DeflectionCause::BlockedShot, &attrs, 1, &mut rng);
@@ -1527,8 +1527,8 @@ fn p2_fastbatch_summary_and_timeline_match_fullevent() {
 }
 
 #[test]
-fn p2_all_54_named_attributes_serialise_validate_and_change_input_fingerprint() {
-    let base = PlayerAttributes54::uniform(12).unwrap();
+fn p2_all_named_attributes_serialise_validate_and_change_input_fingerprint() {
+    let base = PlayerAttributes::uniform(12).unwrap();
     let input = make_v4_input(82003, SimulationMode::FastBatch, RulesModeV4::Standard);
     let before = input.input_fingerprint();
     let baseline_value = serde_json::to_value(base).unwrap();
@@ -1544,23 +1544,24 @@ fn p2_all_54_named_attributes_serialise_validate_and_change_input_fingerprint() 
             }
         }
         assert_eq!(found, 1, "every attribute has exactly one canonical JSON field: {name}");
-        let variant: PlayerAttributes54 = serde_json::from_value(object).unwrap();
+        let variant: PlayerAttributes = serde_json::from_value(object).unwrap();
         variant.validate().unwrap();
         let mut updated = input.clone();
         updated.home_team.lineup[3].attributes = variant;
         assert_ne!(updated.input_fingerprint(), before, "attribute {name} must enter the immutable replay snapshot");
         tested += 1;
     }
-    assert_eq!(tested, 54);
+    assert_eq!(tested, 48);
 }
 
 #[test]
-fn p2_50_match_attributes_have_explicit_runtime_wiring_and_4_are_career_hooks() {
+fn p2_match_attributes_have_explicit_runtime_wiring_and_4_are_career_hooks() {
     // Structural wiring test only. This is deliberately NOT presented as
     // evidence of 50 independently measured behavioral effects.
     let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut sources = String::new();
     for path in [
+        "crates/match_contracts/src/attributes.rs",
         "football_match_engine/src/v4/ball_play.rs",
         "football_match_engine/src/v4/shooting.rs",
         "football_match_engine/src/v4/goalkeeper.rs",
@@ -1601,13 +1602,13 @@ fn p2_50_match_attributes_have_explicit_runtime_wiring_and_4_are_career_hooks() 
     }
     let career = ["professionalism", "ambition", "adaptability", "loyalty"];
     let mut in_match = 0;
-    for (name, _) in PlayerAttributes54::uniform(12).unwrap().all_named() {
+    for (name, _) in PlayerAttributes::uniform(12).unwrap().all_named() {
         if career.contains(&name) { continue; }
         assert!(sources.contains(&format!(".{name}")),
             "in-match attribute {name} has no reading in runtime modules");
         in_match += 1;
     }
-    assert_eq!(in_match, 50);
+    assert_eq!(in_match, 44);
 }
 // ============================================================================
 // DES v1.4 Mandatory Invariant & Contract Tests (Section XII.A & Section 7)
@@ -3044,11 +3045,11 @@ fn pi_pass_reaim_prefers_open_compatible_lane_and_charges_time() {
 const PI_AUDIT_GROUPS:[&str;5]=["technical","mental","physical","goalkeeping","hidden"];
 const PI_CAREER_HOOKS:[&str;4]=["professionalism","ambition","adaptability","loyalty"];
 
-fn pi_audit_profile(group:&str,name:&str,level:u8)->PlayerAttributes54 {
-    let baseline=PlayerAttributes54::uniform(12).unwrap();
+fn pi_audit_profile(group:&str,name:&str,level:u8)->PlayerAttributes {
+    let baseline=PlayerAttributes::uniform(12).unwrap();
     let mut value=serde_json::to_value(baseline).unwrap();
     *value.get_mut(group).and_then(|g|g.get_mut(name)).expect("canonical attribute")=serde_json::json!(level);
-    let profile:PlayerAttributes54=serde_json::from_value(value).unwrap();
+    let profile:PlayerAttributes=serde_json::from_value(value).unwrap();
     profile.validate().unwrap();
     for (key,actual) in profile.all_named() {
         assert_eq!(actual,if key==name{level}else{12});
@@ -3058,7 +3059,7 @@ fn pi_audit_profile(group:&str,name:&str,level:u8)->PlayerAttributes54 {
 
 fn pi_audit_input(seed:i64,group:&str,name:&str,level:u8)->MatchInputV4 {
     let profile=pi_audit_profile(group,name,level);
-    let neutral=PlayerAttributes54::uniform(12).unwrap();
+    let neutral=PlayerAttributes::uniform(12).unwrap();
     let home=make_v4_team_with_attrs("H","HOME_AUDIT",|i|{
         let eligible=match group {
             "goalkeeping"=>i==0,
@@ -3078,7 +3079,7 @@ fn pi_audit_input(seed:i64,group:&str,name:&str,level:u8)->MatchInputV4 {
 
 #[test]
 fn pi_attribute_audit_changes_only_the_named_field_and_role() {
-    let baseline=serde_json::to_value(PlayerAttributes54::uniform(12).unwrap()).unwrap();
+    let baseline=serde_json::to_value(PlayerAttributes::uniform(12).unwrap()).unwrap();
     let mut count=0;
     for group in PI_AUDIT_GROUPS {
         for name in baseline[group].as_object().unwrap().keys() {
@@ -3100,7 +3101,7 @@ fn pi_attribute_audit_changes_only_the_named_field_and_role() {
             count+=1;
         }
     }
-    assert_eq!(count,54);
+    assert_eq!(count,48);
 }
 
 fn pi_audit_match(input:MatchInputV4)->serde_json::Value {
@@ -3121,7 +3122,7 @@ fn pi_attribute_audit_population() {
     let group=std::env::var("PI_AUDIT_GROUP").expect("set PI_AUDIT_GROUP");
     assert!(PI_AUDIT_GROUPS.contains(&group.as_str()));
     let path=std::env::var("PI_AUDIT_REPORT_PATH").expect("set PI_AUDIT_REPORT_PATH");
-    let profile=serde_json::to_value(PlayerAttributes54::uniform(12).unwrap()).unwrap();
+    let profile=serde_json::to_value(PlayerAttributes::uniform(12).unwrap()).unwrap();
     let names:Vec<_>=profile[&group].as_object().unwrap().keys().cloned().collect();
     assert!(!names.is_empty());
     let seeds:Vec<i64>=(0..8).map(|i|104729+i*7907).collect();
@@ -3207,7 +3208,7 @@ fn pi_audit_same_play(a:&serde_json::Value,b:&serde_json::Value,allow_home_moral
 fn pi_audit_check_morale(row:&serde_json::Value,name:&str,level:u8) {
     use crate::v4::psychology::compute_post_match_morale_delta;
     let profile=pi_audit_profile("hidden",name,level);
-    let neutral=PlayerAttributes54::uniform(12).unwrap();
+    let neutral=PlayerAttributes::uniform(12).unwrap();
     let s=&row["summary"];
     let h=s["home"]["goals"].as_u64().unwrap();
     let a=s["away"]["goals"].as_u64().unwrap();
@@ -3382,7 +3383,7 @@ fn pi_attribute_isolated_prematch_contexts() {
 fn pi_psychology_match_form_uses_one_draw_and_excludes_career_readiness() {
     use crate::v4::psychology::{sample_prematch_form,compute_prematch_form_multiplier};
     for seed in 1..=128i64 {
-        let attrs=PlayerAttributes54::uniform(12).unwrap();
+        let attrs=PlayerAttributes::uniform(12).unwrap();
         for name in ["professionalism","adaptability"] {
             let mut low=DeterministicRng::new(seed);
             let mut high=DeterministicRng::new(seed);
@@ -3485,7 +3486,7 @@ fn pi_psychology_reserve_form_is_independent_of_entry_route_and_minute() {
     reserve.eligible=true;
     reserve.injured=false;
     reserve.attributes.hidden.consistency=5;
-    reserve.attributes.hidden.big_matches=18;
+    reserve.attributes.hidden.important_matches=18;
     input.home_team.bench=vec![reserve.clone()];
     let channel=format!("pi4-matchday-reserve:{:?}:{}",TeamSideV4::Home,reserve.player_id);
     let mut independent=DeterministicRng::new(input.seed).fork(&channel);
@@ -3872,3 +3873,86 @@ fn pi_defense_tackle_loose_kinematics_uses_contact_point_and_moving_frame() {
 
 // Immutable A-1 fixture is part of the test build; CI does not modify source.
 include!("../../../tests/a1/deep_golden_fixture.rs");
+
+
+// ============================================================================
+// Stage 1 Core Engine Upgrade Verification Tests
+// ============================================================================
+
+#[test]
+fn stage1_collective_state_shapes_match_behavior() {
+    let mut low = make_v4_input(61001, SimulationMode::FastBatch, RulesModeV4::Standard);
+    low.ai_home_manager = false;
+    low.ai_away_manager = false;
+    low.home_team.collective_state = TeamCollectiveV4 {
+        cohesion: 22,
+        system_familiarity: 22,
+        confidence: 22,
+    };
+
+    let mut high = low.clone();
+    high.home_team.collective_state = TeamCollectiveV4 {
+        cohesion: 95,
+        system_familiarity: 95,
+        confidence: 95,
+    };
+
+    let r_low = simulate_v4(low).unwrap();
+    let r_high = simulate_v4(high).unwrap();
+    assert_ne!(
+        r_low.event_timeline_fingerprint,
+        r_high.event_timeline_fingerprint,
+        "collective_state (cohesion/system_familiarity/confidence) must measurably affect match events"
+    );
+}
+
+#[test]
+fn stage1_slot_instructions_shape_player_behavior() {
+    let mut conservative = make_v4_input(61007, SimulationMode::FastBatch, RulesModeV4::Standard);
+    conservative.ai_home_manager = false;
+    conservative.ai_away_manager = false;
+    for si in &mut conservative.home_team.slot_instructions {
+        si.forward_movement = 15;
+        si.passing_risk = 15;
+        si.crossing_tendency = 15;
+        si.dribbling_tendency = 15;
+        si.shooting_tendency = 15;
+    }
+
+    let mut aggressive = conservative.clone();
+    for si in &mut aggressive.home_team.slot_instructions {
+        si.forward_movement = 92;
+        si.passing_risk = 92;
+        si.crossing_tendency = 92;
+        si.dribbling_tendency = 92;
+        si.shooting_tendency = 92;
+    }
+
+    let r_con = simulate_v4(conservative).unwrap();
+    let r_agg = simulate_v4(aggressive).unwrap();
+    assert_ne!(
+        r_con.event_timeline_fingerprint,
+        r_agg.event_timeline_fingerprint,
+        "slot_instructions must measurably alter player movement and decisions"
+    );
+}
+
+#[test]
+fn stage1_offside_trap_shapes_defensive_line_and_match_events() {
+    let mut trap_off = make_v4_input(61013, SimulationMode::FastBatch, RulesModeV4::Standard);
+    trap_off.ai_home_manager = false;
+    trap_off.ai_away_manager = false;
+    trap_off.home_team.team_instructions.line_height = 68;
+    trap_off.home_team.team_instructions.offside_trap = false;
+
+    let mut trap_on = trap_off.clone();
+    trap_on.home_team.team_instructions.offside_trap = true;
+
+    let r_off = simulate_v4(trap_off).unwrap();
+    let r_on = simulate_v4(trap_on).unwrap();
+    assert_ne!(
+        r_off.event_timeline_fingerprint,
+        r_on.event_timeline_fingerprint,
+        "offside_trap must actively affect defensive positioning and match events"
+    );
+}

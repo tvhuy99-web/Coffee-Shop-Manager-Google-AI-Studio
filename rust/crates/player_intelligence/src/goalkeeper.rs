@@ -1,5 +1,5 @@
 //! Read-only goalkeeper distribution policy. No authoritative world or engine access.
-use match_contracts::attributes::{normalize_attr, PlayerAttributes54};
+use match_contracts::attributes::PlayerAttributes;
 use match_contracts::ports::RngSampleSource;
 use match_contracts::spatial::{TeamSideV4, Vec2, Vec3};
 
@@ -13,11 +13,11 @@ pub struct DistributionPlayer {
 }
 
 pub fn choose_gk_distribution(
-    players: &[DistributionPlayer], ball_pos: Vec2, gk_attrs: &PlayerAttributes54,
+    players: &[DistributionPlayer], ball_pos: Vec2, gk_attrs: &PlayerAttributes,
     gk_side: TeamSideV4, rng: &mut impl RngSampleSource,
 ) -> (usize, bool, Vec3) {
-    let kick = normalize_attr(gk_attrs.goalkeeping.kicking);
-    let throw = normalize_attr(gk_attrs.goalkeeping.throwing);
+    let kick = gk_attrs.effective_gk_kicking();
+    let throw = gk_attrs.effective_gk_throwing();
     let prefer_long = (0.35 + (kick - throw) * 0.45).clamp(0.15, 0.80);
     let is_long = (rng.next_double() as f32) < prefer_long;
 
@@ -59,7 +59,7 @@ mod tests {
     fn distribution_uses_one_draw_and_only_eligible_teammates() {
         let p=DistributionPlayer{on_pitch:true,sent_off:false,side:TeamSideV4::Home,is_goalkeeper:false,pos:Vec2::new(20.0,34.0)};
         let players=[DistributionPlayer{is_goalkeeper:true,..p},p,DistributionPlayer{pos:Vec2::new(60.0,34.0),..p},DistributionPlayer{side:TeamSideV4::Away,pos:Vec2::new(100.0,34.0),..p},DistributionPlayer{sent_off:true,pos:Vec2::new(5.0,34.0),..p}];
-        let attrs=PlayerAttributes54::uniform(12).unwrap();
+        let attrs=PlayerAttributes::uniform(12).unwrap();
         let mut r=Sample{value:0.0,draws:0};
         assert_eq!(choose_gk_distribution(&players,Vec2::new(5.0,34.0),&attrs,TeamSideV4::Home,&mut r).0,2);
         r.value=0.99;

@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clock::{ClockState, DesClockState};
-use crate::v4::attributes::{normalize_attr, PlayerAttributes54};
+use crate::v4::attributes::PlayerAttributes;
 use crate::v4::input::{
-    MatchInputV4, PlayerMatchSnapshotV4, PreferredFoot, TeamInstructionsV4, TeamMatchSnapshotV4,
+    MatchInputV4, PlayerMatchSnapshotV4, PreferredFoot, SlotInstructionsV4, TeamCollectiveV4, TeamInstructionsV4, TeamMatchSnapshotV4,
 };
 use crate::v4::rules::DeadBallState;
 use crate::v4::spatial::{TeamSideV4, Vec2, Vec3, PITCH_LENGTH_M, PITCH_WIDTH_M};
@@ -47,7 +47,7 @@ impl Default for BallStateV4 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStaticProfile {
-    pub attrs: PlayerAttributes54,
+    pub attrs: PlayerAttributes,
     pub preferred_foot: PreferredFoot,
     pub weak_foot: u8,
 }
@@ -88,7 +88,7 @@ impl PlayerPsychologyState {
         let readiness = player.attributes.career_readiness_hook();
         Self {
             composure_delta: 0.0,
-            concentration_level: (0.78 + normalize_attr(player.attributes.mental.concentration) * 0.22)
+            concentration_level: (0.78 + player.attributes.effective_concentration() * 0.22)
                 .clamp(0.4, 1.0),
             pressure_load: 0.0,
             personal_confidence_delta:0.0,
@@ -159,6 +159,8 @@ pub struct TeamRuntimeStateV4 {
     pub momentum: f32,
     pub phase: TacticalPhaseV4,
     pub sustained_pressure_ms: i32,
+    #[serde(default)]
+    pub collective: TeamCollectiveV4,
 }
 
 impl TeamRuntimeStateV4 {
@@ -188,6 +190,7 @@ impl TeamRuntimeStateV4 {
             momentum: 0.0,
             phase: TacticalPhaseV4::OutOfPossession,
             sustained_pressure_ms: 0,
+            collective: TeamCollectiveV4::default(),
         }
     }
 }
@@ -209,6 +212,10 @@ pub struct MatchStateV4 {
     pub player_profiles: Vec<PlayerStaticProfile>,
     pub home_slot_anchors: Vec<SlotAnchorPair>,
     pub away_slot_anchors: Vec<SlotAnchorPair>,
+    #[serde(default)]
+    pub home_slot_instructions: Vec<SlotInstructionsV4>,
+    #[serde(default)]
+    pub away_slot_instructions: Vec<SlotInstructionsV4>,
     pub next_highlight_sequence_id: u32,
     pub shootout_home_goals: u8,
     pub shootout_away_goals: u8,
@@ -250,8 +257,14 @@ impl MatchStateV4 {
             des_clock,
             dead_ball: None,
             ball: BallStateV4::default(),
-            home: TeamRuntimeStateV4::new(TeamSideV4::Home),
-            away: TeamRuntimeStateV4::new(TeamSideV4::Away),
+            home: TeamRuntimeStateV4 {
+                collective: input.home_team.collective_state,
+                ..TeamRuntimeStateV4::new(TeamSideV4::Home)
+            },
+            away: TeamRuntimeStateV4 {
+                collective: input.away_team.collective_state,
+                ..TeamRuntimeStateV4::new(TeamSideV4::Away)
+            },
             active_home_ti: input.home_team.team_instructions.clone(),
             active_away_ti: input.away_team.team_instructions.clone(),
             transition_remaining_ms: 0,
@@ -260,6 +273,8 @@ impl MatchStateV4 {
             player_profiles,
             home_slot_anchors,
             away_slot_anchors,
+            home_slot_instructions: input.home_team.slot_instructions.clone(),
+            away_slot_instructions: input.away_team.slot_instructions.clone(),
             next_highlight_sequence_id: 1,
             shootout_home_goals: 0,
             shootout_away_goals: 0,
@@ -306,6 +321,16 @@ impl MatchStateV4 {
         self.player_profiles
             .get(profile_idx)
             .unwrap_or(&self.player_profiles[0])
+    }
+
+    /// Lookup individual slot instructions for a team and slot ID.
+    #[inline]
+    pub fn slot_instructions_for(&self, side: TeamSideV4, slot_id: &str) -> Option<&SlotInstructionsV4> {
+        let list = match side {
+            TeamSideV4::Home => &self.home_slot_instructions,
+            TeamSideV4::Away => &self.away_slot_instructions,
+        };
+        list.iter().find(|si| si.slot_id == slot_id)
     }
 
     /// O(1) lookup for a slot's precomputed in-possession or out-of-possession pitch anchor.
@@ -372,11 +397,20 @@ fn init_team_players(
             .get(slot_idx)
             .map(|pair| pair.out_poss_pos)
             .unwrap_or_else(Vec2::center_spot);
-        let familiarity = compute_position_familiarity(
+        let base_fam = compute_position_familiarity(
             &player.primary_position,
             &player.secondary_position,
             slot_id,
         );
+        let familiarity = if base_fam < 1.0
+            && canonical_role(slot_id) != "GK"
+            && canonical_role(&player.primary_position) != "GK"
+        {
+            (base_fam + (1.0 - base_fam) * player.attributes.effective_versatility_bonus() * 2.0)
+                .min(0.98)
+        } else {
+            base_fam
+        };
         out_players.push(PlayerRuntimeStateV4 {
             player_id: player.player_id.clone(),
             side,

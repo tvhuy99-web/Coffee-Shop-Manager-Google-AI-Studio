@@ -478,7 +478,7 @@ pub fn execute_penalty_kick_v4_with_rules(
     });
 
     let pen_skill = normalize_attr_elite(taker_attrs.technical.penalties) * 0.50
-        + normalize_attr(taker_attrs.mental.composure) * 0.30
+        + taker_attrs.effective_composure() * 0.30
         + normalize_attr(taker_attrs.hidden.pressure) * 0.20;
     let gk_skill = normalize_attr_elite(gk_attrs.goalkeeping.reflexes) * 0.55
         + normalize_attr(gk_attrs.goalkeeping.one_on_ones) * 0.45;
@@ -638,7 +638,7 @@ fn resolve_aerial_duel(
     let att_h = lookup_height(input, att_p.side, &att_p.player_id) as f32;
     let def_h = lookup_height(input, def_p.side, &def_p.player_id) as f32;
 
-    let att_score = (normalize_attr(att_a.physical.jumping_reach) * 0.34
+    let att_score = (normalize_attr(att_a.physical.jumping) * 0.34
         + normalize_attr(att_a.technical.heading) * 0.24
         + normalize_attr(att_a.physical.strength) * 0.16
         + normalize_attr(att_a.mental.bravery) * 0.14
@@ -647,7 +647,7 @@ fn resolve_aerial_duel(
         + ((att_h - 180.0) * 0.008)
         + (delivery_quality - 0.5) * 0.16;
 
-    let def_score = (normalize_attr(def_a.physical.jumping_reach) * 0.32
+    let def_score = (normalize_attr(def_a.physical.jumping) * 0.32
         + normalize_attr(def_a.technical.marking) * 0.24
         + normalize_attr(def_a.mental.positioning) * 0.18
         + normalize_attr(def_a.physical.strength) * 0.16
@@ -667,7 +667,7 @@ fn pick_planned_or_best_specialist<F>(
     metric: F,
 ) -> usize
 where
-    F: Fn(&crate::v4::attributes::PlayerAttributes54) -> u8,
+    F: Fn(&crate::v4::attributes::PlayerAttributes) -> u8,
 {
     for slot_id in planned_slot_ids {
         if let Some(idx) = state.players.iter().position(|p| {
@@ -686,7 +686,7 @@ fn pick_best_specialist<F>(
     metric: F,
 ) -> usize
 where
-    F: Fn(&crate::v4::attributes::PlayerAttributes54) -> u8,
+    F: Fn(&crate::v4::attributes::PlayerAttributes) -> u8,
 {
     let mut best_idx = 0usize;
     let mut best_val = 0u8;
@@ -716,7 +716,7 @@ fn pick_best_aerial(
             continue;
         }
         let a = lookup_attrs(input, p);
-        let score = (a.physical.jumping_reach as u16) * 2 + (a.technical.heading as u16);
+        let score = (a.physical.jumping as u16) * 2 + (a.technical.heading as u16);
         if score >= best_score {
             best_score = score;
             best_idx = idx;

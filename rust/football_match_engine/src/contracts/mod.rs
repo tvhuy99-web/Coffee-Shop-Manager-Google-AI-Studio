@@ -32,7 +32,7 @@ pub use version::{
 pub use crate::clock::Period;
 pub use crate::contracts::attributes::{
     GoalkeepingAttributes, HiddenAttributes, MentalAttributes, PhysicalAttributes,
-    PlayerAttributes54, TechnicalAttributes,
+    PlayerAttributes, TechnicalAttributes,
 };
 pub use crate::contracts::error::V4Error;
 pub use crate::contracts::events::{

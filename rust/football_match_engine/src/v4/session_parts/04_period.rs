@@ -194,7 +194,7 @@ impl MatchSessionV4 {
                 let taker_attrs = *lookup_attrs(&self.input, &self.state.players[taker_idx]);
                 let gk_attrs = *lookup_attrs(&self.input, &self.state.players[gk_idx]);
                 let pen_skill = normalize_attr(taker_attrs.technical.penalties) * 0.50
-                    + normalize_attr(taker_attrs.mental.composure) * 0.30
+                    + taker_attrs.effective_composure() * 0.30
                     + normalize_attr(taker_attrs.hidden.pressure) * 0.20;
                 let gk_skill = normalize_attr(gk_attrs.goalkeeping.reflexes) * 0.65
                     + normalize_attr(gk_attrs.goalkeeping.one_on_ones) * 0.35;
@@ -275,10 +275,10 @@ impl MatchSessionV4 {
             let ar = lookup_attrs(&self.input, &self.state.players[a]);
             let br = lookup_attrs(&self.input, &self.state.players[b]);
             let ascore = ar.technical.penalties as u16 * 3
-                + ar.mental.composure as u16 * 2
+                + ar.effective_composure_raw() as u16 * 2
                 + ar.hidden.pressure as u16;
             let bscore = br.technical.penalties as u16 * 3
-                + br.mental.composure as u16 * 2
+                + br.effective_composure_raw() as u16 * 2
                 + br.hidden.pressure as u16;
             bscore
                 .cmp(&ascore)

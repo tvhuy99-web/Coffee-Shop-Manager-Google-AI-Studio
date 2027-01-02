@@ -312,9 +312,9 @@ impl MatchSessionV4 {
             let profile = pass_reach_candidate(&self.state, idx, h.ball_pos.z > 0.8);
             let incoming = flight.trajectory.velocity_at_ms(now_ms);
             let speed = (incoming.x * incoming.x + incoming.y * incoming.y + incoming.z * incoming.z).sqrt();
-            let skill = normalize_attr(attrs.technical.first_touch) * 0.45
+            let skill = attrs.effective_first_touch() * 0.45
                 + normalize_attr(attrs.technical.technique) * 0.30
-                + normalize_attr(attrs.mental.composure) * 0.25;
+                + attrs.effective_composure() * 0.25;
             let fatigue = (p.fatigue.aerobic * 0.6 + p.fatigue.anaerobic * 0.4) / 100.0;
             let pressure = evaluate_local_context(&self.state, &self.input, p.side, h.ball_pos.xy()).pressure / 100.0;
             let chance = contact_control_probability(skill, normalize_attr(attrs.physical.balance),

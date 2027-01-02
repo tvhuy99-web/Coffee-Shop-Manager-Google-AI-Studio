@@ -751,46 +751,23 @@ object MatchInputBuilder {
             return if (v == 0) 11 else v.coerceIn(1, 20)
         }
 
-        if (NativeMatchBridge.isAvailable()) {
-            val cmJson = JSONObject()
-            for (i in attrKeys.indices) cmJson.put(attrKeys[i], a(i))
-            for (i in persKeys.indices) cmJson.put(persKeys[i], p(i))
-            val converted = runCatching { NativeMatchBridge.nativeConvertCm0102AttributesJson(cmJson.toString()) }.getOrNull()
-            if (converted != null) {
-                val obj = runCatching { JSONObject(converted) }.getOrNull()
-                if (obj?.optBoolean("ok", false) == true) {
-                    val attrs = obj.optJSONObject("attributes")
-                    if (attrs != null) {
-                        val rawFoot = obj.optString("preferred_foot", "RIGHT").uppercase(Locale.US)
-                        val foot = if (rawFoot == "BOTH") "EITHER" else rawFoot
-                        val rawWf = obj.optInt("weak_foot", 3)
-                        val wf = if (rawWf > 5) ((rawWf + 3) / 4).coerceIn(1, 5) else rawWf.coerceIn(1, 5)
-                        if (cacheKey.isNotEmpty()) {
-                            if (convertedAttrCache.size > 4096) convertedAttrCache.clear()
-                            convertedAttrCache[cacheKey] = Triple(attrs.toString(), foot, wf)
-                        }
-                        return Triple(attrs, foot, wf)
-                    }
-                }
-            }
-        }
-
         val left = a(21)
         val right = a(32)
         val prefFoot = when {
-            left >= 15 && right >= 15 -> "EITHER"
+            left >= 16 && right >= 16 -> "EITHER"
             left > right -> "LEFT"
             else -> "RIGHT"
         }
         val weaker = minOf(left, right)
         val weakFoot = ((weaker + 3) / 4).coerceIn(1, 5)
-        val fallbackAttrs = JSONObject().apply {
+        // Direct 1-to-1 serialization of native database attributes (42 match + 8 personality;
+        // left_foot/right_foot map to preferredFoot/weakFoot above, remaining 48 pass verbatim).
+        val nativeAttrs = JSONObject().apply {
             put("technical", JSONObject().apply {
                 put("finishing", a(12))
                 put("passing", a(28))
                 put("dribbling", a(11))
                 put("technique", a(37))
-                put("first_touch", ((a(37) + a(28)) / 2).coerceIn(1, 20))
                 put("crossing", a(8))
                 put("heading", a(16))
                 put("long_shots", a(22))
@@ -799,60 +776,57 @@ object MatchInputBuilder {
                 put("free_kicks", a(14))
                 put("penalties", a(29))
                 put("corners", a(7))
+                put("throw_ins", a(38))
             })
             put("mental", JSONObject().apply {
+                put("creativity", a(40))
                 put("decisions", a(9))
-                put("vision", a(40))
-                put("composure", ((a(9) + p(4)) / 2).coerceIn(1, 20))
-                put("anticipation", a(3))
                 put("off_the_ball", a(24))
                 put("positioning", a(30))
-                put("concentration", ((a(6) + a(9)) / 2).coerceIn(1, 20))
+                put("anticipation", a(3))
                 put("teamwork", a(36))
-                put("work_rate", a(41))
                 put("determination", p(2))
+                put("work_rate", a(41))
+                put("influence", a(20))
+                put("flair", a(13))
                 put("aggression", a(1))
                 put("bravery", a(5))
-                put("flair", a(13))
-                put("leadership", a(20))
+                put("versatility", a(39))
             })
             put("physical", JSONObject().apply {
                 put("pace", a(27))
                 put("acceleration", a(0))
-                put("stamina", a(33))
                 put("strength", a(34))
-                put("agility", a(2))
+                put("stamina", a(33))
                 put("balance", a(4))
-                put("jumping_reach", a(19))
+                put("agility", a(2))
+                put("jumping", a(19))
                 put("natural_fitness", a(25))
             })
             put("goalkeeping", JSONObject().apply {
                 put("reflexes", a(31))
                 put("handling", a(15))
                 put("one_on_ones", a(26))
-                put("command_of_area", ((a(15) + a(20)) / 2).coerceIn(1, 20))
-                put("aerial_reach", ((a(19) + a(15)) / 2).coerceIn(1, 20))
-                put("communication", a(20))
-                put("kicking", ((a(28) + a(34)) / 2).coerceIn(1, 20))
-                put("throwing", ((a(38) + a(15)) / 2).coerceIn(1, 20))
-                put("rushing_out", ((a(0) + a(5)) / 2).coerceIn(1, 20))
-                put("punching_tendency", ((a(5) + a(1)) / 2).coerceIn(1, 20))
-                put("eccentricity", a(13))
             })
             put("hidden", JSONObject().apply {
+                put("professionalism", p(5))
+                put("ambition", p(1))
                 put("consistency", a(6))
                 put("important_matches", a(17))
-                put("injury_proneness", a(18))
                 put("adaptability", p(0))
-                put("ambition", p(1))
                 put("loyalty", p(3))
                 put("pressure", p(4))
-                put("professionalism", p(5))
-                put("sportsmanship", p(6))
+                put("injury_proneness", a(18))
                 put("temperament", p(7))
+                put("sportsmanship", p(6))
+                put("dirtiness", a(10))
             })
         }
-        return Triple(fallbackAttrs, prefFoot, weakFoot)
+        if (cacheKey.isNotEmpty()) {
+            if (convertedAttrCache.size > 4096) convertedAttrCache.clear()
+            convertedAttrCache[cacheKey] = Triple(nativeAttrs.toString(), prefFoot, weakFoot)
+        }
+        return Triple(nativeAttrs, prefFoot, weakFoot)
     }
 
     fun convertTeamInstructionsToV4Json(

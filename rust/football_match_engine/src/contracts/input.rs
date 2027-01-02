@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::fingerprints;
-use crate::v4::attributes::PlayerAttributes54;
+use crate::v4::attributes::PlayerAttributes;
 use crate::v4::error::V4Error;
 use crate::v4::rules::{RulesetConfig, TimingModelConfig};
 use crate::v4::{ENGINE_PROTOCOL_VERSION_V4, ENGINE_VERSION_V4, REGULATION_MINUTES_V4};
@@ -144,7 +144,7 @@ impl Default for RefereeProfile {
 pub struct PlayerMatchSnapshotV4 {
     pub player_id: String,
     pub display_name: String,
-    pub attributes: PlayerAttributes54,
+    pub attributes: PlayerAttributes,
     pub condition: u8,
     pub morale: u8,
     pub form: u8,
