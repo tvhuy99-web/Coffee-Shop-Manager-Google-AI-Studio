@@ -30,6 +30,7 @@ import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.NewsStore
 import com.fma11y.football.data.FinanceEngine
+import com.fma11y.football.data.InternationalTournamentEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
 import com.fma11y.football.data.SettingsStore
 import com.fma11y.football.engine.MatchInputBuilder
@@ -69,6 +70,10 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         const val EXTRA_FIXED_SEED = "extra_fixed_seed"
         const val EXTRA_SQUAD_TIER = "extra_squad_tier"
         const val EXTRA_REPLAY_MODE = "extra_replay_mode"
+        const val EXTRA_HOME_PLAYER_IDS = "extra_home_player_ids"
+        const val EXTRA_AWAY_PLAYER_IDS = "extra_away_player_ids"
+        const val EXTRA_COMPETITION_LABEL = "extra_competition_label"
+        const val EXTRA_INTL_FIXTURE_ID = "extra_intl_fixture_id"
         private const val MAX_SUBS = 5
     }
 
@@ -92,6 +97,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private var careerId: String = ""
     private var squadTier: String = CareerWorldDb.TIER_FIRST
     private var replayMode: Boolean = false
+    private var intlFixtureId: String = ""
 
     private var nativeHandle: Long = 0L
     private var usingNativeEngine: Boolean = false
@@ -156,6 +162,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
         squadTier = intent.getStringExtra(EXTRA_SQUAD_TIER) ?: CareerWorldDb.TIER_FIRST
         replayMode = intent.getBooleanExtra(EXTRA_REPLAY_MODE, false)
+        intlFixtureId = intent.getStringExtra(EXTRA_INTL_FIXTURE_ID) ?: ""
         val homeId = intent.getIntExtra(EXTRA_HOME_CLUB_ID, 6049)
         val homeName = intent.getStringExtra(EXTRA_HOME_CLUB_NAME) ?: "Đội của bạn"
         val awayId = intent.getIntExtra(EXTRA_AWAY_CLUB_ID, 6050)
@@ -169,6 +176,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         val awayFlagsExtra = intent.getLongExtra(EXTRA_AWAY_FLAGS, -1L)
         val knockoutExtra = intent.getBooleanExtra(EXTRA_KNOCKOUT, false)
         val fixedSeedExtra = intent.getLongExtra(EXTRA_FIXED_SEED, -1L).let { if (it > 0L) it else null }
+        val homePlayerIdsExtra = intent.getIntArrayExtra(EXTRA_HOME_PLAYER_IDS)?.toList()?.takeIf { it.isNotEmpty() }
+        val awayPlayerIdsExtra = intent.getIntArrayExtra(EXTRA_AWAY_PLAYER_IDS)?.toList()?.takeIf { it.isNotEmpty() }
+        val competitionLabelExtra = intent.getStringExtra(EXTRA_COMPETITION_LABEL)
         val prepStartMs = android.os.SystemClock.elapsedRealtime()
         try {
             bundle = MatchInputBuilder.prepareMatch(
@@ -185,7 +195,10 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 knockoutRules = knockoutExtra,
                 fixedSeed = fixedSeedExtra,
                 squadTier = squadTier,
-                aiHomeManager = replayMode
+                aiHomeManager = replayMode,
+                customHomePlayerIds = homePlayerIdsExtra,
+                customAwayPlayerIds = awayPlayerIdsExtra,
+                competitionContextLabel = competitionLabelExtra
             )
         } catch (t: Throwable) {
             AppLogger.e("LIVE_MATCH", "prepareMatch failed for $homeName($homeId) vs $awayName($awayId)", t)
@@ -1539,10 +1552,32 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         if (careerId.isNotBlank()) {
             val medEngine = MedicalEngine(this, careerId)
             val devEngine = TrainingDevelopmentEngine(this, careerId)
-            FinanceEngine(this, careerId).recordMatchdayGateReceipts(bundle.homeClubId, bundle.attendance)
             val nStore = NewsStore(this, careerId)
             val inbox = nStore.load()
             val epoch = NewsStore.toEpochDay(inbox.currentYear, inbox.currentMonth, inbox.currentDay)
+            if (intlFixtureId.isNotBlank()) {
+                val sh = bundle.homePlayers.filter { it.goals > 0 }.map { "${it.displayName} (${it.goals})" }
+                val sa = bundle.awayPlayers.filter { it.goals > 0 }.map { "${it.displayName} (${it.goals})" }
+                InternationalTournamentEngine(this, careerId).recordUserMatchResult(
+                    fixtureId = intlFixtureId,
+                    homeGoals = homeGoals,
+                    awayGoals = awayGoals,
+                    wentToShootout = false,
+                    shootoutHomeGoals = 0,
+                    shootoutAwayGoals = 0,
+                    scorersHome = sh,
+                    scorersAway = sa,
+                    matchSeed = bundle.seed,
+                    currentYear = inbox.currentYear,
+                    currentMonth = inbox.currentMonth,
+                    currentDay = inbox.currentDay,
+                    currentEpochDay = epoch,
+                    inboxState = inbox
+                )
+                nStore.save(inbox)
+            } else {
+                FinanceEngine(this, careerId).recordMatchdayGateReceipts(bundle.homeClubId, bundle.attendance)
+            }
             val highIntensity = currentInstructions.pressing || currentInstructions.mentality == CmMentality.ATTACKING
             val prevCount = inbox.items.size
             for (lp in bundle.homePlayers) {

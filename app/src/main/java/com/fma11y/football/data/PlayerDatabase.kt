@@ -3,6 +3,7 @@ package com.fma11y.football.data
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.os.SystemClock
+import com.fma11y.football.model.NationMeta
 import com.fma11y.football.model.PlayerDbStats
 import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerSummary
@@ -598,5 +599,144 @@ object PlayerDatabase {
                 }
             }
         }.getOrDefault(2500 to (10 + bonus).coerceIn(1, 20))
+    }
+
+    fun getAllNationsMeta(context: Context): List<NationMeta> {
+        val database = ensureReady(context)
+        WorldCatalog.ensureLoaded(context)
+        val list = mutableListOf<NationMeta>()
+        runCatching {
+            database.rawQuery(
+                "SELECT id, code, name, continent, reputation, stadium_id, fifa_points FROM nations_meta ORDER BY fifa_points DESC, reputation DESC",
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val code = c.getString(1) ?: continue
+                    val rawName = c.getString(2) ?: code
+                    val continentId = c.getInt(3)
+                    val catalogNation = WorldCatalog.nations.firstOrNull { it.code.equals(code, ignoreCase = true) }
+                    val nameVi = catalogNation?.nameVi ?: rawName
+                    list.add(
+                        NationMeta(
+                            id = c.getInt(0),
+                            code = code,
+                            name = rawName,
+                            nameVi = nameVi,
+                            continentId = continentId,
+                            continentLabelVi = continentLabelForId(continentId),
+                            reputation = c.getInt(4),
+                            stadiumId = c.getInt(5),
+                            fifaPoints = c.getDouble(6)
+                        )
+                    )
+                }
+            }
+        }.onFailure { AppLogger.e("DB", "getAllNationsMeta failed", it) }
+        return list
+    }
+
+    fun getNationMetaByCode(context: Context, code: String): NationMeta? {
+        return getAllNationsMeta(context).firstOrNull { it.code.equals(code, ignoreCase = true) }
+    }
+
+    fun continentLabelForId(continentId: Int): String = when (continentId) {
+        0 -> "Châu Phi (CAF)"
+        1 -> "Châu Á (AFC)"
+        2 -> "Châu Âu (UEFA)"
+        3 -> "Bắc Trung Mỹ & Caribe (CONCACAF)"
+        4 -> "Châu Đại Dương (OFC)"
+        5 -> "Nam Mỹ (CONMEBOL)"
+        else -> "Quốc tế"
+    }
+
+    fun getEligiblePlayersForNation(
+        context: Context,
+        nationId: Int,
+        maxAge: Int = 0,
+        currentYear: Int = 2026,
+        limit: Int = 80
+    ): List<PlayerSummary> {
+        val database = ensureReady(context)
+        val povMap = CareerWorldDb.loadPersonOverridesMap()
+        val list = mutableListOf<PlayerSummary>()
+        val minBirthYear = if (maxAge > 0) currentYear - maxAge else 0
+        val sql = if (maxAge > 0) {
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE is_player = 1 AND nation_id = ? AND birth_year >= ? ORDER BY ca DESC, pa DESC LIMIT ?"
+        } else {
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE is_player = 1 AND nation_id = ? ORDER BY ca DESC, pa DESC LIMIT ?"
+        }
+        val args = if (maxAge > 0) {
+            arrayOf(nationId.toString(), minBirthYear.toString(), (limit * 2).toString())
+        } else {
+            arrayOf(nationId.toString(), (limit * 2).toString())
+        }
+        runCatching {
+            database.rawQuery(sql, args).use { c ->
+                while (c.moveToNext() && list.size < limit) {
+                    val id = c.getInt(0)
+                    val pov = povMap[id]
+                    if (pov != null && pov.retired) continue
+                    val common = c.getString(3)
+                    val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                    val posBlob = c.getBlob(12)
+                    list.add(
+                        PlayerSummary(
+                            id = id,
+                            displayName = full,
+                            birthYear = c.getInt(4),
+                            nationId = c.getInt(5),
+                            clubId = pov?.clubId ?: c.getInt(6),
+                            squadNumber = c.getInt(7),
+                            ca = pov?.ca ?: c.getInt(8),
+                            pa = pov?.pa ?: c.getInt(9),
+                            wage = pov?.wage ?: c.getInt(10),
+                            value = pov?.value ?: c.getInt(11),
+                            positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                        )
+                    )
+                }
+            }
+        }.onFailure { AppLogger.e("DB", "getEligiblePlayersForNation failed nationId=$nationId", it) }
+        return list.sortedWith(compareByDescending<PlayerSummary> { it.ca }.thenBy { it.displayName })
+    }
+
+    fun getPlayersByIds(context: Context, playerIds: List<Int>): List<PlayerSummary> {
+        if (playerIds.isEmpty()) return emptyList()
+        val database = ensureReady(context)
+        val povMap = CareerWorldDb.loadPersonOverridesMap()
+        val byId = LinkedHashMap<Int, PlayerSummary>()
+        val dbIds = playerIds.filter { it in 1 until 1_000_000 }.distinct()
+        if (dbIds.isNotEmpty()) {
+            val ph = dbIds.joinToString(",") { "?" }
+            val args = dbIds.map { it.toString() }.toTypedArray()
+            runCatching {
+                database.rawQuery(
+                    "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, squad_number, ca, pa, wage, value, pos_blob FROM people WHERE id IN ($ph)",
+                    args
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getInt(0)
+                        val pov = povMap[id]
+                        val common = c.getString(3)
+                        val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                        val posBlob = c.getBlob(12)
+                        byId[id] = PlayerSummary(
+                            id = id,
+                            displayName = full,
+                            birthYear = c.getInt(4),
+                            nationId = c.getInt(5),
+                            clubId = pov?.clubId ?: c.getInt(6),
+                            squadNumber = c.getInt(7),
+                            ca = pov?.ca ?: c.getInt(8),
+                            pa = pov?.pa ?: c.getInt(9),
+                            wage = pov?.wage ?: c.getInt(10),
+                            value = pov?.value ?: c.getInt(11),
+                            positionLabelVi = PositionFormatter.formatPosition(posBlob)
+                        )
+                    }
+                }
+            }.onFailure { AppLogger.e("DB", "getPlayersByIds failed", it) }
+        }
+        return playerIds.mapNotNull { byId[it] }
     }
 }

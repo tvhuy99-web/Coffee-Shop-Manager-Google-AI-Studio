@@ -76,7 +76,10 @@ object MatchInputBuilder {
         fixedSeed: Long? = null,
         fastBatchMode: Boolean = false,
         squadTier: String = CareerWorldDb.TIER_FIRST,
-        aiHomeManager: Boolean = false
+        aiHomeManager: Boolean = false,
+        customHomePlayerIds: List<Int>? = null,
+        customAwayPlayerIds: List<Int>? = null,
+        competitionContextLabel: String? = null
     ): PreparedMatchBundle {
         val prepStart = SystemClock.elapsedRealtime()
         val seed = fixedSeed ?: System.currentTimeMillis()
@@ -107,10 +110,18 @@ object MatchInputBuilder {
         }
         val awayInstructions = awayInstructionsOverride ?: awayPreset.instructions
 
-        val homeSquad = PlayerDatabase.getSquadForClubByTier(context, homeClubId, squadTier)
-        val awaySquad = PlayerDatabase.getSquadForClubByTier(context, awayClubId, squadTier)
+        val homeSquad = if (!customHomePlayerIds.isNullOrEmpty()) {
+            PlayerDatabase.getPlayersByIds(context, customHomePlayerIds)
+        } else {
+            PlayerDatabase.getSquadForClubByTier(context, homeClubId, squadTier)
+        }
+        val awaySquad = if (!customAwayPlayerIds.isNullOrEmpty()) {
+            PlayerDatabase.getPlayersByIds(context, customAwayPlayerIds)
+        } else {
+            PlayerDatabase.getSquadForClubByTier(context, awayClubId, squadTier)
+        }
 
-        val homeIdsPair = if (aiHomeManager || homePresetOverride != null || squadTier != CareerWorldDb.TIER_FIRST) {
+        val homeIdsPair = if (aiHomeManager || homePresetOverride != null || squadTier != CareerWorldDb.TIER_FIRST || !customHomePlayerIds.isNullOrEmpty()) {
             TacticsRepository.autoPickLineup(homePreset, homeSquad, 7)
         } else {
             resolveLineupIds(homePreset, homeSquad, savedHomeTactic?.starterPlayerIds, savedHomeTactic?.subPlayerIds)
@@ -181,7 +192,7 @@ object MatchInputBuilder {
             put("matchId", matchId)
             put("seed", seed)
             put("neutralGround", false)
-            put("competitionContext", "Giải vô địch quốc gia 2026/27")
+            put("competitionContext", competitionContextLabel?.takeIf { it.isNotBlank() } ?: "Giải vô địch quốc gia 2026/27")
             put("rulesMode", if (knockoutRules) "KNOCKOUT" else "STANDARD")
             put("simulationMode", if (fastBatchMode) "FAST_BATCH" else "FULL_EVENT")
             put("aiHomeManager", aiHomeManager)

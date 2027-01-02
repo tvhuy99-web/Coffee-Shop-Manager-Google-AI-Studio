@@ -23,6 +23,7 @@ import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.FinanceEngine
+import com.fma11y.football.data.InternationalTournamentEngine
 import com.fma11y.football.data.JobMarketEngine
 import com.fma11y.football.data.ScoutingEngine
 import com.fma11y.football.data.SeasonRolloverEngine
@@ -542,6 +543,11 @@ class GameMainActivity : AppCompatActivity() {
             }
         )
         layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Đội tuyển Quốc gia & Giải Quốc tế", R.color.bg_surface) {
+                openInternationalCenter()
+            }
+        )
+        layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_last_match), R.color.bg_surface) {
                 openLastMatchReport()
             }
@@ -614,6 +620,18 @@ class GameMainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
+    private fun openInternationalCenter(initialTab: Int = 0) {
+        val intent = Intent(this, InternationalCenterActivity::class.java).apply {
+            putExtra(InternationalCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(InternationalCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(InternationalCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(InternationalCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(InternationalCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+            putExtra(InternationalCenterActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
+    }
+
     private fun openJobCenter(initialTab: Int = 0) {
         val intent = Intent(this, JobCenterActivity::class.java).apply {
             putExtra(JobCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
@@ -661,6 +679,7 @@ class GameMainActivity : AppCompatActivity() {
         val finEngine = FinanceEngine(this, cid)
         val scoutEngine = ScoutingEngine(this, cid)
         val jobEngine = JobMarketEngine(this, cid)
+        val intlEngine = InternationalTournamentEngine(this, cid)
         val rolloverEngine = SeasonRolloverEngine(this, cid)
 
         for (step in 1..maxDays) {
@@ -713,6 +732,7 @@ class GameMainActivity : AppCompatActivity() {
                 ensureUserLeagueSeason()
             }
             scoutEngine.runDailyScoutingTick(clubId, userSeasonState, leagueEngine, finEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            intlEngine.runDailyInternationalTick(career, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, autoSimUserMatch = true)
             val jobOut = jobEngine.runDailyJobTick(career, clubId, userSeasonState, leagueEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
             if (jobOut.userSacked) {
                 careerStore.loadAll().firstOrNull { it.id == cid }?.let { career = it }
@@ -836,6 +856,11 @@ Lý do dừng: $stopReason"
         layout.addView(
             TalkBackHelpers.makeActionButton(this, "Cúp Quốc gia & Cúp Châu lục (3 cấp đội)", R.color.bg_surface) {
                 openCups()
+            }
+        )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Đội tuyển Quốc gia & Giải Quốc tế", R.color.bg_surface) {
+                openInternationalCenter()
             }
         )
         layout.addView(
@@ -1189,6 +1214,15 @@ Lý do dừng: $stopReason"
             currentEpochDay = epoch,
             inboxState = inboxState
         )
+        val intlOutcome = InternationalTournamentEngine(this, career?.id ?: "").runDailyInternationalTick(
+            career = career,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState,
+            autoSimUserMatch = false
+        )
         val jobOutcome = JobMarketEngine(this, career?.id ?: "").runDailyJobTick(
             career = career,
             userClubId = clubId,
@@ -1223,6 +1257,7 @@ Lý do dừng: $stopReason"
         val pending = inboxState.pendingMustRespondCount()
         val announcement = when {
             newMatchday != null -> "Đã sang $dateText. Hôm nay là ngày thi đấu Vòng ${newMatchday.round}: ${newMatchday.homeName} gặp ${newMatchday.awayName}."
+            intlOutcome.userMatchToday != null -> "Đã sang $dateText. Hôm nay Đội tuyển của bạn đá ${intlOutcome.userMatchToday.competitionNameVi}: ${intlOutcome.userMatchToday.homeNationName} gặp ${intlOutcome.userMatchToday.awayNationName}."
             pending > 0 -> "Đã sang $dateText. Có ${added.size} tin mới, trong đó $pending tin cần trả lời ngay."
             else -> "Đã sang $dateText. Có ${added.size} tin mới."
         }

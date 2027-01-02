@@ -17,7 +17,10 @@ data class BatchMatchRequest(
     val awayName: String,
     val squadTier: String = CareerWorldDb.TIER_FIRST,
     val knockoutRules: Boolean = false,
-    val seed: Long
+    val seed: Long,
+    val customHomePlayerIds: List<Int>? = null,
+    val customAwayPlayerIds: List<Int>? = null,
+    val competitionContextLabel: String? = null
 )
 
 data class BatchPlayerOutcome(
@@ -79,7 +82,10 @@ object RustBatchSimulator {
                         fixedSeed = req.seed,
                         fastBatchMode = true,
                         squadTier = req.squadTier,
-                        aiHomeManager = true
+                        aiHomeManager = true,
+                        customHomePlayerIds = req.customHomePlayerIds,
+                        customAwayPlayerIds = req.customAwayPlayerIds,
+                        competitionContextLabel = req.competitionContextLabel
                     )
                 }.getOrNull() ?: continue
                 bundles.add(bundle)
