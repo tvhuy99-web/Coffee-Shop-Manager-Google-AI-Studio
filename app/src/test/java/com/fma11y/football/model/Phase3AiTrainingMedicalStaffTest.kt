@@ -15,10 +15,10 @@ class Phase3AiTrainingMedicalStaffTest {
             fatigue = 48,
             injuryId = "hamstring_strain",
             injuryNameVi = "Căng cơ đùi sau",
-            injuryBodyPartVi = "Đùi sau",
-            injurySeverity = 2,
+            bodyPartVi = "Đùi sau",
+            severity = "MODERATE",
             injuryDaysLeft = 14,
-            injuryTotalDays = 14,
+            totalInjuryDays = 14,
             lastUpdatedEpochDay = 20700
         )
         assertTrue(injured.isInjured)
@@ -29,13 +29,13 @@ class Phase3AiTrainingMedicalStaffTest {
     fun playerDevelopmentState_tracksMatchMinutesAndRatingsForAiGrowth() {
         val dev = PlayerDevelopmentState(
             personId = 502,
-            recentMatchMinutes = 246,
-            recentMatchRatingSum = 22.2,
-            recentMatchCount = 3,
-            lastUpdatedEpochDay = 20707
+            monthlyMinutes = 246,
+            monthlyRatingSum = 22.2,
+            monthlyMatches = 3,
+            lastDevEpochDay = 20707
         )
-        val avg = dev.recentMatchRatingSum / dev.recentMatchCount
+        val avg = dev.monthlyRatingSum / dev.monthlyMatches
         assertEquals(7.4, avg, 0.001)
-        assertEquals(246, dev.recentMatchMinutes)
+        assertEquals(246, dev.monthlyMinutes)
     }
 }
