@@ -30,6 +30,8 @@ import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.DynamicsEngine
 import com.fma11y.football.data.NewsStore
+import com.fma11y.football.data.PlayerDatabase
+import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.FinanceEngine
 import com.fma11y.football.data.InternationalTournamentEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
@@ -47,7 +49,11 @@ import com.fma11y.football.model.LivePlayerState
 import com.fma11y.football.model.LiveTeamStats
 import com.fma11y.football.model.LiveTimelineEvent
 import com.fma11y.football.model.MatchContext
+import com.fma11y.football.model.CareerNewsItem
 import com.fma11y.football.model.MatchEventPayload
+import com.fma11y.football.model.NewsCategory
+import com.fma11y.football.model.ResponseLevel
+import com.fma11y.football.model.TimeSlice
 import com.fma11y.football.model.RenderedCommentary
 import com.fma11y.football.model.PlayerSeasonStatRow
 import com.fma11y.football.model.SavedMatchReport
@@ -124,6 +130,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private var fallbackRng: Random = Random(1L)
     private var currentInstructions: CmTeamInstructions = CmTeamInstructions()
     private var subsUsed: Int = 0
+    private var subWindowsUsed: Int = 0
     private var nativeStepCount: Int = 0
     private var nativeStepTotalMs: Long = 0L
     private var nativeStepMaxMs: Long = 0L
@@ -722,6 +729,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         }
         homeGoals = finalHomeGoals
         awayGoals = finalAwayGoals
+        syncRostersFromNativeStep(obj)
         logHeartbeatIfDue(gameSec)
 
         if (renderedBatch.isNotEmpty()) {
@@ -742,6 +750,45 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             stage == "HALF_TIME_BREAK" -> enterHalfTime()
             stage == "EXTRA_TIME_BREAK" -> enterExtraTimeBreak()
             else -> scheduleNextSimulationStep(if (renderedBatch.isEmpty()) 260L else 520L)
+        }
+    }
+
+    private fun syncRostersFromNativeStep(obj: JSONObject) {
+        obj.optJSONObject("homeRoster")?.let { hr ->
+            subsUsed = hr.optInt("substitutionsUsed", subsUsed)
+            subWindowsUsed = hr.optInt("substitutionWindowsUsed", subWindowsUsed)
+        }
+        obj.optJSONObject("awayRoster")?.let { ar ->
+            val onPitchArr = ar.optJSONArray("onPitchPlayerIds") ?: return@let
+            if (onPitchArr.length() == 0) return@let
+            val onPitchIds = HashSet<String>(onPitchArr.length())
+            for (i in 0 until onPitchArr.length()) {
+                val id = onPitchArr.optString(i, "").trim()
+                if (id.isNotEmpty()) onPitchIds.add(id)
+            }
+            if (onPitchIds.isEmpty()) return@let
+            val subbedOut = mutableListOf<LivePlayerState>()
+            for (p in bundle.awayPlayers) {
+                if (p.onPitch && !p.sentOff && p.enginePlayerId !in onPitchIds) {
+                    p.onPitch = false
+                    p.subbedOff = true
+                    subbedOut.add(p)
+                }
+            }
+            var outIdx = 0
+            for (p in bundle.awayPlayers) {
+                if (!p.onPitch && !p.subbedOff && p.enginePlayerId in onPitchIds) {
+                    val replaced = subbedOut.getOrNull(outIdx++)
+                    p.onPitch = true
+                    if (replaced != null && replaced.slotIndex >= 0) {
+                        p.slotIndex = replaced.slotIndex
+                        replaced.slotIndex = -2
+                    }
+                    val outPart = if (replaced != null) " thay cho ${replaced.displayName}" else ""
+                    val summary = "$currentMinuteLabel — Thay người (${bundle.awayClubName}): ${p.displayName} vào sân$outPart"
+                    timelineEvents.add(LiveTimelineEvent(currentMinuteLabel, "AWAY", "SUBSTITUTION", summary))
+                }
+            }
         }
     }
 
@@ -914,6 +961,16 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             st.assists = pObj.optInt("assists", st.assists)
             st.yellowCards = pObj.optInt("yellowCards", st.yellowCards)
             st.sentOff = pObj.optBoolean("sentOff", st.sentOff)
+            st.distanceM = pObj.optDouble("distanceM", st.distanceM).coerceAtLeast(0.0)
+            st.moraleDelta = pObj.optInt("moraleDelta", st.moraleDelta)
+            st.suspendedNextMatch = pObj.optBoolean("suspendedNextMatch", st.suspendedNextMatch)
+            val injRaw = if (pObj.isNull("injury")) "" else pObj.optString("injury", "").trim()
+            if (injRaw.isNotEmpty()) {
+                st.injured = true
+                if (st.playerId > 0 && !inMatchInjuryKinds.containsKey(st.playerId)) {
+                    inMatchInjuryKinds[st.playerId] = injRaw
+                }
+            }
         }
     }
 
@@ -1209,7 +1266,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         val replayPrefix = if (replayMode) "[XEM LẠI$tierLabel] " else if (tierLabel.isNotBlank()) "[$tierLabel] " else ""
         val penLabel = if (wentToShootout) " (Pen $shootoutHomeGoals-$shootoutAwayGoals)" else ""
         val title = "$replayPrefix${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}$penLabel"
-        val detail = "Phút $currentMinuteLabel • $phaseVi • Đã thay $subsUsed/$MAX_SUBS"
+        val detail = "Phút $currentMinuteLabel • $phaseVi • Đã thay $subsUsed/$MAX_SUBS (Đợt $subWindowsUsed/3)"
         scoreboardCard.text = "$title\n$detail"
         scoreboardCard.contentDescription = "$title, $detail"
     }
@@ -1282,6 +1339,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             if (p.yellowCards > 0) statusParts.add("${p.yellowCards} thẻ vàng")
             if (p.sentOff) statusParts.add("Thẻ đỏ")
             if (p.injured) statusParts.add("Chấn thương")
+            if (p.distanceM > 0.0) statusParts.add("Chạy ${String.format(Locale.US, "%.1f", p.distanceM / 1000.0)} km")
+            if (p.suspendedNextMatch) statusParts.add("Treo giò trận sau")
 
             val label = "${p.positionVi} — ${p.displayName}\n${statusParts.joinToString(", ")}"
             val btn = TalkBackHelpers.makeActionButton(this, label, R.color.bg_surface) {
@@ -1311,7 +1370,7 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             subPickingBanner.visibility = View.GONE
         }
 
-        val statusBody = "Đã thay: $subsUsed / $MAX_SUBS cầu thủ. Chiến thuật hiện tại: ${currentInstructions.mentality.labelVi}, ${currentInstructions.passing.labelVi}, tranh chấp ${currentInstructions.tackling.labelVi}."
+        val statusBody = "Đã thay: $subsUsed / $MAX_SUBS cầu thủ (Đợt thay: $subWindowsUsed / 3). Chiến thuật hiện tại: ${currentInstructions.mentality.labelVi}, ${currentInstructions.passing.labelVi}, tranh chấp ${currentInstructions.tackling.labelVi}."
         subStatusCard.text = "Trạng thái thay người\n$statusBody"
         subStatusCard.contentDescription = "Trạng thái thay người. $statusBody"
 
@@ -1332,6 +1391,11 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                     }
                     if (subsUsed >= MAX_SUBS) {
                         TalkBackHelpers.announce(subStatusCard, "Bạn đã dùng hết $MAX_SUBS quyền thay người.")
+                        return@makeActionButton
+                    }
+                    val isIntervalBreak = phase == MatchPhase.PRE_MATCH || phase == MatchPhase.HALF_TIME || phase == MatchPhase.EXTRA_TIME_BREAK
+                    if (usingNativeEngine && subWindowsUsed >= 3 && !isIntervalBreak) {
+                        TalkBackHelpers.announce(subStatusCard, "Bạn đã dùng hết 3 đợt thay người trong trận. Chỉ có thể thay thêm trong giờ nghỉ giữa hiệp.")
                         return@makeActionButton
                     }
                     pickedPlayer = if (isSelected) null else PickedSubPlayer(sub, fromBench = true)
@@ -1604,7 +1668,8 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                     enterFullTime()
                     return
                 }
-                if (stage == "HALF_TIME_BREAK") {
+                syncRostersFromNativeStep(obj)
+                if (stage == "HALF_TIME_BREAK" || stage == "EXTRA_TIME_BREAK") {
                     runCatching { NativeMatchBridge.nativeStartNextPeriod(nativeHandle) }
                 }
             }
@@ -1780,16 +1845,63 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 for (lp in bundle.homePlayers) {
                     if (lp.playerId > 0 && (lp.onPitch || lp.slotIndex >= 0)) {
                         val cur = dynSt.playerMoraleById[lp.playerId] ?: dynSt.atmosphere
-                        val pDelta = resDelta + when {
-                            lp.rating >= 7.5 -> 4
-                            lp.rating <= 5.8 -> -4
-                            else -> 0
+                        val pDelta = if (usingNativeEngine && lp.moraleDelta != 0) {
+                            lp.moraleDelta
+                        } else {
+                            resDelta + when {
+                                lp.rating >= 7.5 -> 4
+                                lp.rating <= 5.8 -> -4
+                                else -> 0
+                            }
                         }
                         dynSt.playerMoraleById[lp.playerId] = (cur + pDelta).coerceIn(10, 100)
                     }
                 }
                 dynEngine.saveState(dynSt)
                 inbox.lockerMorale = dynSt.atmosphere
+
+                val pStateStore = PlayerStateStore(this, careerId)
+                val playedHomeIds = bundle.homePlayers
+                    .filter { it.playerId > 0 && (it.onPitch || it.slotIndex >= 0) }
+                    .map { it.playerId }
+                    .toSet()
+                val clubSquadIds = PlayerDatabase
+                    .getSquadForClubByTier(this, bundle.homeClubId, CareerWorldDb.TIER_FIRST)
+                    .map { it.id }
+                    .toSet()
+                for (sid in pStateStore.getAllSuspendedPlayerIds()) {
+                    if (sid in clubSquadIds && sid !in playedHomeIds) {
+                        pStateStore.decrementSuspensionMatch(sid)
+                    }
+                }
+                val newlySuspendedNames = mutableListOf<String>()
+                for (lp in bundle.homePlayers) {
+                    if (lp.playerId > 0 && (lp.suspendedNextMatch || lp.sentOff)) {
+                        pStateStore.addSuspensionMatches(lp.playerId, 1)
+                        newlySuspendedNames.add(lp.displayName)
+                    }
+                }
+                if (newlySuspendedNames.isNotEmpty()) {
+                    val dateLbl = "${inbox.currentDay}/${inbox.currentMonth}/${inbox.currentYear}"
+                    inbox.items.add(
+                        0,
+                        CareerNewsItem(
+                            id = inbox.nextNewsId++,
+                            typeCode = "MATCH_SUSPENSION",
+                            category = NewsCategory.INJURIES_BANS,
+                            sender = "Ban Kỷ luật Giải đấu",
+                            title = "Án treo giò sau trận gặp ${bundle.awayClubName}",
+                            body = "Các cầu thủ sau sẽ bị treo giò ở trận đấu kế tiếp do thẻ phạt: ${newlySuspendedNames.joinToString(", ")}.",
+                            dateEpochDay = epoch,
+                            dateLabelVi = dateLbl,
+                            slice = TimeSlice.EVENING,
+                            importance = 2,
+                            responseLevel = ResponseLevel.INFO,
+                            relatedClubId = bundle.homeClubId,
+                            isRead = false
+                        )
+                    )
+                }
             }
             if (inbox.items.size != prevCount) {
                 nStore.save(inbox)

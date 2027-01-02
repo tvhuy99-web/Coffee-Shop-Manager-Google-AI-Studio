@@ -106,6 +106,40 @@ class PlayerStateStore(context: Context, careerId: String) {
         prefs.edit().putInt("compare_2", playerId).apply()
     }
 
+    fun getSuspendedMatches(playerId: Int): Int = prefs.getInt("susp_matches_$playerId", 0).coerceAtLeast(0)
+
+    fun addSuspensionMatches(playerId: Int, matches: Int) {
+        if (playerId <= 0 || matches <= 0) return
+        val next = (getSuspendedMatches(playerId) + matches).coerceAtMost(6)
+        val s = getSet("suspended_ids").toMutableSet()
+        s.add(playerId.toString())
+        prefs.edit()
+            .putInt("susp_matches_$playerId", next)
+            .putStringSet("suspended_ids", s)
+            .apply()
+    }
+
+    fun decrementSuspensionMatch(playerId: Int) {
+        if (playerId <= 0) return
+        val cur = getSuspendedMatches(playerId)
+        if (cur <= 0) return
+        val next = (cur - 1).coerceAtLeast(0)
+        val editor = prefs.edit().putInt("susp_matches_$playerId", next)
+        if (next == 0) {
+            val s = getSet("suspended_ids").toMutableSet()
+            s.remove(playerId.toString())
+            editor.putStringSet("suspended_ids", s)
+        }
+        editor.apply()
+    }
+
+    fun getAllSuspendedPlayerIds(): Set<Int> {
+        return getSet("suspended_ids")
+            .mapNotNull { it.toIntOrNull() }
+            .filter { getSuspendedMatches(it) > 0 }
+            .toSet()
+    }
+
     private fun getSet(key: String): Set<String> {
         return prefs.getStringSet(key, emptySet())?.toSet() ?: emptySet()
     }

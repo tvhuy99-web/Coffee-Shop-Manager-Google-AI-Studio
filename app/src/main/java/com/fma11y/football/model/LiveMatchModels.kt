@@ -17,7 +17,10 @@ data class LivePlayerState(
     var sentOff: Boolean = false,
     var injured: Boolean = false,
     var onPitch: Boolean = true,
-    var subbedOff: Boolean = false
+    var subbedOff: Boolean = false,
+    var distanceM: Double = 0.0,
+    var moraleDelta: Int = 0,
+    var suspendedNextMatch: Boolean = false
 )
 
 data class LiveTeamStats(
