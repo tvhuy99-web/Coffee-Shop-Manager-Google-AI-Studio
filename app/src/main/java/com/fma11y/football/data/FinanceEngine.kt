@@ -52,7 +52,15 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
     private fun stateKey(clubId: Int): String = "finance_state_$clubId"
 
     fun loadState(clubId: Int): ClubFinanceState {
-        val raw = if (clubId > 0) prefs.getString(stateKey(clubId), null) else null
+        val raw = if (clubId > 0) {
+            if (careerId.isNotBlank()) {
+                CareerWorldDb.getClubFinanceJson(context, careerId, clubId)
+            } else {
+                prefs.getString(stateKey(clubId), null)
+            }
+        } else {
+            null
+        }
         val st = if (!raw.isNullOrBlank()) {
             runCatching { ClubFinanceState.fromJson(JSONObject(raw)) }.getOrNull() ?: ClubFinanceState()
         } else {
@@ -60,10 +68,10 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
         }
         if (!st.initialized && clubId > 0) {
             WorldCatalog.ensureLoaded(context)
-            val trState = transferEngine.loadState(clubId)
+            val clubBudgetM = WorldCatalog.clubById("c_$clubId")?.transferBudgetGbpMillions ?: 2.0
+            val baseTransfer = (clubBudgetM * 1_000_000.0).roundToLong().coerceAtLeast(250_000L)
             val wages = computeWageBreakdown(clubId)
             val (rep, _) = PlayerDatabase.getClubMeta(context, clubId)
-            val baseTransfer = trState.userBudgetGbp.coerceAtLeast(250_000L)
             st.balanceGbp = (baseTransfer * 2L + rep.toLong() * 1_800L).coerceAtLeast(600_000L)
             st.wageBudgetWeeklyGbp = (wages.totalClubWeeklyGbp * 1.12).roundToLong().coerceAtLeast(15_000L)
             st.transferRevenueRetainedPct = when {
@@ -79,7 +87,12 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
 
     fun saveState(state: ClubFinanceState, clubId: Int) {
         if (clubId <= 0) return
-        prefs.edit().putString(stateKey(clubId), state.toJson().toString()).apply()
+        val json = state.toJson().toString()
+        if (careerId.isNotBlank()) {
+            CareerWorldDb.saveClubFinanceJson(context, careerId, clubId, json)
+        } else {
+            prefs.edit().putString(stateKey(clubId), json).apply()
+        }
     }
 
     fun getTransferBudgetGbp(clubId: Int): Long {
@@ -462,5 +475,81 @@ class FinanceEngine(private val context: Context, private val careerId: String) 
         )
         inboxState.items.add(0, item)
         return true
+    }
+
+    fun runDailyWorldFinanceTick(
+        loadedClubIds: List<Int>,
+        userClubId: Int,
+        currentYear: Int,
+        currentMonth: Int,
+        currentDay: Int,
+        currentEpochDay: Int,
+        inboxState: CareerInboxState
+    ): Int {
+        var settled = 0
+        if (runDailyFinanceTick(userClubId, currentYear, currentMonth, currentDay, currentEpochDay, inboxState)) {
+            settled++
+        }
+        if (currentDay !in 1..7 || loadedClubIds.isEmpty()) return settled
+
+        val rules = loadRules(context)
+        val maintPerLvl = rules.optLong("monthlyMaintenancePerFacilityLevel", 24_000L)
+        val trState = transferEngine.loadState(userClubId)
+        var trDirty = false
+
+        for (cid in loadedClubIds) {
+            if (cid <= 0 || cid == userClubId) continue
+            if ((cid % 7) + 1 != currentDay) continue
+            val fin = loadState(cid)
+            if (fin.lastMonthlyReportEpoch >= currentEpochDay - 20) continue
+
+            val wages = computeWageBreakdown(cid)
+            val (tv, sponsor) = estimateMonthlyTvAndSponsor(cid, currentMonth)
+            val (_, facility) = PlayerDatabase.getClubMeta(context, cid)
+            val maint = facility.toLong() * maintPerLvl
+            val playerWagesMonth = (wages.totalPlayerWeeklyGbp * 4.33).roundToLong()
+            val staffWagesMonth = (wages.staffWeeklyGbp * 4.33).roundToLong()
+
+            val entry = MonthlyLedgerEntry(
+                year = currentYear,
+                month = currentMonth,
+                gateReceiptsGbp = fin.currentMonthGateGbp,
+                tvRightsGbp = tv,
+                sponsorshipGbp = sponsor,
+                transferSalesGbp = fin.currentMonthSalesGbp,
+                prizeMoneyGbp = fin.currentMonthPrizeGbp,
+                playerWagesGbp = playerWagesMonth,
+                staffWagesGbp = staffWagesMonth + fin.currentMonthStaffCompGbp,
+                maintenanceGbp = maint,
+                transferSpendGbp = fin.currentMonthSpendGbp
+            )
+            fin.balanceGbp += (tv + sponsor) - (playerWagesMonth + staffWagesMonth + maint)
+            fin.currentMonthGateGbp = 0L
+            fin.currentMonthSalesGbp = 0L
+            fin.currentMonthSpendGbp = 0L
+            fin.currentMonthPrizeGbp = 0L
+            fin.currentMonthStaffCompGbp = 0L
+            fin.lastMonthlyReportEpoch = currentEpochDay
+            fin.ledger.add(0, entry)
+            while (fin.ledger.size > 12) fin.ledger.removeAt(fin.ledger.lastIndex)
+
+            if (fin.balanceGbp < 0L) {
+                fin.transferRevenueRetainedPct = (fin.transferRevenueRetainedPct - 5).coerceAtLeast(35)
+                val tightened = (fin.balanceGbp.coerceAtLeast(0L) / 4L).coerceAtLeast(150_000L)
+                trState.aiClubBudgetsGbp[cid] = minOf(transferEngine.getAiClubBudgetGbp(trState, cid), tightened)
+                trDirty = true
+            } else if (fin.balanceGbp > 10_000_000L) {
+                val capBudget = (fin.balanceGbp * 35L) / 100L
+                val curBudget = transferEngine.getAiClubBudgetGbp(trState, cid)
+                if (curBudget < capBudget / 2L) {
+                    trState.aiClubBudgetsGbp[cid] = (curBudget + (capBudget - curBudget) / 4L)
+                    trDirty = true
+                }
+            }
+            saveState(fin, cid)
+            settled++
+        }
+        if (trDirty) transferEngine.saveState(trState)
+        return settled
     }
 }

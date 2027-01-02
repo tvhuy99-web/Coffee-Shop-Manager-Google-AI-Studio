@@ -20,7 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.fma11y.football.model.StaffSummary
 
-class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 7) {
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 8) {
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         runCatching { db.enableWriteAheadLogging() }
@@ -271,6 +271,26 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_attended_epoch ON attended_fixtures(epoch_day)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS club_finances (
+                club_id INTEGER PRIMARY KEY,
+                state_json TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS ai_transfer_listings (
+                person_id INTEGER PRIMARY KEY,
+                club_id INTEGER NOT NULL,
+                listing_type TEXT NOT NULL,
+                asking_price_gbp INTEGER NOT NULL DEFAULT 0,
+                listed_epoch_day INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ai_listings_type ON ai_transfer_listings(listing_type, club_id)")
 
 
 
@@ -326,6 +346,14 @@ data class AttendedFixtureRecord(
     val competitionLabel: String = "",
     val knockout: Boolean = false,
     val matchSeed: Long = 0L
+)
+
+data class AiTransferListingRow(
+    val personId: Int,
+    val clubId: Int,
+    val listingType: String,
+    val askingPriceGbp: Int,
+    val listedEpochDay: Int
 )
 
 object CareerWorldDb {
@@ -1877,6 +1905,81 @@ object CareerWorldDb {
                         competitionLabel = c.getString(9),
                         knockout = c.getInt(10) != 0,
                         matchSeed = c.getLong(11)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun saveClubFinanceJson(context: Context, careerId: String, clubId: Int, stateJson: String) {
+        if (careerId.isBlank() || clubId <= 0) return
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            "INSERT OR REPLACE INTO club_finances (club_id, state_json) VALUES (?, ?)",
+            arrayOf(clubId, stateJson)
+        )
+    }
+
+    fun getClubFinanceJson(context: Context, careerId: String, clubId: Int): String? {
+        if (careerId.isBlank() || clubId <= 0) return null
+        val db = getWritableDb(context, careerId)
+        db.rawQuery("SELECT state_json FROM club_finances WHERE club_id = ? LIMIT 1", arrayOf(clubId.toString())).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
+
+    fun upsertAiTransferListing(
+        context: Context,
+        careerId: String,
+        personId: Int,
+        clubId: Int,
+        listingType: String,
+        askingPriceGbp: Int,
+        listedEpochDay: Int
+    ) {
+        if (careerId.isBlank() || personId <= 0 || clubId <= 0) return
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO ai_transfer_listings (
+                person_id, club_id, listing_type, asking_price_gbp, listed_epoch_day
+            ) VALUES (?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(personId, clubId, listingType, askingPriceGbp.coerceAtLeast(0), listedEpochDay)
+        )
+    }
+
+    fun removeAiTransferListing(context: Context, careerId: String, personId: Int) {
+        if (careerId.isBlank() || personId <= 0) return
+        val db = getWritableDb(context, careerId)
+        db.execSQL("DELETE FROM ai_transfer_listings WHERE person_id = ?", arrayOf(personId))
+    }
+
+    fun getAiTransferListings(
+        context: Context,
+        careerId: String,
+        listingType: String? = null,
+        limit: Int = 80
+    ): List<AiTransferListingRow> {
+        if (careerId.isBlank()) return emptyList()
+        val db = getWritableDb(context, careerId)
+        val out = mutableListOf<AiTransferListingRow>()
+        val sql = if (listingType.isNullOrBlank()) {
+            "SELECT person_id, club_id, listing_type, asking_price_gbp, listed_epoch_day FROM ai_transfer_listings ORDER BY listed_epoch_day DESC LIMIT ?"
+        } else {
+            "SELECT person_id, club_id, listing_type, asking_price_gbp, listed_epoch_day FROM ai_transfer_listings WHERE listing_type = ? ORDER BY listed_epoch_day DESC LIMIT ?"
+        }
+        val args = if (listingType.isNullOrBlank()) arrayOf(limit.toString()) else arrayOf(listingType, limit.toString())
+        db.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    AiTransferListingRow(
+                        personId = c.getInt(0),
+                        clubId = c.getInt(1),
+                        listingType = c.getString(2),
+                        askingPriceGbp = c.getInt(3),
+                        listedEpochDay = c.getInt(4)
                     )
                 )
             }

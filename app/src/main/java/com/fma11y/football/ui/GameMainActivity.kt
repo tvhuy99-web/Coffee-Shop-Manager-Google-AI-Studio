@@ -1324,14 +1324,29 @@ Lý do dừng: $stopReason"
         )
 
         val userDivId = userSeasonState?.divisionId ?: resolveUserDivisionId()
-        TransferAiEngine(this, career?.id ?: "").runDailyAiMarketTick(
+        val loadedDivIds = career?.activeDivisions(userDivId)?.map { it.id }.orEmpty().ifEmpty { listOf(userDivId) }
+        val loadedClubIds = loadedDivIds
+            .flatMap { WorldCatalog.clubsForDivision(it) }
+            .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
+            .distinct()
+            .filter { it > 0 }
+        val transferEngine = TransferAiEngine(this, career?.id ?: "")
+        transferEngine.runDailyAiMarketTick(
             userClubId = clubId,
             userDivisionId = userDivId,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,
             currentEpochDay = epoch,
-            inboxState = inboxState
+            inboxState = inboxState,
+            loadedDivisionIds = loadedDivIds
+        )
+        transferEngine.runDailyAiContractRenewals(
+            loadedDivisionIds = loadedDivIds,
+            userClubId = clubId,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentEpochDay = epoch
         )
         val aiBrain = AiBrainEngine(this, career?.id ?: "")
         aiBrain.runDailyAiClubGovernanceTick(
@@ -1362,7 +1377,8 @@ Lý do dừng: $stopReason"
             inboxState = inboxState
         )
         val finEngine = FinanceEngine(this, career?.id ?: "")
-        finEngine.runDailyFinanceTick(
+        finEngine.runDailyWorldFinanceTick(
+            loadedClubIds = loadedClubIds,
             userClubId = clubId,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,

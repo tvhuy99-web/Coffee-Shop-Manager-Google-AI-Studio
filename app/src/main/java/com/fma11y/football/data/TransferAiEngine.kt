@@ -474,6 +474,7 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
         )
         playerState.setActiveOfferLabel(offer.playerId, "")
         playerState.setTransferStatus(offer.playerId, "Không rao bán")
+        CareerWorldDb.removeAiTransferListing(context, careerId, offer.playerId)
 
         if (!offer.isBosman && !offer.isLoan) {
             val upfront = offer.upfrontFeeGbp.toLong().coerceAtLeast(0L)
@@ -503,12 +504,13 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
                 }
             }
 
-            // Buyer accounting
+            // Buyer accounting (symmetric for user and AI clubs)
             if (offer.toClubId == userClubId) {
                 state.userBudgetGbp = (state.userBudgetGbp - totalCommitment).coerceAtLeast(0L)
                 if (upfront > 0L) finEngine.recordTransferSpend(userClubId, upfront)
             } else if (offer.toClubId > 0 && totalCommitment > 0L) {
                 adjustAiClubBudgetGbp(state, offer.toClubId, -totalCommitment)
+                if (upfront > 0L) finEngine.recordTransferSpend(offer.toClubId, upfront)
             }
 
             // Seller accounting
@@ -520,7 +522,9 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
                     state.userBudgetGbp += (netUpfrontSeller * retainedPct) / 100L
                 }
             } else if (offer.fromClubId > 0 && netUpfrontSeller > 0L) {
-                adjustAiClubBudgetGbp(state, offer.fromClubId, (netUpfrontSeller * 70L) / 100L)
+                val aiRetainedPct = finEngine.loadState(offer.fromClubId).transferRevenueRetainedPct.coerceIn(10, 100)
+                finEngine.recordTransferSale(offer.fromClubId, netUpfrontSeller)
+                adjustAiClubBudgetGbp(state, offer.fromClubId, (netUpfrontSeller * aiRetainedPct) / 100L)
             }
 
             // Persist installment schedule (12 monthly installments)
@@ -680,6 +684,143 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
             .take(limit)
     }
 
+    private fun refreshAiClubListings(
+        clubId: Int,
+        currentYear: Int,
+        currentMonth: Int,
+        currentEpochDay: Int
+    ) {
+        if (clubId <= 0 || careerId.isBlank()) return
+        val squad = PlayerDatabase.getSquadForClubByTier(context, clubId, CareerWorldDb.TIER_FIRST)
+            .filterNot { playerState.isReleased(it.id) }
+        if (squad.size <= 19) return
+
+        val byCaDesc = squad.sortedByDescending { it.ca }
+        val topCoreIds = byCaDesc.take(16).map { it.id }.toSet()
+
+        // 1. Proactively loan-list high-PA youngsters outside the top 16
+        val loanCandidates = byCaDesc.filter { p ->
+            val age = currentYear - p.birthYear
+            p.id !in topCoreIds && age in 18..21 && (p.pa - p.ca) >= 16
+        }.take(2)
+        for (p in loanCandidates) {
+            CareerWorldDb.upsertAiTransferListing(
+                context = context,
+                careerId = careerId,
+                personId = p.id,
+                clubId = clubId,
+                listingType = "LOAN",
+                askingPriceGbp = 0,
+                listedEpochDay = currentEpochDay
+            )
+        }
+
+        // 2. Proactively transfer-list surplus / aging bench players when squad > 24
+        if (squad.size > 24) {
+            val surplus = byCaDesc.drop(20).filter { p ->
+                val age = currentYear - p.birthYear
+                age >= 26 && (p.pa - p.ca) < 12
+            }.take(2)
+            for (p in surplus) {
+                val fair = computeFairValuation(p, currentYear, currentMonth).fairFeeGbp
+                val discounted = (fair * 0.72).roundToInt().coerceAtLeast(50_000)
+                CareerWorldDb.upsertAiTransferListing(
+                    context = context,
+                    careerId = careerId,
+                    personId = p.id,
+                    clubId = clubId,
+                    listingType = "TRANSFER",
+                    askingPriceGbp = discounted,
+                    listedEpochDay = currentEpochDay
+                )
+            }
+        }
+    }
+
+    fun runDailyAiContractRenewals(
+        loadedDivisionIds: List<String>,
+        userClubId: Int,
+        currentYear: Int,
+        currentMonth: Int,
+        currentEpochDay: Int
+    ): Int {
+        if (careerId.isBlank()) return 0
+        WorldCatalog.ensureLoaded(context)
+        val allClubs = loadedDivisionIds
+            .flatMap { WorldCatalog.clubsForDivision(it) }
+            .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
+            .distinct()
+            .filter { it > 0 && it != userClubId }
+        if (allClubs.isEmpty()) return 0
+
+        val activeToday = allClubs.filter { (it + currentEpochDay) % 14 == 0 }.take(12)
+        if (activeToday.isEmpty()) return 0
+
+        val finEngine = FinanceEngine(context, careerId)
+        var renewedCount = 0
+
+        for (cid in activeToday) {
+            val squad = PlayerDatabase.getSquadForClubByTier(context, cid, CareerWorldDb.TIER_FIRST)
+                .filterNot { playerState.isReleased(it.id) }
+            if (squad.isEmpty()) continue
+            val avgCa = squad.map { it.ca }.average()
+            val fin = finEngine.loadState(cid)
+            val wages = finEngine.computeWageBreakdown(cid)
+            var spareWeekly = (fin.wageBudgetWeeklyGbp - wages.totalClubWeeklyGbp).coerceAtLeast(0L)
+
+            val expiring = squad.filter { p ->
+                val endYear = CareerWorldDb.getPersonOverride(p.id)?.contractEnd?.take(4)?.toIntOrNull()
+                    ?: CareerWorldDb.getGeneratedContractEnd(p.id).take(4).toIntOrNull()
+                    ?: (currentYear + 2)
+                endYear <= currentYear + 1
+            }.sortedByDescending { it.ca }.take(3)
+
+            for (p in expiring) {
+                val age = currentYear - p.birthYear
+                val isKeyOrProspect = p.ca >= (avgCa - 5.0) || (age <= 22 && p.pa >= (avgCa + 8.0))
+                if (isKeyOrProspect && age <= 33) {
+                    val targetWage = expectedWeeklyWage(p, cid).coerceAtLeast(p.wage)
+                    val wageIncrease = (targetWage - p.wage).coerceAtLeast(0).toLong()
+                    if (wageIncrease <= spareWeekly + (fin.wageBudgetWeeklyGbp / 12L)) {
+                        val extYears = when {
+                            age <= 25 -> 4
+                            age <= 29 -> 3
+                            else -> 2
+                        }
+                        val newEnd = "${currentYear + extYears}-06-30"
+                        CareerWorldDb.applyPlayerTransfer(
+                            context = context,
+                            careerId = careerId,
+                            personId = p.id,
+                            newClubId = cid,
+                            newCa = p.ca,
+                            newPa = p.pa,
+                            newWage = targetWage,
+                            newValue = p.valueGbp.coerceAtLeast(50_000),
+                            newContractEnd = newEnd,
+                            newTier = CareerWorldDb.TIER_FIRST
+                        )
+                        CareerWorldDb.removeAiTransferListing(context, careerId, p.id)
+                        spareWeekly = (spareWeekly - wageIncrease).coerceAtLeast(0L)
+                        renewedCount++
+                        continue
+                    }
+                }
+                val fair = computeFairValuation(p, currentYear, currentMonth).fairFeeGbp
+                CareerWorldDb.upsertAiTransferListing(
+                    context = context,
+                    careerId = careerId,
+                    personId = p.id,
+                    clubId = cid,
+                    listingType = "TRANSFER",
+                    askingPriceGbp = (fair * 0.55).roundToInt().coerceAtLeast(25_000),
+                    listedEpochDay = currentEpochDay
+                )
+            }
+        }
+        return renewedCount
+    }
+
     fun runDailyAiMarketTick(
         userClubId: Int,
         userDivisionId: String,
@@ -687,68 +828,102 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
         currentMonth: Int,
         currentDay: Int,
         currentEpochDay: Int,
-        inboxState: CareerInboxState
+        inboxState: CareerInboxState,
+        loadedDivisionIds: List<String> = emptyList()
     ): Int {
         if (!isTransferWindowOpen(currentMonth, currentDay)) return 0
         WorldCatalog.ensureLoaded(context)
         val state = loadState(userClubId)
-        val divClubs = WorldCatalog.clubsForDivision(userDivisionId)
+        val effectiveDivs = if (loadedDivisionIds.isNotEmpty()) loadedDivisionIds else listOf(userDivisionId)
+        val allLoadedClubs = effectiveDivs
+            .flatMap { WorldCatalog.clubsForDivision(it) }
             .mapNotNull { c -> c.id.removePrefix("c_").toIntOrNull()?.let { it to c.name } }
+            .distinctBy { it.first }
             .filter { it.first > 0 && it.first != userClubId }
-        if (divClubs.isEmpty()) return 0
+        if (allLoadedClubs.isEmpty()) return 0
 
         val rng = Random(careerId.hashCode().toLong() * 131L + currentEpochDay.toLong())
-        val activeToday = if (isDeadlineDay(currentMonth, currentDay)) {
-            divClubs.shuffled(rng).take(6)
+        val deadline = isDeadlineDay(currentMonth, currentDay)
+        val activeToday = if (deadline) {
+            allLoadedClubs.shuffled(rng).take(28)
         } else {
-            divClubs.filter { (it.first + currentEpochDay) % 7 == 0 }.take(2)
+            allLoadedClubs.filter { (it.first + currentEpochDay) % 7 == 0 }.take(14)
         }
+        if (activeToday.isEmpty()) return 0
 
         val dateLabel = CalendarDataRepository.epochDayToDateLabelVi(currentEpochDay)
         val userShortlist = playerState.getShortlistIds()
         val sellerSquadSizeCache = mutableMapOf<Int, Int>()
+        val activeListings = CareerWorldDb.getAiTransferListings(context, careerId, null, 80)
+        val listingByPlayerId = activeListings.associateBy { it.personId }
+        val listedPlayers = if (activeListings.isNotEmpty()) {
+            PlayerDatabase.getPlayersByIds(context, activeListings.map { it.personId })
+        } else {
+            emptyList()
+        }
+        val baseMarketPool = (
+            listedPlayers +
+                PlayerDatabase.getFreeAndExpiringPlayers(context, currentYear + 1, 24) +
+                PlayerDatabase.getWorldWonderkids(context, -1, currentYear - 22, 18) +
+                PlayerDatabase.getTopWorldStars(context, -1, 18)
+            ).distinctBy { it.id }
+
         var completedCount = 0
 
         for ((buyerId, buyerName) in activeToday) {
+            refreshAiClubListings(buyerId, currentYear, currentMonth, currentEpochDay)
             val gap = analyzeSquadGaps(buyerId, currentYear)
             val topGap = gap.gaps.firstOrNull() ?: continue
-            if (topGap.urgencyScore < 18 && !isDeadlineDay(currentMonth, currentDay)) continue
+            if (topGap.urgencyScore < 16 && !deadline) continue
 
             val buyerBudget = getAiClubBudgetGbp(state, buyerId).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            val candidatePool = (
-                PlayerDatabase.getFreeAndExpiringPlayers(context, currentYear + 1, 18) +
-                    PlayerDatabase.getWorldWonderkids(context, buyerId, currentYear - 22, 14) +
-                    PlayerDatabase.getTopWorldStars(context, buyerId, 14)
-                ).distinctBy { it.id }
-                .filter { p ->
-                    if (p.clubId == buyerId || playerState.isReleased(p.id)) return@filter false
-                    if (posBucket(p.positionLabelVi) != topGap.bucket) return@filter false
-                    if (p.ca < (gap.avgFirstTeamCa - 14).roundToInt()) return@filter false
-                    if (p.clubId > 0 && p.clubId != userClubId) {
-                        val squadSize = sellerSquadSizeCache.getOrPut(p.clubId) {
-                            PlayerDatabase.getSquadForClubByTier(context, p.clubId, CareerWorldDb.TIER_FIRST)
-                                .count { !playerState.isReleased(it.id) }
-                        }
-                        if (squadSize <= 18) return@filter false
+            val (buyerRep, _) = PlayerDatabase.getClubMeta(context, buyerId)
+
+            val candidatePool = baseMarketPool.filter { p ->
+                if (p.clubId == buyerId || playerState.isReleased(p.id)) return@filter false
+                if (posBucket(p.positionLabelVi) != topGap.bucket) return@filter false
+                if (p.ca < (gap.avgFirstTeamCa - 14).roundToInt()) return@filter false
+                if (p.clubId > 0 && p.clubId != userClubId) {
+                    val squadSize = sellerSquadSizeCache.getOrPut(p.clubId) {
+                        PlayerDatabase.getSquadForClubByTier(context, p.clubId, CareerWorldDb.TIER_FIRST)
+                            .count { !playerState.isReleased(it.id) }
                     }
-                    true
+                    if (squadSize <= 18) return@filter false
                 }
+                true
+            }
             if (candidatePool.isEmpty()) continue
             val target = candidatePool[rng.nextInt(candidatePool.size)]
+            val listing = listingByPlayerId[target.id]
             val valInfo = computeFairValuation(target, currentYear, currentMonth)
+            val askingFee = when {
+                valInfo.isBosmanEligible -> 0
+                listing != null && listing.listingType == "TRANSFER" && listing.askingPriceGbp > 0 ->
+                    minOf(valInfo.fairFeeGbp, listing.askingPriceGbp)
+                else -> valInfo.fairFeeGbp
+            }
 
-            if (!valInfo.isBosmanEligible && valInfo.fairFeeGbp > buyerBudget) continue
+            val targetAge = currentYear - target.birthYear
+            val (sellerRep, _) = if (target.clubId > 0) PlayerDatabase.getClubMeta(context, target.clubId) else (0 to 10)
+            val shouldLoan = target.clubId > 0 &&
+                target.clubId != userClubId &&
+                (
+                    listing?.listingType == "LOAN" ||
+                        (!valInfo.isBosmanEligible && askingFee > buyerBudget && targetAge <= 22 && sellerRep > buyerRep)
+                    )
+
+            if (!shouldLoan && !valInfo.isBosmanEligible && askingFee > buyerBudget) continue
 
             if (target.clubId == userClubId) {
                 val alreadyPending = state.offers.any { it.playerId == target.id && it.toClubId == buyerId && it.status == TransferOfferStatus.PENDING_CLUB }
                 if (!alreadyPending) {
-                    val offerFee = if (valInfo.isBosmanEligible) 0 else (valInfo.fairFeeGbp * (0.92 + rng.nextDouble() * 0.18)).roundToInt().coerceAtMost(buyerBudget)
+                    val offerFee = if (valInfo.isBosmanEligible) 0 else (askingFee * (0.92 + rng.nextDouble() * 0.18)).roundToInt().coerceAtMost(buyerBudget)
                     val incoming = TransferOffer(
                         id = UUID.randomUUID().toString(),
                         playerId = target.id,
                         playerName = target.displayName,
                         positionVi = target.positionLabelVi,
-                        age = currentYear - target.birthYear,
+                        age = targetAge,
                         ca = target.ca,
                         pa = target.pa,
                         fromClubId = userClubId,
@@ -804,7 +979,7 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
                         category = NewsCategory.TRANSFERS,
                         sender = "Trưởng bộ phận Tuyển trạch",
                         title = "Cảnh báo tranh mua: $buyerName nhắm tới ${target.displayName}",
-                        body = "Cầu thủ trong danh sách Theo dõi của bạn là ${target.displayName} (${WorldCatalog.clubNameByIntId(target.clubId)}) vừa nhận được lời đề nghị từ $buyerName với giá khoảng ${formatGbp(valInfo.fairFeeGbp)}. Bạn nên mở hồ sơ cầu thủ ngay nếu muốn tranh mua!",
+                        body = "Cầu thủ trong danh sách Theo dõi của bạn là ${target.displayName} (${WorldCatalog.clubNameByIntId(target.clubId)}) vừa nhận được lời đề nghị ${if (shouldLoan) "mượn" else "mua với giá khoảng ${formatGbp(askingFee)}"} từ $buyerName. Bạn nên mở hồ sơ cầu thủ ngay nếu muốn tranh mua!",
                         dateEpochDay = currentEpochDay,
                         dateLabelVi = dateLabel,
                         slice = TimeSlice.MORNING,
@@ -818,27 +993,28 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
                 )
             }
 
-            val fee = if (valInfo.isBosmanEligible) 0 else valInfo.fairFeeGbp
+            val fee = if (shouldLoan || valInfo.isBosmanEligible) 0 else askingFee
             val aiOffer = TransferOffer(
                 id = UUID.randomUUID().toString(),
                 playerId = target.id,
                 playerName = target.displayName,
                 positionVi = target.positionLabelVi,
-                age = currentYear - target.birthYear,
+                age = targetAge,
                 ca = target.ca,
                 pa = target.pa,
                 fromClubId = target.clubId,
                 fromClubName = if (target.clubId > 0) WorldCatalog.clubNameByIntId(target.clubId) else "Cầu thủ tự do",
                 toClubId = buyerId,
                 toClubName = buyerName,
-                isLoan = false,
-                isBosman = valInfo.isBosmanEligible,
+                isLoan = shouldLoan,
+                isBosman = !shouldLoan && valInfo.isBosmanEligible,
                 upfrontFeeGbp = fee,
                 installmentFeeGbp = 0,
                 sellOnPct = 0,
+                loanWagePct = if (shouldLoan) 70 else 0,
                 npvFeeGbp = fee,
                 proposedWageWeekly = expectedWeeklyWage(target, buyerId),
-                proposedContractYears = 3,
+                proposedContractYears = if (shouldLoan) 1 else 3,
                 promisedRoleVi = "Đá chính",
                 status = TransferOfferStatus.COMPLETED,
                 createdEpochDay = currentEpochDay,
