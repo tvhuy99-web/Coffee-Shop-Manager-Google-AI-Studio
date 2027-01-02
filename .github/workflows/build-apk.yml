@@ -35,7 +35,7 @@ jobs:
         run: cargo test --workspace --locked
       - name: Print Stage 4 100-match position-profile calibration table
         working-directory: rust
-        run: cargo test --package football_match_engine --locked stage4_100_match_calibration_and_per_player_position_profiles -- --nocapture
+        run: cargo test --package match_engine --locked stage4_100_match_calibration_and_per_player_position_profiles -- --nocapture
 
   build:
     needs: [kotlin-check, rust-check]

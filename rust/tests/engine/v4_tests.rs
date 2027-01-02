@@ -15,6 +15,7 @@ use crate::v4::spatial::{
     PITCH_LENGTH_M, PITCH_WIDTH_M,
 };
 use crate::v4::rules::{RulesetConfig, TimingModelConfig};
+use crate::v4::stats::validate_summary;
 use crate::v4::{ENGINE_PROTOCOL_VERSION_V4, ENGINE_VERSION_V4, HALF_MS_V4, REGULATION_SECONDS_V4};
 
 pub(super) fn make_v4_team_with_attrs<F>(prefix: &str, team_id: &str, mut attr_fn: F) -> TeamMatchSnapshotV4
