@@ -42,14 +42,28 @@ impl MatchSessionV4 {
                 attrs.physical.stamina,
                 attrs.physical.natural_fitness,
             );
-            let p_stats = &mut self.state.players[idx].stats;
-            p_stats.seconds_played += dt_sec;
+            let p = &mut self.state.players[idx];
+            p.stats.seconds_played += dt_sec;
             if high_intensity {
-                p_stats.high_intensity_distance_m += moved_m;
+                p.stats.high_intensity_distance_m += moved_m;
             }
-            if !is_dead_ball && !is_gk && speed_mps >= 5.5 && moved_m >= 1.5 {
-                p_stats.sprint_distance_m += moved_m;
-                p_stats.sprints = p_stats.sprints.saturating_add(1);
+            if !is_dead_ball && !is_gk && speed_mps >= 5.5 {
+                p.stats.sprint_distance_m += moved_m;
+                p.sprint_decel_sec = 0.0;
+                if !p.in_sprint {
+                    p.in_sprint = true;
+                    p.stats.sprints = p.stats.sprints.saturating_add(1);
+                }
+            } else if p.in_sprint {
+                if is_dead_ball || speed_mps < 4.2 {
+                    p.sprint_decel_sec += dt_sec;
+                    if is_dead_ball || p.sprint_decel_sec >= 0.60 {
+                        p.in_sprint = false;
+                        p.sprint_decel_sec = 0.0;
+                    }
+                } else {
+                    p.sprint_decel_sec = 0.0;
+                }
             }
         }
     }

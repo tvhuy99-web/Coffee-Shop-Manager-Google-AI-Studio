@@ -132,6 +132,27 @@ pub struct PlayerRuntimeStateV4 {
     pub rating_tenths: u8,
     #[serde(default)]
     pub stats: crate::v4::player_stats::PlayerDetailedStatsV4,
+    #[serde(skip)]
+    pub in_sprint: bool,
+    #[serde(skip)]
+    pub sprint_decel_sec: f32,
+    #[serde(skip)]
+    pub last_touch_sim_ms: i64,
+}
+
+/// Authoritative record of the most recent completed pass received by a team.
+/// Shared read-only by tactical Give-and-Go AI, Key Pass tracking, and geometric VAR.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastPassReceiptV4 {
+    pub pass_id: u32,
+    pub possession_seq: u32,
+    pub passer_idx: usize,
+    pub receiver_idx: usize,
+    pub kind: crate::player_intelligence::PassKindV4,
+    pub origin: Vec2,
+    pub received_at_ms: i64,
+    pub offside_margin_m: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -167,6 +188,12 @@ pub struct TeamRuntimeStateV4 {
     pub last_passer_idx: Option<usize>,
     #[serde(default)]
     pub last_pass_time_ms: i64,
+    #[serde(default)]
+    pub pass_seq: u32,
+    #[serde(default)]
+    pub possession_seq: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_receipt: Option<LastPassReceiptV4>,
 }
 
 impl TeamRuntimeStateV4 {
@@ -199,6 +226,9 @@ impl TeamRuntimeStateV4 {
             collective: TeamCollectiveV4::default(),
             last_passer_idx: None,
             last_pass_time_ms: 0,
+            pass_seq: 0,
+            possession_seq: 0,
+            last_receipt: None,
         }
     }
 }
@@ -443,6 +473,9 @@ fn init_team_players(
             assists: 0,
             rating_tenths: 60,
             stats: Default::default(),
+            in_sprint: false,
+            sprint_decel_sec: 0.0,
+            last_touch_sim_ms: -10_000,
         });
     }
 

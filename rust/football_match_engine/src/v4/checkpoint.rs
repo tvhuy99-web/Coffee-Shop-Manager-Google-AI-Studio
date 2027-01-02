@@ -71,6 +71,10 @@ pub struct PendingFlightSnapshotV4 {
     pub(crate) pass_contact_motion: Option<crate::v4::interaction::PassContactMotion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) offside_at_launch: Vec<String>,
+    #[serde(default)]
+    pub(crate) launch_origin: crate::v4::spatial::Vec2,
+    #[serde(default)]
+    pub(crate) launch_offside_margin_m: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

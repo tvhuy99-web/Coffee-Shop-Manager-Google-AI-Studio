@@ -102,15 +102,21 @@ pub fn audit_result(result: &MatchResultV4) -> Result<(), String> {
             ("HOME", &d.home, &result.summary.home),
             ("AWAY", &d.away, &result.summary.away),
         ] {
-            if diagnostic.shots != summary.shots as u32
-                || diagnostic.shots_on_target != summary.shots_on_target as u32
-                || diagnostic.shots_off_target != summary.shots_off_target as u32
-                || diagnostic.shots_blocked != summary.shots_blocked as u32
-                || diagnostic.goals != summary.goals as u32
-                || diagnostic.passes_attempted != summary.passes_attempted as u32
-                || diagnostic.passes_completed != summary.passes_completed as u32
-            {
-                return Err(format!("{label}: attacking diagnostics differ from authoritative summary"));
+            let checks = [
+                ("shots", diagnostic.shots, summary.shots as u32),
+                ("shots_on_target", diagnostic.shots_on_target, summary.shots_on_target as u32),
+                ("shots_off_target", diagnostic.shots_off_target, summary.shots_off_target as u32),
+                ("shots_blocked", diagnostic.shots_blocked, summary.shots_blocked as u32),
+                ("goals", diagnostic.goals, summary.goals as u32),
+                ("passes_attempted", diagnostic.passes_attempted, summary.passes_attempted as u32),
+                ("passes_completed", diagnostic.passes_completed, summary.passes_completed as u32),
+            ];
+            for (field, diag_val, sum_val) in checks {
+                if diag_val != sum_val {
+                    return Err(format!(
+                        "{label}: attacking diagnostics differ on {field} (diag={diag_val}, summary={sum_val})"
+                    ));
+                }
             }
         }
     }

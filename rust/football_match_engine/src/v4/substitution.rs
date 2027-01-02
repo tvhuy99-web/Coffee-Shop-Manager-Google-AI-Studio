@@ -118,6 +118,9 @@ fn apply_manual_substitution_single(
         assists: 0,
         rating_tenths: 60,
         stats: Default::default(),
+        in_sprint: false,
+        sprint_decel_sec: 0.0,
+        last_touch_sim_ms: -10_000,
     });
 
     state.team_state_mut(side).substitutions_used += 1;

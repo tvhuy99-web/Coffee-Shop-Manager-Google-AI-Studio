@@ -475,9 +475,20 @@ pub fn resolve_shot_v4_des(
 
     match gk_outcome {
         GkShotOutcome::GoalConceded => {
-            // Stage 3: Core VAR tight-offside review on close-range in-box goals
-            let var_triggered = in_box && (rng.next_double() as f32) < 0.045;
-            if var_triggered && (rng.next_double() as f32) < 0.30 {
+            // Wave 2: Geometric VAR tight-offside review anchored on LastPassReceiptV4.offside_margin_m
+            let now_ms = state.des_clock.sim_time_ms;
+            let var_margin_m = state
+                .team_state(att_side)
+                .last_receipt
+                .as_ref()
+                .filter(|r| {
+                    in_box
+                        && r.receiver_idx == shooter_idx
+                        && now_ms.saturating_sub(r.received_at_ms) <= 6_500
+                        && r.offside_margin_m <= 0.85
+                })
+                .map(|r| r.offside_margin_m);
+            if let Some(margin_m) = var_margin_m.filter(|&m| m < 0.0) {
                 let goal_pos = Vec3::new(goal_center.x, goal_center.y, 1.1);
                 base_meta.scored = Some(false);
                 base_meta.outcome = Some("DISALLOWED_VAR_OFFSIDE".into());
@@ -491,6 +502,13 @@ pub fn resolve_shot_v4_des(
                     ball_pos: goal_pos,
                     metadata: base_meta,
                 });
+                let mut var_meta = EventMetadataV4 {
+                    in_box: Some(true),
+                    cause: Some("OFFSIDE_CHECK".into()),
+                    outcome: Some("GOAL_DISALLOWED_OFFSIDE".into()),
+                    ..EventMetadataV4::default()
+                };
+                var_meta.extra.insert("offsideMarginM".into(), format!("{:.2}", margin_m));
                 events.push(EmittedPlayEvent {
                     kind: EventTypeV4::VarReview,
                     tier: HighlightTier::GoalKey,
@@ -499,15 +517,17 @@ pub fn resolve_shot_v4_des(
                     actor: Some(shooter_id.clone()),
                     target: None,
                     ball_pos: goal_pos,
-                    metadata: EventMetadataV4 {
-                        in_box: Some(true),
-                        cause: Some("OFFSIDE_CHECK".into()),
-                        outcome: Some("GOAL_DISALLOWED_OFFSIDE".into()),
-                        ..EventMetadataV4::default()
-                    },
+                    metadata: var_meta,
                 });
                 state.team_state_mut(att_side).offsides += 1;
                 let off_pos = Vec3::ground(shooter_pos.x, shooter_pos.y).clamp_to_pitch();
+                let mut off_meta = EventMetadataV4 {
+                    cause: Some("VAR_OFFSIDE".into()),
+                    outcome: Some("GOAL_DISALLOWED".into()),
+                    ..EventMetadataV4::default()
+                };
+                // Prevent match_telemetry & stats.rs from inferring a phantom pass from this shot-phase offside.
+                off_meta.extra.insert("passAlreadyCounted".into(), "true".into());
                 events.push(EmittedPlayEvent {
                     kind: EventTypeV4::Offside,
                     tier: HighlightTier::GoalKey,
@@ -516,11 +536,7 @@ pub fn resolve_shot_v4_des(
                     actor: Some(shooter_id),
                     target: None,
                     ball_pos: off_pos,
-                    metadata: EventMetadataV4 {
-                        cause: Some("VAR_OFFSIDE".into()),
-                        outcome: Some("GOAL_DISALLOWED".into()),
-                        ..EventMetadataV4::default()
-                    },
+                    metadata: off_meta,
                 });
                 let restart_idx = first_outfield_idx(state, def_side);
                 let restart_id = state.players[restart_idx].player_id.clone();
@@ -570,7 +586,14 @@ pub fn resolve_shot_v4_des(
                 ball_pos: goal_pos,
                 metadata: base_meta.clone(),
             });
-            if var_triggered {
+            if let Some(margin_m) = var_margin_m {
+                let mut var_meta = EventMetadataV4 {
+                    in_box: Some(true),
+                    cause: Some("OFFSIDE_CHECK".into()),
+                    outcome: Some("GOAL_CONFIRMED".into()),
+                    ..EventMetadataV4::default()
+                };
+                var_meta.extra.insert("offsideMarginM".into(), format!("{:.2}", margin_m));
                 events.push(EmittedPlayEvent {
                     kind: EventTypeV4::VarReview,
                     tier: HighlightTier::GoalKey,
@@ -579,12 +602,7 @@ pub fn resolve_shot_v4_des(
                     actor: Some(shooter_id.clone()),
                     target: None,
                     ball_pos: goal_pos,
-                    metadata: EventMetadataV4 {
-                        in_box: Some(true),
-                        cause: Some("OFFSIDE_CHECK".into()),
-                        outcome: Some("GOAL_CONFIRMED".into()),
-                        ..EventMetadataV4::default()
-                    },
+                    metadata: var_meta,
                 });
             }
             events.push(EmittedPlayEvent {

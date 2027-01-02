@@ -120,6 +120,8 @@ pub struct PlayerDetailedStatsV4 {
     pub gk_claims: u16,
     pub gk_punches: u16,
     pub gk_distributions: u16,
+    #[serde(skip)]
+    pub last_key_pass_id: u32,
 }
 
 impl PlayerDetailedStatsV4 {
@@ -138,7 +140,9 @@ fn find_player_idx(state: &MatchStateV4, player_id: Option<&str>) -> Option<usiz
 }
 
 fn record_touch(state: &mut MatchStateV4, idx: usize, ball_pos: Vec3) {
+    let now_ms = state.des_clock.sim_time_ms;
     let side = state.players[idx].side;
+    state.players[idx].last_touch_sim_ms = now_ms;
     state.players[idx].stats.touches = state.players[idx].stats.touches.saturating_add(1);
     if is_in_attacking_penalty_box(side, ball_pos.xy()) {
         state.players[idx].stats.touches_in_box =
@@ -146,19 +150,30 @@ fn record_touch(state: &mut MatchStateV4, idx: usize, ball_pos: Vec3) {
     }
 }
 
-fn maybe_credit_key_pass(state: &mut MatchStateV4, att_side: TeamSideV4, shooter_idx: usize) {
-    let ts = state.team_state(att_side);
+fn record_touch_dedup(state: &mut MatchStateV4, idx: usize, ball_pos: Vec3) {
     let now_ms = state.des_clock.sim_time_ms;
-    if let Some(passer_idx) = ts.last_passer_idx {
-        if passer_idx != shooter_idx
-            && passer_idx < state.players.len()
-            && state.players[passer_idx].side == att_side
-            && now_ms.saturating_sub(ts.last_pass_time_ms) <= 6_500
+    if now_ms.saturating_sub(state.players[idx].last_touch_sim_ms) <= 50 {
+        return;
+    }
+    record_touch(state, idx, ball_pos);
+}
+
+/// Credits a Key Pass strictly from the read-only `LastPassReceiptV4` without ever
+/// mutating AI tactical memory (`last_passer_idx` / `last_receipt`).
+fn maybe_credit_key_pass(state: &mut MatchStateV4, att_side: TeamSideV4, shooter_idx: usize) {
+    let now_ms = state.des_clock.sim_time_ms;
+    let receipt = state.team_state(att_side).last_receipt.clone();
+    if let Some(rec) = receipt {
+        if rec.passer_idx != shooter_idx
+            && rec.receiver_idx == shooter_idx
+            && rec.passer_idx < state.players.len()
+            && state.players[rec.passer_idx].side == att_side
+            && now_ms.saturating_sub(rec.received_at_ms) <= 6_500
+            && state.players[rec.passer_idx].stats.last_key_pass_id != rec.pass_id
         {
-            state.players[passer_idx].stats.key_passes =
-                state.players[passer_idx].stats.key_passes.saturating_add(1);
-            // Consume so a quick follow-up rebound doesn't double-credit the same pass.
-            state.team_state_mut(att_side).last_passer_idx = None;
+            state.players[rec.passer_idx].stats.key_passes =
+                state.players[rec.passer_idx].stats.key_passes.saturating_add(1);
+            state.players[rec.passer_idx].stats.last_key_pass_id = rec.pass_id;
         }
     }
 }
@@ -252,7 +267,7 @@ pub fn observe_player_stats(
         }
         EventTypeV4::FirstTouch => {
             if let Some(i) = actor_idx {
-                record_touch(state, i, ball_pos);
+                record_touch_dedup(state, i, ball_pos);
                 if meta.outcome.as_deref() == Some("MISCONTROL")
                     || meta.cause.as_deref() == Some("FIRST_TOUCH_ERROR")
                 {
@@ -433,6 +448,21 @@ pub fn observe_player_stats(
             if let Some(i) = actor_idx {
                 state.players[i].stats.offsides =
                     state.players[i].stats.offsides.saturating_add(1);
+            }
+        }
+        EventTypeV4::PenaltyKick => {
+            if let Some(i) = actor_idx {
+                record_touch(state, i, ball_pos);
+                let s = &mut state.players[i].stats;
+                s.shots = s.shots.saturating_add(1);
+                s.xg += meta.xg.unwrap_or(0.78).max(0.0);
+                if meta.scored == Some(true) || meta.outcome.as_deref() == Some("SAVED") {
+                    s.shots_on_target = s.shots_on_target.saturating_add(1);
+                } else if meta.outcome.as_deref() == Some("MISSED") {
+                    s.shots_off_target = s.shots_off_target.saturating_add(1);
+                } else {
+                    s.shots_on_target = s.shots_on_target.saturating_add(1);
+                }
             }
         }
         EventTypeV4::Corner | EventTypeV4::FreeKick | EventTypeV4::ThrowIn | EventTypeV4::GoalKick => {

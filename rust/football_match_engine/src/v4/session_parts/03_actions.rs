@@ -394,7 +394,16 @@ impl MatchSessionV4 {
         match flight.action {
             FlightActionV4::Pass { passer_idx, kind, distance_m, is_one_touch } => {
                 let side = self.state.players[passer_idx].side;
-                self.complete_pass_outcome(side, passer_idx, kind, distance_m, is_one_touch, flight.outcome)
+                self.complete_pass_outcome(
+                    side,
+                    passer_idx,
+                    kind,
+                    distance_m,
+                    is_one_touch,
+                    flight.launch_origin,
+                    flight.launch_offside_margin_m,
+                    flight.outcome,
+                )
             }
             FlightActionV4::LooseRecovery { .. } => unreachable!("handled before normal flight commit"),
             FlightActionV4::Shot { shooter_idx } => {
@@ -442,6 +451,7 @@ impl MatchSessionV4 {
             outcome:crate::v4::ball_play::BallPlayOutcome{next_side:side,next_carrier_idx:idx,stoppage_seconds:0,events:Vec::new()},
             ball_after:self.state.ball.clone(),counter_delta:FlightCounterDeltaV4::between(&self.state,&self.state),
             won_corner:false,early_interaction:boundary,pass_contact_motion:motion,offside_at_launch,
+            launch_origin: Vec2::default(), launch_offside_margin_m: 10.0,
         };
         self.scheduler.schedule(at,EventPriority::PhysicsAndBoundary,CancellationScope::LivePlayOnly,
             DesEventPayload::EarlyInteractionResolved{interaction_tag:"MOVING_PASS_RECOVERY".into(),actor_id:Some(cid)})
@@ -482,11 +492,8 @@ impl MatchSessionV4 {
         if cause=="TACKLE_CONTACT_LOOSE" {
             self.diagnostics.record_tackle_loose_recovery(side==origin_side);
         }
-        if cause=="TACKLE_CONTACT_LOOSE" && side!=origin_side {
-            let avg_wr=self.team_avg_work_rate(side);
-            let ball=self.state.ball.pos;
-            let phase_events=update_tactical_phases(&mut self.state,origin_side,side,ball,0,avg_wr);
-            self.flush_play_events(phase_events,side);
+        if side != origin_side {
+            self.commit_possession_change(origin_side, side, spot);
         }
         let settle = self.input.timing_model.first_touch_settle_ms.sample_triangular(&mut self.rng, 1.0).max(150);
         self.scheduler.schedule(now.saturating_add(settle), EventPriority::BallStateTransition, CancellationScope::LivePlayOnly,
@@ -561,6 +568,29 @@ impl MatchSessionV4 {
         Ok(())
     }
 
+    /// Single authoritative live-ball possession-change handler:
+    /// clears stale pass/wall-pass memory on the losing team, advances possession_seq,
+    /// and triggers AttackingTransition / DefensiveTransition phases.
+    fn commit_possession_change(&mut self, prev_side: TeamSideV4, new_side: TeamSideV4, ball_pos: Vec3) {
+        self.possession_side = new_side;
+        if prev_side == new_side {
+            return;
+        }
+        let prev_team = self.state.team_state_mut(prev_side);
+        prev_team.last_receipt = None;
+        prev_team.last_passer_idx = None;
+        let new_team = self.state.team_state_mut(new_side);
+        new_team.possession_seq = new_team.possession_seq.saturating_add(1);
+        new_team.last_receipt = None;
+        new_team.last_passer_idx = None;
+        let avg_wr = self.team_avg_work_rate(new_side);
+        let phase_events = update_tactical_phases(&mut self.state, prev_side, new_side, ball_pos, 0, avg_wr);
+        if !phase_events.is_empty() {
+            self.flush_play_events(phase_events, new_side);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn complete_pass_outcome(
         &mut self,
         att_side: TeamSideV4,
@@ -568,28 +598,65 @@ impl MatchSessionV4 {
         kind: PassKindV4,
         distance_m: f32,
         is_one_touch: bool,
+        launch_origin: Vec2,
+        launch_offside_margin_m: f32,
         outcome: crate::v4::ball_play::BallPlayOutcome,
     ) -> Result<(), V4Error> {
         let def_side = att_side.opposite();
         let now_ms = self.state.des_clock.sim_time_ms;
         let retained = outcome.next_side == att_side;
         self.last_passer_idx = if retained { Some(passer_idx) } else { None };
-        self.possession_side = outcome.next_side;
         self.carrier_idx = outcome.next_carrier_idx;
 
         let had_offside = outcome.events.iter().any(|e| e.kind == EventTypeV4::Offside);
         let had_throw_in = outcome.events.iter().any(|e| e.kind == EventTypeV4::ThrowIn);
         let had_goal_kick = outcome.events.iter().any(|e| e.kind == EventTypeV4::GoalKick);
+        let had_corner = outcome.events.iter().any(|e| e.kind == EventTypeV4::Corner);
+        let is_dead_ball = had_offside || had_throw_in || had_goal_kick || had_corner;
         let last_pos = outcome
             .events
             .last()
             .map(|e| e.ball_pos)
             .unwrap_or(self.state.ball.pos);
 
+        if retained && !is_dead_ball && outcome.next_carrier_idx != passer_idx {
+            let att_team = self.state.team_state_mut(att_side);
+            att_team.pass_seq = att_team.pass_seq.saturating_add(1);
+            let pass_id = att_team.pass_seq;
+            let poss_seq = att_team.possession_seq;
+            att_team.last_receipt = Some(crate::v4::state::LastPassReceiptV4 {
+                pass_id,
+                possession_seq: poss_seq,
+                passer_idx,
+                receiver_idx: outcome.next_carrier_idx,
+                kind,
+                origin: launch_origin,
+                received_at_ms: now_ms,
+                offside_margin_m: launch_offside_margin_m,
+            });
+            if kind == PassKindV4::Short && distance_m <= 22.0 {
+                att_team.last_passer_idx = Some(passer_idx);
+                att_team.last_pass_time_ms = now_ms;
+            } else {
+                att_team.last_passer_idx = None;
+            }
+            self.possession_side = att_side;
+        } else if !is_dead_ball {
+            self.commit_possession_change(att_side, outcome.next_side, last_pos);
+        } else {
+            self.state.team_state_mut(att_side).last_receipt = None;
+            self.state.team_state_mut(att_side).last_passer_idx = None;
+            self.possession_side = outcome.next_side;
+        }
+
         self.flush_play_events(outcome.events, att_side);
 
         if had_offside {
             self.open_dead_ball(DeadBallKind::Offside, def_side, last_pos, false, false)?;
+            return Ok(());
+        }
+        if had_corner {
+            self.open_dead_ball(DeadBallKind::Corner, outcome.next_side, last_pos, false, false)?;
             return Ok(());
         }
         if had_throw_in {
@@ -639,6 +706,8 @@ impl MatchSessionV4 {
             won_corner: shot.won_corner, early_interaction: shot.early_interaction,
             pass_contact_motion: None,
             offside_at_launch: Vec::new(),
+            launch_origin: Vec2::default(),
+            launch_offside_margin_m: 10.0,
         };
         let payload = DesEventPayload::ShotArrival { shooter_id: self.state.players[shooter_idx].player_id.clone(), side,
             target_y_mm: 34_000, target_z_mm: 1_100 };
@@ -699,6 +768,9 @@ impl MatchSessionV4 {
                     p.on_pitch && !p.sent_off && p.side == att_side
                     && is_receiver_offside(&self.state, att_side, self.state.players[carrier_idx].pos, p.pos))
                     .map(|p| p.player_id.clone()).collect();
+                let recv_prog = attacking_progress_m(att_side, self.state.players[target_idx].pos);
+                let launch_offside_margin_m = crate::v4::ball_play::offside_reference_progress_m(&self.state, att_side, carrier_pos)
+                    .map_or(10.0, |line| line - recv_prog);
                 let flight = PendingFlightSnapshotV4 {
                     trajectory,
                     planned_arrival_ms: now.saturating_add(pass.planned_flight_ms.max(1)),
@@ -707,6 +779,8 @@ impl MatchSessionV4 {
                     outcome: pass.outcome, ball_after: resolved.ball, counter_delta: delta,
                     won_corner: false, early_interaction: pass.early_interaction,
                     pass_contact_motion, offside_at_launch,
+                    launch_origin: carrier_pos,
+                    launch_offside_margin_m,
                 };
                 let target = self.state.players[target_idx].pos;
                 let payload = DesEventPayload::BallInFlightArrival {
@@ -922,6 +996,7 @@ impl MatchSessionV4 {
             .iter()
             .any(|e| matches!(e.kind, EventTypeV4::Goal | EventTypeV4::OwnGoal));
         let had_goal_kick = shot_out.events.iter().any(|e| e.kind == EventTypeV4::GoalKick);
+        let had_offside = shot_out.events.iter().any(|e| e.kind == EventTypeV4::Offside);
         let last_pos = shot_out
             .events
             .last()
@@ -932,7 +1007,6 @@ impl MatchSessionV4 {
 
         if scored {
             shift_momentum(&mut self.state, att_side, 0.35);
-            // Strictly enter GoalCelebration lifecycle (Celebrating -> ReturningToHalf -> KickoffSetup -> ExecutingRestart).
             self.open_dead_ball(
                 DeadBallKind::GoalCelebration,
                 def_side,
@@ -940,6 +1014,11 @@ impl MatchSessionV4 {
                 false,
                 false,
             )?;
+            return Ok((def_side, shot_out.next_carrier_idx, true, 0));
+        }
+
+        if had_offside {
+            self.open_dead_ball(DeadBallKind::Offside, def_side, last_pos, false, false)?;
             return Ok((def_side, shot_out.next_carrier_idx, true, 0));
         }
 
@@ -956,6 +1035,10 @@ impl MatchSessionV4 {
         if had_goal_kick {
             self.open_dead_ball(DeadBallKind::GoalKick, def_side, last_pos, false, false)?;
             return Ok((def_side, shot_out.next_carrier_idx, true, 0));
+        }
+
+        if shot_out.next_side != att_side {
+            self.commit_possession_change(att_side, shot_out.next_side, last_pos);
         }
 
         Ok((
