@@ -126,14 +126,18 @@ class InternationalTournamentEngine(private val context: Context, private val ca
         }
         val fresh = InternationalWorldState()
         seedInitialFifaPoints(fresh)
-        if (career != null && career.roleSummary.startsWith("ĐT ")) {
-            val targetName = career.roleSummary.removePrefix("ĐT ").trim()
-            val nations = PlayerDatabase.getAllNationsMeta(context)
-            val matched = nations.firstOrNull {
-                it.nameVi.equals(targetName, ignoreCase = true) || it.name.equals(targetName, ignoreCase = true)
-            }
-            if (matched != null) {
-                fresh.userNationalTeamCode = matched.code
+        if (career != null) {
+            if (career.nationalTeamCode.isNotBlank()) {
+                fresh.userNationalTeamCode = career.nationalTeamCode.uppercase()
+            } else if (career.roleSummary.startsWith("ĐT ")) {
+                val targetName = career.roleSummary.removePrefix("ĐT ").trim()
+                val nations = PlayerDatabase.getAllNationsMeta(context)
+                val matched = nations.firstOrNull {
+                    it.nameVi.equals(targetName, ignoreCase = true) || it.name.equals(targetName, ignoreCase = true)
+                }
+                if (matched != null) {
+                    fresh.userNationalTeamCode = matched.code
+                }
             }
         }
         saveState(fresh)

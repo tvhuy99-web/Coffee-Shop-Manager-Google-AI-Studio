@@ -68,6 +68,11 @@ class PlayerProfileActivity : AppCompatActivity() {
     private var currentMonth: Int = 8
     private var currentEpochDay: Int = 0
     private var detail: PlayerDetail? = null
+    private var careerAttributeMasking: Boolean? = null
+
+    private fun isAttributeMaskingActive(): Boolean {
+        return careerAttributeMasking ?: settingsStore.loadGameplay().attributeMasking
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,6 +89,10 @@ class PlayerProfileActivity : AppCompatActivity() {
         medicalEngine = MedicalEngine(this, careerId)
         scoutingEngine = ScoutingEngine(this, careerId)
         devEngine = TrainingDevelopmentEngine(this, careerId)
+        if (careerId.isNotBlank()) {
+            careerAttributeMasking = com.fma11y.football.data.CareerStore(this).loadAll()
+                .firstOrNull { it.id == careerId }?.attributeMasking
+        }
         detail = PlayerDatabase.getPlayerDetail(this, playerId)
 
         val root = LinearLayout(this).apply {
@@ -252,7 +261,7 @@ class PlayerProfileActivity : AppCompatActivity() {
         if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
         val savedReport = CareerWorldDb.getScoutReport(s.id)
         val knowledgePct = when {
-            isOwnPlayer() || !gp.attributeMasking || playerState.isScouted(s.id) -> 100
+            isOwnPlayer() || !isAttributeMaskingActive() || playerState.isScouted(s.id) -> 100
             else -> savedReport?.knowledgePct ?: 0
         }
         val activeReport = if (isOwnPlayer()) {
@@ -287,7 +296,7 @@ Nhược điểm:
             contentContainer.addView(TalkBackHelpers.makeInfoCard(this, reportTitle, reportBody))
         }
 
-        if (gp.attributeMasking && !isOwnPlayer() && knowledgePct < 35) {
+        if (isAttributeMaskingActive() && !isOwnPlayer() && knowledgePct < 35) {
             val statusMsg = if (savedReport?.activeTracking == true) {
                 "Tuyển trạch viên đang theo dõi cầu thủ này (độ hiểu biết hiện tại: $knowledgePct%). Hãy tiếp tục qua ngày để mở dần các chỉ số."
             } else {
@@ -296,7 +305,7 @@ Nhược điểm:
             contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Chỉ số đang ẩn", statusMsg))
             return
         }
-        if (gp.attributeMasking && !isOwnPlayer() && knowledgePct < 100) {
+        if (isAttributeMaskingActive() && !isOwnPlayer() && knowledgePct < 100) {
             contentContainer.addView(
                 TalkBackHelpers.makeInfoCard(
                     this,
@@ -364,7 +373,7 @@ Nhược điểm:
         val gp = settingsStore.loadGameplay()
         val savedRep = CareerWorldDb.getScoutReport(playerId)
         val kPct = when {
-            isOwnPlayer() || !gp.attributeMasking || playerState.isScouted(playerId) -> 100
+            isOwnPlayer() || !isAttributeMaskingActive() || playerState.isScouted(playerId) -> 100
             else -> savedRep?.knowledgePct ?: 0
         }
         val deltaMap = devEngine.getLastDeltaMap(playerId)

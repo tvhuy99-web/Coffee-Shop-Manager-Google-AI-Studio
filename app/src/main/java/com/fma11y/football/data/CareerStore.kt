@@ -29,7 +29,8 @@ class CareerStore(context: Context) {
                     useRealPlayers = obj.optBoolean("useRealPlayers", true),
                     attributeMasking = obj.optBoolean("attributeMasking", true),
                     createdAtMillis = obj.optLong("createdAtMillis", 0L),
-                    clubId = obj.optInt("clubId", -1)
+                    clubId = obj.optInt("clubId", -1),
+                    nationalTeamCode = obj.optString("nationalTeamCode", "")
                 )
             )
         }
@@ -82,6 +83,7 @@ class CareerStore(context: Context) {
                     put("attributeMasking", item.attributeMasking)
                     put("createdAtMillis", item.createdAtMillis)
                     put("clubId", item.clubId)
+                    put("nationalTeamCode", item.nationalTeamCode)
                 }
             )
         }

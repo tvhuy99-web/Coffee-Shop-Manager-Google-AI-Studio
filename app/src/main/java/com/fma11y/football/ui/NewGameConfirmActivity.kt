@@ -8,7 +8,9 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
+import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.CareerStore
+import com.fma11y.football.engine.MatchInputBuilder
 import com.fma11y.football.data.WorldCatalog
 import com.fma11y.football.data.WorldGenerator
 import com.fma11y.football.model.LeagueLoadMode
@@ -83,8 +85,9 @@ class NewGameConfirmActivity : BaseScreenActivity() {
 
         container.addView(TalkBackHelpers.makeInfoCard(this, roleCardTitle, roleCardBody))
 
-        if (draft.saveName.isBlank()) {
+        if (draft.saveName.isBlank() || draft.saveName == draft.lastAutoSaveName) {
             draft.saveName = defaultSaveName
+            draft.lastAutoSaveName = defaultSaveName
         }
 
         val saveBinding = TalkBackHelpers.makeInputField(
@@ -149,8 +152,10 @@ class NewGameConfirmActivity : BaseScreenActivity() {
             useRealPlayers = draft.useRealPlayers,
             attributeMasking = draft.attributeMasking,
             createdAtMillis = System.currentTimeMillis(),
-            clubId = if (draft.startRoleMode == StartRoleMode.CLUB) draft.selectedClubId.removePrefix("c_").toIntOrNull() ?: -1 else -1
+            clubId = if (draft.startRoleMode == StartRoleMode.CLUB) draft.selectedClubId.removePrefix("c_").toIntOrNull() ?: -1 else -1,
+            nationalTeamCode = if (draft.startRoleMode == StartRoleMode.NATIONAL_TEAM) draft.selectedNationalTeamCode else ""
         )
+        MatchInputBuilder.clearConvertedAttrCache()
         CareerStore(this).saveCareer(career)
         val startYear = draft.season.substringBefore("/").toIntOrNull() ?: 2026
         val loadedNationCodes = buildSet {
@@ -180,7 +185,7 @@ class NewGameConfirmActivity : BaseScreenActivity() {
 
         val executor = Executors.newSingleThreadExecutor()
         executor.execute {
-            val summary = runCatching {
+            val result = runCatching {
                 WorldGenerator.bootstrapWorldIfNeeded(
                     applicationContext,
                     career.id,
@@ -194,11 +199,26 @@ class NewGameConfirmActivity : BaseScreenActivity() {
                         }
                     }
                 }
-            }.getOrNull()
+            }
             executor.shutdown()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     runCatching { dialog.dismiss() }
+                    val err = result.exceptionOrNull()
+                    if (err != null) {
+                        AppLogger.e("CAREER", "bootstrapWorldIfNeeded failed for career=${career.id}", err)
+                        CareerStore(this).deleteCareer(career.id)
+                        isCreatingCareer = false
+                        val errMsg = "Không thể khởi tạo dữ liệu sự nghiệp mới (${err.message ?: "lỗi không xác định"}). Vui lòng thử lại."
+                        TalkBackHelpers.announce(saveNameInput, errMsg)
+                        AlertDialog.Builder(this)
+                            .setTitle("Lỗi khởi tạo sự nghiệp")
+                            .setMessage(errMsg)
+                            .setPositiveButton(getString(R.string.confirm), null)
+                            .show()
+                        return@runOnUiThread
+                    }
+                    val summary = result.getOrNull()
                     val doneMsg = if (summary != null) {
                         "Đã khởi tạo xong: ${summary.addedClubs} CLB, ${summary.addedPlayers} cầu thủ chính, ${summary.addedU21Players} U21, ${summary.addedU18Players} U18 và ${summary.addedStaff} nhân sự."
                     } else {

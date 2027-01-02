@@ -16,6 +16,7 @@ import com.fma11y.football.model.PlayerMedicalState
 import com.fma11y.football.data.TacticsRepository
 import com.fma11y.football.data.TacticsStore
 import com.fma11y.football.data.WorldExtraRepository
+import com.fma11y.football.model.CmSlotPlayerInstruction
 import com.fma11y.football.model.CmSlotSpec
 import com.fma11y.football.model.CmTacticPreset
 import com.fma11y.football.model.CmTeamInstructions
@@ -185,9 +186,11 @@ object MatchInputBuilder {
             starterIds = homeIdsPair.first,
             subIds = homeIdsPair.second,
             captainId = if (!aiHomeManager) (userCaptainId.takeIf { it > 0 } ?: (savedHomeTactic?.captainPlayerId ?: -1)) else -1,
+            playmakerId = savedHomeTactic?.playmakerPlayerId ?: -1,
             penaltyId = savedHomeTactic?.penaltyTakerId ?: -1,
             freeKickId = savedHomeTactic?.freeKickTakerId ?: -1,
             cornerId = savedHomeTactic?.cornerTakerId ?: -1,
+            customSlotInstructions = savedHomeTactic?.slotInstructions ?: emptyMap(),
             usedEngineIds = usedIds,
             aiDirectives = homeDirectives,
             currentYear = currentYear,
@@ -208,9 +211,11 @@ object MatchInputBuilder {
             starterIds = awayIdsPair.first,
             subIds = awayIdsPair.second,
             captainId = if (!aiAwayManager) (userCaptainId.takeIf { it > 0 } ?: (savedAwayTactic?.captainPlayerId ?: -1)) else -1,
+            playmakerId = savedAwayTactic?.playmakerPlayerId ?: -1,
             penaltyId = savedAwayTactic?.penaltyTakerId ?: -1,
             freeKickId = savedAwayTactic?.freeKickTakerId ?: -1,
             cornerId = savedAwayTactic?.cornerTakerId ?: -1,
+            customSlotInstructions = savedAwayTactic?.slotInstructions ?: emptyMap(),
             usedEngineIds = usedIds,
             aiDirectives = awayDirectives,
             currentYear = currentYear,
@@ -365,9 +370,11 @@ object MatchInputBuilder {
         starterIds: List<Int>,
         subIds: List<Int>,
         captainId: Int,
+        playmakerId: Int = -1,
         penaltyId: Int,
         freeKickId: Int,
         cornerId: Int,
+        customSlotInstructions: Map<Int, CmSlotPlayerInstruction> = emptyMap(),
         usedEngineIds: MutableSet<String>,
         aiDirectives: AiMatchDirectives? = null,
         currentYear: Int = 2026,
@@ -524,7 +531,9 @@ object MatchInputBuilder {
                 put("slotId", slotId)
             })
             tacticalSlotsJson.put(buildTacticalSlotJson(slotId, slotSpec, idx))
-            slotInstructionsJson.put(buildSlotInstructionJson(slotId, slotSpec))
+            val customInstr = customSlotInstructions[idx]
+            val isPlaymaker = playmakerId > 0 && player.id == playmakerId
+            slotInstructionsJson.put(buildSlotInstructionJson(slotId, slotSpec, customInstr, isPlaymaker))
 
             livePlayers.add(
                 LivePlayerState(
@@ -1018,17 +1027,67 @@ object MatchInputBuilder {
         }
     }
 
-    private fun buildSlotInstructionJson(slotId: String, spec: CmSlotSpec): JSONObject {
+    private fun buildSlotInstructionJson(
+        slotId: String,
+        spec: CmSlotSpec,
+        custom: CmSlotPlayerInstruction? = null,
+        isPlaymaker: Boolean = false
+    ): JSONObject {
+        val fwdMove = when {
+            custom?.forwardRuns == true -> 78
+            spec.isForwardRuns() -> 75
+            else -> 45
+        }
+        var passRisk = 50
+        if (custom?.throughBalls == true) passRisk += 22
+        if (isPlaymaker) passRisk += 18
+        when (custom?.passingMode) {
+            "Ngắn" -> passRisk -= 12
+            "Trực tiếp" -> passRisk += 10
+            "Bóng dài" -> passRisk += 15
+        }
+        val crossing = when {
+            custom?.crossBall == true -> 78
+            (spec.posCode and 2176) != 0 -> 70
+            else -> 35
+        }
+        var dribbling = when {
+            custom?.runWithBall == true -> 76
+            custom?.freeRole == true || spec.isFreeRole() -> 72
+            else -> 48
+        }
+        if (isPlaymaker) dribbling += 6
+        var defAggr = when (custom?.pressingMode) {
+            "Có", "Áp sát", "Gắt" -> 76
+            "Không", "Thấp" -> 32
+            else -> if (spec.isPressing()) 72 else 48
+        }
+        when (custom?.tacklingMode) {
+            "Quyết liệt", "Rắn" -> defAggr += 10
+            "Nhẹ nhàng", "An toàn" -> defAggr -= 10
+        }
+        val supportDist = when {
+            custom?.holdUpBall == true -> 38
+            isPlaymaker -> 40
+            else -> 50
+        }
+        val roaming = when {
+            custom?.freeRole == true -> 82
+            isPlaymaker -> 74
+            spec.isFreeRole() -> 78
+            else -> 40
+        }
+        val shooting = if ((spec.posCode and 96) != 0) 68 else 42
         return JSONObject().apply {
             put("slotId", slotId)
-            put("forwardMovement", if (spec.isForwardRuns()) 75 else 45)
-            put("passingRisk", 50)
-            put("crossingTendency", if ((spec.posCode and 2176) != 0) 70 else 35)
-            put("dribblingTendency", if (spec.isFreeRole()) 72 else 48)
-            put("defensiveAggression", if (spec.isPressing()) 72 else 48)
-            put("supportDistance", 50)
-            put("roaming", if (spec.isFreeRole()) 78 else 40)
-            put("shootingTendency", if ((spec.posCode and 96) != 0) 68 else 42)
+            put("forwardMovement", fwdMove.coerceIn(10, 95))
+            put("passingRisk", passRisk.coerceIn(10, 95))
+            put("crossingTendency", crossing.coerceIn(10, 95))
+            put("dribblingTendency", dribbling.coerceIn(10, 95))
+            put("defensiveAggression", defAggr.coerceIn(10, 95))
+            put("supportDistance", supportDist.coerceIn(20, 80))
+            put("roaming", roaming.coerceIn(10, 95))
+            put("shootingTendency", shooting.coerceIn(10, 95))
         }
     }
 

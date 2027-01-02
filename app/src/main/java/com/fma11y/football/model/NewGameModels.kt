@@ -67,7 +67,8 @@ data class SavedCareerSummary(
     val useRealPlayers: Boolean,
     val attributeMasking: Boolean,
     val createdAtMillis: Long,
-    val clubId: Int = -1
+    val clubId: Int = -1,
+    val nationalTeamCode: String = ""
 )
 
 data class NewGameDraft(
@@ -84,7 +85,8 @@ data class NewGameDraft(
     var selectedDivisionId: String = "",
     var selectedClubId: String = "",
     var selectedNationalTeamCode: String = "VIE",
-    var saveName: String = ""
+    var saveName: String = "",
+    var lastAutoSaveName: String = ""
 )
 
 object NewGameDraftHolder {
@@ -102,7 +104,7 @@ object NewGameDraftHolder {
 
         draft = NewGameDraft(
             nationalityCode = defaultNat,
-            season = "2026/27",
+            season = dataSettings.defaultSeason.ifBlank { "2026/27" },
             attributeMasking = gameplaySettings.attributeMasking,
             databaseSize = dataSettings.databaseSize,
             loadedLeagues = linkedMapOf(

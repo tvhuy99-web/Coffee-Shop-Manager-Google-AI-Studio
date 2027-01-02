@@ -368,8 +368,12 @@ object NewsGenerator {
             .map { it.typeCode }
 
         val list = mutableListOf<String>()
+        val gpSettings = SettingsStore(context).loadGameplay()
+        val hideIntl = state.hideRoutineIntlNews || gpSettings.hideInternationalNews
+        val hideLinkedRumours = gpSettings.hideLinkedTransferNews
         for (code in allClubCodes) {
-            if (state.hideRoutineIntlNews && code in routineIntlCodes) continue
+            if (hideIntl && code in routineIntlCodes) continue
+            if (hideLinkedRumours && code == "TRANS_RUMOUR_LEAK") continue
             if (!intlMonth && code in routineIntlCodes) continue
             if (!endSeasonMonth && (code == "COMP_CHAMPION_CROWNED" || code == "COMP_RELEGATION_BATTLE")) continue
             if (state.boardConfidence > 50 && (code == "JOB_BOARD_ULTIMATUM" || code == "JOB_SEAT_PRESSURE")) continue
@@ -397,7 +401,9 @@ object NewsGenerator {
         usedPlayerIds: MutableSet<Int>,
         out: MutableList<CareerNewsItem>
     ): Boolean {
-        if (state.hideRoutineIntlNews && typeCode in routineIntlCodes) return false
+        val gpSettings = SettingsStore(context).loadGameplay()
+        if ((state.hideRoutineIntlNews || gpSettings.hideInternationalNews) && typeCode in routineIntlCodes) return false
+        if (gpSettings.hideLinkedTransferNews && typeCode == "TRANS_RUMOUR_LEAK") return false
         if (typeCode in recentCodes || out.any { it.typeCode == typeCode }) return false
         val item = buildItem(context, career, clubId, state, typeCode, slice, rng, usedPlayerIds = usedPlayerIds) ?: return false
         if (item.relatedPlayerId > 0) usedPlayerIds.add(item.relatedPlayerId)

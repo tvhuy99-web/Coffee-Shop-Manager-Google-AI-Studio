@@ -75,6 +75,42 @@ class GameMainActivity : AppCompatActivity() {
     private val tabButtons = mutableListOf<Button>()
     private var activeTabIndex = 0
     private var activeNewsFilter: NewsCategory = NewsCategory.ALL
+    private var autoSkipEmptyDepth = 0
+
+    private fun runScheduledAutoSaveIfDue(epochDay: Int) {
+        val c = career ?: return
+        val dataCfg = SettingsStore(this).loadData()
+        val due = when (dataCfg.autoSave) {
+            com.fma11y.football.model.AutoSaveInterval.OFF -> false
+            com.fma11y.football.model.AutoSaveInterval.WEEKLY -> epochDay % 7 == 0
+            com.fma11y.football.model.AutoSaveInterval.BIWEEKLY -> epochDay % 14 == 0
+            com.fma11y.football.model.AutoSaveInterval.MONTHLY -> inboxState.currentDay == 1
+        }
+        if (!due) return
+        newsStore.save(inboxState)
+        userSeasonState?.let { leagueEngine.saveDivision(it) }
+        careerStore.saveCareer(c.copy(createdAtMillis = System.currentTimeMillis()))
+        CareerWorldDb.checkpointActiveCareer()
+        if (dataCfg.keepThreeBackups) {
+            val safeId = c.id.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "default" }
+            val backupsDir = java.io.File(filesDir, "autosaves").apply { mkdirs() }
+            val stamp = "${inboxState.currentYear}_${inboxState.currentMonth}_${inboxState.currentDay}_$epochDay"
+            runCatching {
+                java.io.File(backupsDir, "autosave_${safeId}_$stamp.json").writeText(
+                    org.json.JSONObject().apply {
+                        put("careerId", c.id)
+                        put("saveName", c.saveName)
+                        put("epochDay", epochDay)
+                        put("date", "${inboxState.currentYear}-${inboxState.currentMonth}-${inboxState.currentDay}")
+                    }.toString()
+                )
+                val existing = backupsDir.listFiles { f -> f.isFile && f.name.startsWith("autosave_${safeId}_") }
+                    .orEmpty()
+                    .sortedByDescending { it.lastModified() }
+                existing.drop(3).forEach { it.delete() }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1402,6 +1438,28 @@ Lý do dừng: $stopReason"
             NewsGenerator.generateDailyNews(this, it, clubId, inboxState)
         } ?: emptyList()
         newsStore.save(inboxState)
+        runScheduledAutoSaveIfDue(epoch)
+
+        val newMatchday = userSeasonState?.let { leagueEngine.getMatchdayFixture(it, clubId, epoch) }
+        val pending = inboxState.pendingMustRespondCount()
+        val fasterEmptyDays = SettingsStore(this).loadMatch().fasterEmptyDays
+        if (
+            fasterEmptyDays &&
+            added.isEmpty() &&
+            newMatchday == null &&
+            intlOutcome.userMatchToday == null &&
+            pending == 0 &&
+            autoSkipEmptyDepth < 3
+        ) {
+            autoSkipEmptyDepth++
+            try {
+                handleContinueOrReadNext()
+            } finally {
+                autoSkipEmptyDepth = 0
+            }
+            return
+        }
+        autoSkipEmptyDepth = 0
         refreshInboxState()
 
         val dateText = NewsStore.formatDateVi(
@@ -1410,8 +1468,6 @@ Lý do dừng: $stopReason"
             inboxState.currentDay,
             inboxState.currentSlice
         )
-        val newMatchday = userSeasonState?.let { leagueEngine.getMatchdayFixture(it, clubId, epoch) }
-        val pending = inboxState.pendingMustRespondCount()
         val announcement = when {
             newMatchday != null -> "Đã sang $dateText. Hôm nay là ngày thi đấu Vòng ${newMatchday.round}: ${newMatchday.homeName} gặp ${newMatchday.awayName}."
             intlOutcome.userMatchToday != null -> "Đã sang $dateText. Hôm nay Đội tuyển của bạn đá ${intlOutcome.userMatchToday.competitionNameVi}: ${intlOutcome.userMatchToday.homeNationName} gặp ${intlOutcome.userMatchToday.awayNationName}."
@@ -1554,6 +1610,9 @@ Lý do dừng: $stopReason"
                     1 -> {
                         inboxState.hideRoutineIntlNews = !inboxState.hideRoutineIntlNews
                         newsStore.save(inboxState)
+                        val stStore = SettingsStore(this)
+                        val gpCfg = stStore.loadGameplay()
+                        stStore.saveGameplay(gpCfg.copy(hideInternationalNews = inboxState.hideRoutineIntlNews))
                         val msg = if (inboxState.hideRoutineIntlNews) {
                             "Đã bật ẩn tin gọi đội tuyển quốc gia thường lệ."
                         } else {
