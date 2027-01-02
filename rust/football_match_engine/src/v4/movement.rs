@@ -1,5 +1,5 @@
 use crate::rng::DeterministicRng;
-use crate::player_intelligence::{select_movement_target, MovementObservation, ObservedPlayer, SupportObservation, select_coordinated_support_target, assign_defense_with_tight_marking, DefenderObservation, DefensiveIntent};
+use crate::player_intelligence::{select_movement_target, MovementObservation, ObservedPlayer, SupportObservation, select_coordinated_support_target, assign_defense_with_tight_marking, DefenderObservation, DefensiveIntent, DefensiveRole};
 use crate::v4::attributes::{normalize_attr, PlayerAttributes};
 use crate::v4::ball_play::offside_reference_progress_m;
 use crate::v4::input::{MatchInputV4, TeamInstructionsV4};
@@ -309,7 +309,8 @@ pub(crate) fn advance_off_ball_movement_with_report(
     for a in &defense {targets[a.idx]=Some(a.target);}
 
     // Integrate once using the final destination to enforce the speed budget
-    // and avoid overshooting.
+    // and avoid overshooting. Modulate off-ball pace by tactical urgency so
+    // distant shape-holders jog realistically while pressers/runners sprint.
     for (idx,target) in targets.into_iter().enumerate() {
         let Some(target)=target else {
             state.players[idx].last_moved_m=0.0;
@@ -320,7 +321,36 @@ pub(crate) fn advance_off_ball_movement_with_report(
         let dist=cur.distance(target);
         let attrs=player_attrs(state,&state.players[idx]);
         let max_speed_mps=player_max_speed_mps(attrs,&state.players[idx]);
-        let max_step = max_speed_mps * dt;
+        let is_high_urgency_def = defense.iter().any(|d| {
+            d.idx == idx && matches!(d.role, DefensiveRole::Press | DefensiveRole::Mark)
+        });
+        let dist_to_ball = cur.distance(ball_xy);
+        let effort_scale = if state.players[idx].is_goalkeeper
+            || idx == carrier_idx
+            || is_high_urgency_def
+            || (!controlled && dist_to_ball <= 24.0)
+        {
+            1.0f32
+        } else {
+            let side = state.players[idx].side;
+            let in_poss = side == possession_side;
+            let phase = state.team_state(side).phase;
+            let ti = state.active_instructions(side);
+            let prox = ((28.0 - dist_to_ball) / 18.0).clamp(0.0, 1.0);
+            let trans_boost = match phase {
+                crate::v4::state::TacticalPhaseV4::AttackingTransition
+                | crate::v4::state::TacticalPhaseV4::DefensiveTransition => 0.24,
+                _ => 0.0,
+            };
+            let wr_mod = (normalize_attr(attrs.mental.work_rate) - 0.5) * 0.14;
+            let press_boost = if !in_poss {
+                (ti.pressing_intensity as f32 / 100.0 - 0.5) * 0.10
+            } else {
+                0.0
+            };
+            (0.48 + prox * 0.44 + trans_boost + wr_mod + press_boost).clamp(0.45, 1.0)
+        };
+        let max_step = max_speed_mps * effort_scale * dt;
         let new_pos = if dt <= 1e-4 {
             cur
         } else if dist <= max_step {

@@ -57,6 +57,12 @@ impl MatchSessionV4 {
                 let ready=self.tackle_ready_at.get(&p.player_id).copied().unwrap_or(now);
                 let remaining=ready.saturating_sub(now).max(0);
                 let mut candidate=pass_reach_candidate(&self.state,i,false);
+                // A defender already squared up inside active pressing range (<= 3.6m)
+                // and not in tackle recovery anticipates the touch faster and can lunge.
+                if remaining == 0 && p.pos.distance(self.state.ball.pos.xy()) <= 3.6 {
+                    candidate.reaction_ms = ((candidate.reaction_ms as f32) * 0.55).round() as i64;
+                    candidate.reach_m += 0.25;
+                }
                 // A recovering player cannot actively chase/attempt a
                 // second tackle until recovery plus the new reaction.
                 candidate.reaction_ms=candidate.reaction_ms.saturating_add(remaining);

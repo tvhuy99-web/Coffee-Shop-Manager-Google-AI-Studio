@@ -3343,6 +3343,7 @@ fn pi_attribute_isolated_long_shot_context() {
     use crate::v4::shooting::{resolve_shot_v4_des,ShotKindV4};
     let mut xg=[0u64;3];
     let mut on_target=[0u32;3];
+    let mut goals=[0u32;3];
     for (i,level) in [5,12,18].into_iter().enumerate() {
         let input=pi_audit_input(22403,"technical","long_shots",level);
         let mut template=MatchStateV4::from_input(&input);
@@ -3358,11 +3359,14 @@ fn pi_attribute_isolated_long_shot_context() {
             resolve_shot_v4_des(&mut state,&input,&input.timing_model,idx,None,Some(ShotKindV4::LongRange),false,&mut rng);
             xg[i]+=u64::from(state.home.xg_millis);
             on_target[i]+=u32::from(state.home.shots_on_target>0);
+            goals[i]+=u32::from(state.home.goals>0);
         }
     }
-    println!("PI_ISOLATED attribute=long_shots opportunities=2048 xg_millis_5_12_18={xg:?} on_target={on_target:?}");
-    assert!(xg[0]<xg[1] && xg[1]<xg[2]);
+    println!("PI_ISOLATED attribute=long_shots opportunities=2048 base_xg_millis_5_12_18={xg:?} on_target={on_target:?} goals={goals:?}");
+    assert_eq!(xg[0], xg[1], "pre-shot base_xg must be invariant to shooter skill");
+    assert_eq!(xg[1], xg[2], "pre-shot base_xg must be invariant to shooter skill");
     assert!(on_target[0]<on_target[1] && on_target[1]<on_target[2]);
+    assert!(goals[0]<goals[1] && goals[1]<goals[2]);
 }
 
 #[test]
@@ -4385,4 +4389,101 @@ fn dot3_own_box_heavy_pressure_produces_clearances_in_live_matches() {
     }
     assert!(total_clearances >= 3, "expected natural clearances under own-box pressure across 10 matches, got {}", total_clearances);
     assert!(total_dribbles >= 20, "expected natural dribbles across 10 matches, got {}", total_dribbles);
+}
+
+#[test]
+fn dot4_base_xg_is_pure_chance_quality_while_finishing_drives_goals() {
+    use crate::v4::shooting::{resolve_shot_v4_des, ShotKindV4};
+    use crate::v4::state::MatchStateV4;
+    let mut xg = [0u64; 2];
+    let mut goals = [0u32; 2];
+    for (i, fin) in [5u8, 18u8].into_iter().enumerate() {
+        let input = pi_audit_input(77101, "technical", "finishing", fin);
+        let mut template = MatchStateV4::from_input(&input);
+        let idx = template.players.iter().position(|p| p.player_id == "H10").unwrap();
+        for p in &mut template.players {
+            if p.side == TeamSideV4::Away && !p.is_goalkeeper {
+                p.on_pitch = false;
+            }
+        }
+        template.players[idx].pos = Vec2::new(94.0, 34.0);
+        template.ball.pos = Vec3::ground(94.0, 34.0);
+        for k in 0..1024i64 {
+            let mut state = template.clone();
+            let mut rng = DeterministicRng::new(77200 + k * 7919);
+            resolve_shot_v4_des(&mut state, &input, &input.timing_model, idx, None, Some(ShotKindV4::Driven), false, &mut rng);
+            xg[i] += u64::from(state.home.xg_millis);
+            goals[i] += u32::from(state.home.goals > 0);
+        }
+    }
+    assert_eq!(xg[0], xg[1], "base_xg must be identical for finishing=5 vs 18 from the exact same spot");
+    assert!(goals[1] > goals[0], "elite finisher (18) must score more goals than poor finisher (5): got {:?}", goals);
+}
+
+#[test]
+fn dot4_holdout_seeds_and_strength_asymmetry_realism() {
+    // Hold-out equal-team distribution (unseen seeds 91000..91015)
+    let mut total_goals = 0u32;
+    let mut zero_zero = 0u32;
+    let mut total_cb_clearances = 0u32;
+    let mut outfield_dist_sum = 0.0f64;
+    let mut outfield_count = 0u32;
+    let n_eq = 15i64;
+    for i in 0..n_eq {
+        let res = simulate_v4(make_v4_input(91000 + i * 97, SimulationMode::FullEvent, RulesModeV4::Standard)).unwrap();
+        assert!(res.ok);
+        crate::v4::stats::audit_result(&res).unwrap();
+        let g = u32::from(res.summary.home.goals) + u32::from(res.summary.away.goals);
+        total_goals += g;
+        if g == 0 {
+            zero_zero += 1;
+        }
+        for p in &res.summary.players {
+            if p.slot_id.contains("CB") || p.slot_id.contains("DC") {
+                total_cb_clearances += p.stats.clearances as u32;
+            }
+            if p.slot_id != "GK" && p.stats.minutes_played >= 80 {
+                outfield_dist_sum += p.distance_m as f64;
+                outfield_count += 1;
+            }
+        }
+    }
+    let avg_goals = total_goals as f64 / n_eq as f64;
+    let avg_outfield_km = (outfield_dist_sum / outfield_count.max(1) as f64) / 1000.0;
+
+    // Strong (17) vs Weak (9) dominance check across 10 unseen seeds
+    let mut strong_goals = 0u32;
+    let mut weak_goals = 0u32;
+    let mut strong_xg = 0.0f64;
+    let mut weak_xg = 0.0f64;
+    let mut strong_wins = 0u32;
+    for i in 0..10i64 {
+        let input = make_v4_input_teams(
+            92000 + i * 101,
+            SimulationMode::FullEvent,
+            RulesModeV4::Standard,
+            make_v4_team("STR", "Strong FC", 17),
+            make_v4_team("WEK", "Weak FC", 9),
+        );
+        let res = simulate_v4(input).unwrap();
+        assert!(res.ok);
+        crate::v4::stats::audit_result(&res).unwrap();
+        strong_goals += u32::from(res.summary.home.goals);
+        weak_goals += u32::from(res.summary.away.goals);
+        strong_xg += res.summary.home.xg as f64;
+        weak_xg += res.summary.away.xg as f64;
+        if res.summary.home.goals > res.summary.away.goals {
+            strong_wins += 1;
+        }
+    }
+    println!(
+        "HOLDOUT_AUDIT eq_goals={:.2} zero_zero={}/{} cb_clr={} outfield_km={:.2} | STR_vs_WEK goals={}-{} xg={:.2}-{:.2} wins={}/10",
+        avg_goals, zero_zero, n_eq, total_cb_clearances, avg_outfield_km,
+        strong_goals, weak_goals, strong_xg, weak_xg, strong_wins
+    );
+    assert!(avg_goals >= 1.2 && avg_goals <= 4.5, "holdout avg goals out of bounds: {:.2}", avg_goals);
+    assert!(total_cb_clearances >= 10, "expected natural CB clearances on box crosses & set pieces, got {}", total_cb_clearances);
+    assert!(avg_outfield_km >= 8.5 && avg_outfield_km <= 13.0, "outfield distance should sit in realistic 8.5-13.0 km band, got {:.2} km", avg_outfield_km);
+    assert!(strong_goals > weak_goals, "Strong(17) must outscore Weak(9): {}-{}", strong_goals, weak_goals);
+    assert!(strong_xg > weak_xg, "Strong(17) must generate higher xG than Weak(9): {:.2}-{:.2}", strong_xg, weak_xg);
 }

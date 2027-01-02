@@ -431,8 +431,17 @@ pub fn execute_pass_and_first_touch_des(
                     ball_pos: int_pos,
                     metadata: meta.clone(),
                 });
+                let is_box_cross_clearance = kind == PassKindV4::Cross
+                    && is_in_attacking_penalty_box(att_side, int_pos.xy());
+                let def_kind = if is_box_cross_clearance {
+                    meta.in_box = Some(true);
+                    meta.outcome = Some("BOX_CROSS_CLEARED".into());
+                    EventTypeV4::Clearance
+                } else {
+                    EventTypeV4::Interception
+                };
                 events.push(EmittedPlayEvent {
-                    kind: EventTypeV4::Interception,
+                    kind: def_kind,
                     tier: HighlightTier::None,
                     seq_id: None,
                     side: Some(def_side),

@@ -327,6 +327,20 @@ pub fn execute_corner_v4(
                 events,
             };
         }
+        events.push(EmittedPlayEvent {
+            kind: EventTypeV4::Clearance,
+            tier: HighlightTier::None,
+            seq_id: Some(seq_id),
+            side: Some(def_side),
+            actor: Some(def_id.clone()),
+            target: None,
+            ball_pos: delivery_pos,
+            metadata: EventMetadataV4 {
+                in_box: Some(true),
+                outcome: Some("CORNER_CLEARED".into()),
+                ..EventMetadataV4::default()
+            },
+        });
         state.ball.pos = Vec3::ground(state.players[def_idx].pos.x, state.players[def_idx].pos.y);
         state.ball.control = BallControlState::Controlled;
         state.ball.owner_side = Some(def_side);
@@ -603,6 +617,21 @@ pub fn execute_free_kick_v4(
             shot_outcome.stoppage_seconds = 0;
             return shot_outcome;
         }
+        events.push(EmittedPlayEvent {
+            kind: EventTypeV4::Clearance,
+            tier: HighlightTier::None,
+            seq_id: Some(seq_id),
+            side: Some(def_side),
+            actor: Some(def_id.clone()),
+            target: None,
+            ball_pos: delivery_pos,
+            metadata: EventMetadataV4 {
+                free_kick_executed: Some(true),
+                in_box: Some(true),
+                outcome: Some("SET_PIECE_CLEARED".into()),
+                ..EventMetadataV4::default()
+            },
+        });
         state.ball.pos = Vec3::ground(state.players[def_idx].pos.x, state.players[def_idx].pos.y);
         state.ball.control = BallControlState::Controlled;
         state.ball.owner_side = Some(def_side);

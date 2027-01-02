@@ -168,7 +168,16 @@ pub fn resolve_shot_v4_des(
     let one_v_one_bonus = if one_vs_one { 1.32 } else { 1.0 };
     let rebound_bonus = if is_rebound { 1.25 } else { 1.0 };
 
+    // Pure pre-shot xG (chance quality for a neutral average shooter: geometry, pressure, 1v1, rebound).
+    // Shooter execution (finishing/long_shots, foot, familiarity, composure, energy) drives post_shot_quality.
+    let base_press_pen = pressure_norm * 0.23;
     let xg = (dist_curve
+        * angle_factor
+        * one_v_one_bonus
+        * rebound_bonus
+        * (1.0 - base_press_pen - wet_pen))
+        .clamp(0.015, 0.72);
+    let post_shot_quality = (dist_curve
         * angle_factor
         * one_v_one_bonus
         * rebound_bonus
@@ -194,6 +203,9 @@ pub fn resolve_shot_v4_des(
         rebound_shot: if is_rebound { Some(true) } else { None },
         one_vs_one: if one_vs_one { Some(true) } else { None },
         goalkeeper: Some(gk_id.clone()),
+        extra: [("postShotQuality".into(), format!("{post_shot_quality:.3}"))]
+            .into_iter()
+            .collect(),
         ..EventMetadataV4::default()
     };
 
@@ -464,7 +476,7 @@ pub fn resolve_shot_v4_des(
         &gk_attrs,
         gk_fam,
         gk_aero,
-        xg,
+        post_shot_quality,
         dist_m,
         one_vs_one,
         is_finesse,
