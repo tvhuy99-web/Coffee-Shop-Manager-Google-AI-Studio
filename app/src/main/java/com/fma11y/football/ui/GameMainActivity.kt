@@ -27,6 +27,7 @@ import com.fma11y.football.data.InternationalTournamentEngine
 import com.fma11y.football.data.JobMarketEngine
 import com.fma11y.football.data.ScoutingEngine
 import com.fma11y.football.data.DynamicsEngine
+import com.fma11y.football.data.SquadRegistrationEngine
 import com.fma11y.football.data.StaffManagementEngine
 import com.fma11y.football.data.SeasonRolloverEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
@@ -398,6 +399,11 @@ class GameMainActivity : AppCompatActivity() {
                 openDynamicsCenter()
             }
         )
+        layout.addView(
+            TalkBackHelpers.makeActionButton(this, "Đăng ký Đội hình & Số áo", R.color.bg_surface) {
+                openSquadRegistration()
+            }
+        )
         return layout
     }
 
@@ -638,6 +644,16 @@ class GameMainActivity : AppCompatActivity() {
             putExtra(ScoutingCenterActivity.EXTRA_DAY, inboxState.currentDay)
             putExtra(ScoutingCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
             putExtra(ScoutingCenterActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
+    }
+
+    private fun openSquadRegistration(initialTab: Int = 0) {
+        val intent = Intent(this, SquadRegistrationActivity::class.java).apply {
+            putExtra(SquadRegistrationActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(SquadRegistrationActivity.EXTRA_CLUB_ID, resolveUserClubId())
+            putExtra(SquadRegistrationActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(SquadRegistrationActivity.EXTRA_INITIAL_TAB, initialTab)
         }
         startActivity(intent)
     }
@@ -1297,6 +1313,14 @@ Lý do dừng: $stopReason"
         DynamicsEngine(this, career?.id ?: "").runDailyDynamicsTick(
             clubId = clubId,
             seasonState = userSeasonState,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
+        )
+        SquadRegistrationEngine(this, career?.id ?: "").runDailyRegistrationTick(
+            clubId = clubId,
             currentYear = inboxState.currentYear,
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,

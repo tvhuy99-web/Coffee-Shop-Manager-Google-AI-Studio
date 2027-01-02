@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.30.0-dynamics-promises"
+        versionCode = 26
+        versionName = "0.31.0-squad-registration"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
