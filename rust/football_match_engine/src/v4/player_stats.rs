@@ -120,7 +120,7 @@ pub struct PlayerDetailedStatsV4 {
     pub gk_claims: u16,
     pub gk_punches: u16,
     pub gk_distributions: u16,
-    #[serde(skip)]
+    #[serde(default)]
     pub last_key_pass_id: u32,
 }
 

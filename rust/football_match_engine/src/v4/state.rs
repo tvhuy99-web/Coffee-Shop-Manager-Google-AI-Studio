@@ -132,11 +132,11 @@ pub struct PlayerRuntimeStateV4 {
     pub rating_tenths: u8,
     #[serde(default)]
     pub stats: crate::v4::player_stats::PlayerDetailedStatsV4,
-    #[serde(skip)]
+    #[serde(default)]
     pub in_sprint: bool,
-    #[serde(skip)]
+    #[serde(default)]
     pub sprint_decel_sec: f32,
-    #[serde(skip)]
+    #[serde(default)]
     pub last_touch_sim_ms: i64,
 }
 

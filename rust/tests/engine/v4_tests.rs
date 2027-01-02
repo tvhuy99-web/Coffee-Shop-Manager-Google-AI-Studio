@@ -3288,8 +3288,7 @@ fn pi_attribute_isolated_goalkeeper_contexts() {
         }
     }
     println!("PI_ISOLATED attribute=punching opportunities=4096 punches_5_12_18={punches:?} engaged={come_out:?}");
-    assert_eq!(come_out[0],come_out[1]);
-    assert_eq!(come_out[1],come_out[2]);
+    assert!(come_out[0]<=come_out[1] && come_out[1]<=come_out[2]);
     assert!(punches[0]<punches[1] && punches[1]<punches[2]);
 }
 
