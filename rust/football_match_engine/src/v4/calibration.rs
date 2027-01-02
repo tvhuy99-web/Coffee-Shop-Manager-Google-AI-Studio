@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -5,7 +6,77 @@ use serde::{Deserialize, Serialize};
 use crate::v4::diagnostics::DurationDistributionMs;
 use crate::v4::error::V4Error;
 use crate::v4::input::{MatchInputV4, SimulationMode};
+use crate::v4::player_stats::PositionGroupV4;
 use crate::v4::session::{simulate_batch_fast_v4, simulate_v4};
+
+/// Per-90-minute aggregated FM-grade player benchmark for a tactical position group.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionBenchmarkReportV4 {
+    pub position: PositionGroupV4,
+    pub player_appearances: usize,
+    pub avg_minutes_played: f32,
+    pub avg_distance_km_per90: f32,
+    pub avg_high_intensity_m_per90: f32,
+    pub avg_sprint_m_per90: f32,
+    pub avg_sprints_per90: f32,
+    pub avg_touches_per90: f32,
+    pub avg_touches_in_box_per90: f32,
+    pub avg_passes_attempted_per90: f32,
+    pub pass_accuracy_pct: f32,
+    pub avg_progressive_passes_per90: f32,
+    pub avg_key_passes_per90: f32,
+    pub avg_crosses_attempted_per90: f32,
+    pub avg_shots_per90: f32,
+    pub avg_shots_on_target_per90: f32,
+    pub avg_xg_per90: f32,
+    pub avg_goals_per90: f32,
+    pub avg_assists_per90: f32,
+    pub avg_dribbles_attempted_per90: f32,
+    pub avg_dribbles_completed_per90: f32,
+    pub avg_tackles_won_per90: f32,
+    pub avg_dribbled_past_per90: f32,
+    pub avg_interceptions_per90: f32,
+    pub avg_clearances_per90: f32,
+    pub avg_blocks_per90: f32,
+    pub avg_aerial_duels_won_per90: f32,
+    pub avg_fouls_committed_per90: f32,
+    pub avg_saves_per90: f32,
+    pub avg_rating: f32,
+}
+
+#[derive(Default)]
+struct PositionAccum {
+    appearances: usize,
+    total_seconds: f64,
+    distance_m: f64,
+    hi_dist_m: f64,
+    sprint_dist_m: f64,
+    sprints: u64,
+    touches: u64,
+    touches_in_box: u64,
+    passes_att: u64,
+    passes_comp: u64,
+    prog_passes: u64,
+    key_passes: u64,
+    crosses_att: u64,
+    shots: u64,
+    shots_on_target: u64,
+    xg: f64,
+    goals: u64,
+    assists: u64,
+    dribbles_att: u64,
+    dribbles_comp: u64,
+    tackles_won: u64,
+    dribbled_past: u64,
+    interceptions: u64,
+    clearances: u64,
+    blocks: u64,
+    aerials_won: u64,
+    fouls_committed: u64,
+    saves: u64,
+    rating_sum: f64,
+}
 
 /// Aggregated Monte Carlo statistical & throughput benchmark report for Match Engine V4.1 / DES v1.4.
 /// Target football realism bands (90-minute regulation):
@@ -56,6 +127,46 @@ pub struct MonteCarloReportV4 {
     pub corner_dist: DurationDistributionMs,
     pub elapsed_ms: u128,
     pub matches_per_sec: f32,
+    /// Stage 4: per-90-minute player telemetry aggregated by tactical position group.
+    #[serde(default)]
+    pub position_profiles: Vec<PositionBenchmarkReportV4>,
+}
+
+impl MonteCarloReportV4 {
+    pub fn position_profile(&self, pos: PositionGroupV4) -> Option<&PositionBenchmarkReportV4> {
+        self.position_profiles.iter().find(|p| p.position == pos)
+    }
+
+    pub fn format_position_report_table(&self) -> String {
+        let mut out = String::from(
+            "POS     | Apps | Dist(km) | Touch | Pass(Acc%) | KeyP | Cross | Shot(xG)    | Drib | Tkl | Int | Clr | Aer | Save | Rat
+",
+        );
+        for p in &self.position_profiles {
+            out.push_str(&format!(
+                "{:<7} | {:>4} | {:>8.2} | {:>5.1} | {:>4.1}({:>4.1}%) | {:>4.2} | {:>5.2} | {:>4.2}({:>4.2}) | {:>4.2} | {:>3.1} | {:>3.1} | {:>3.1} | {:>3.1} | {:>4.2} | {:>4.2}
+",
+                p.position.as_str(),
+                p.player_appearances,
+                p.avg_distance_km_per90,
+                p.avg_touches_per90,
+                p.avg_passes_attempted_per90,
+                p.pass_accuracy_pct,
+                p.avg_key_passes_per90,
+                p.avg_crosses_attempted_per90,
+                p.avg_shots_per90,
+                p.avg_xg_per90,
+                p.avg_dribbles_completed_per90,
+                p.avg_tackles_won_per90,
+                p.avg_interceptions_per90,
+                p.avg_clearances_per90,
+                p.avg_aerial_duels_won_per90,
+                p.avg_saves_per90,
+                p.avg_rating,
+            ));
+        }
+        out
+    }
 }
 
 /// Runs a parallel `FastBatch` Monte Carlo simulation over `inputs` via Rayon and
@@ -93,6 +204,7 @@ pub fn run_monte_carlo_v4(inputs: Vec<MatchInputV4>) -> Result<MonteCarloReportV
     let mut draws = 0usize;
     let mut away_wins = 0usize;
     let mut count = 0usize;
+    let mut pos_map: BTreeMap<PositionGroupV4, PositionAccum> = BTreeMap::new();
 
     for outcome in outcomes {
         let res = outcome?;
@@ -145,8 +257,82 @@ pub fn run_monte_carlo_v4(inputs: Vec<MatchInputV4>) -> Result<MonteCarloReportV
         } else {
             away_wins += 1;
         }
+        for p in &res.summary.players {
+            let is_gk = p.slot_id.eq_ignore_ascii_case("GK");
+            let group = PositionGroupV4::from_slot_id(&p.slot_id, is_gk);
+            let acc = pos_map.entry(group).or_default();
+            acc.appearances += 1;
+            acc.total_seconds += (p.stats.seconds_played.max(60.0)) as f64;
+            acc.distance_m += p.distance_m as f64;
+            acc.hi_dist_m += p.stats.high_intensity_distance_m as f64;
+            acc.sprint_dist_m += p.stats.sprint_distance_m as f64;
+            acc.sprints += p.stats.sprints as u64;
+            acc.touches += p.stats.touches as u64;
+            acc.touches_in_box += p.stats.touches_in_box as u64;
+            acc.passes_att += p.stats.passes_attempted as u64;
+            acc.passes_comp += p.stats.passes_completed as u64;
+            acc.prog_passes += p.stats.progressive_passes as u64;
+            acc.key_passes += p.stats.key_passes as u64;
+            acc.crosses_att += p.stats.crosses_attempted as u64;
+            acc.shots += p.stats.shots as u64;
+            acc.shots_on_target += p.stats.shots_on_target as u64;
+            acc.xg += p.stats.xg as f64;
+            acc.goals += p.goals as u64;
+            acc.assists += p.assists as u64;
+            acc.dribbles_att += p.stats.dribbles_attempted as u64;
+            acc.dribbles_comp += p.stats.dribbles_completed as u64;
+            acc.tackles_won += p.stats.tackles_won as u64;
+            acc.dribbled_past += p.stats.dribbled_past as u64;
+            acc.interceptions += p.stats.interceptions as u64;
+            acc.clearances += p.stats.clearances as u64;
+            acc.blocks += p.stats.blocks as u64;
+            acc.aerials_won += p.stats.aerial_duels_won as u64;
+            acc.fouls_committed += p.stats.fouls_committed as u64;
+            acc.saves += p.stats.saves as u64;
+            acc.rating_sum += p.rating as f64;
+        }
         count += 1;
     }
+
+    let position_profiles: Vec<PositionBenchmarkReportV4> = pos_map
+        .into_iter()
+        .map(|(position, a)| {
+            let apps = a.appearances.max(1) as f64;
+            let per90_div = (a.total_seconds / 5400.0).max(0.01);
+            PositionBenchmarkReportV4 {
+                position,
+                player_appearances: a.appearances,
+                avg_minutes_played: (a.total_seconds / 60.0 / apps) as f32,
+                avg_distance_km_per90: (a.distance_m / 1000.0 / per90_div) as f32,
+                avg_high_intensity_m_per90: (a.hi_dist_m / per90_div) as f32,
+                avg_sprint_m_per90: (a.sprint_dist_m / per90_div) as f32,
+                avg_sprints_per90: (a.sprints as f64 / per90_div) as f32,
+                avg_touches_per90: (a.touches as f64 / per90_div) as f32,
+                avg_touches_in_box_per90: (a.touches_in_box as f64 / per90_div) as f32,
+                avg_passes_attempted_per90: (a.passes_att as f64 / per90_div) as f32,
+                pass_accuracy_pct: (a.passes_comp as f64 / a.passes_att.max(1) as f64 * 100.0) as f32,
+                avg_progressive_passes_per90: (a.prog_passes as f64 / per90_div) as f32,
+                avg_key_passes_per90: (a.key_passes as f64 / per90_div) as f32,
+                avg_crosses_attempted_per90: (a.crosses_att as f64 / per90_div) as f32,
+                avg_shots_per90: (a.shots as f64 / per90_div) as f32,
+                avg_shots_on_target_per90: (a.shots_on_target as f64 / per90_div) as f32,
+                avg_xg_per90: (a.xg / per90_div) as f32,
+                avg_goals_per90: (a.goals as f64 / per90_div) as f32,
+                avg_assists_per90: (a.assists as f64 / per90_div) as f32,
+                avg_dribbles_attempted_per90: (a.dribbles_att as f64 / per90_div) as f32,
+                avg_dribbles_completed_per90: (a.dribbles_comp as f64 / per90_div) as f32,
+                avg_tackles_won_per90: (a.tackles_won as f64 / per90_div) as f32,
+                avg_dribbled_past_per90: (a.dribbled_past as f64 / per90_div) as f32,
+                avg_interceptions_per90: (a.interceptions as f64 / per90_div) as f32,
+                avg_clearances_per90: (a.clearances as f64 / per90_div) as f32,
+                avg_blocks_per90: (a.blocks as f64 / per90_div) as f32,
+                avg_aerial_duels_won_per90: (a.aerials_won as f64 / per90_div) as f32,
+                avg_fouls_committed_per90: (a.fouls_committed as f64 / per90_div) as f32,
+                avg_saves_per90: (a.saves as f64 / per90_div) as f32,
+                avg_rating: (a.rating_sum / apps) as f32,
+            }
+        })
+        .collect();
 
     let n = count.max(1) as f32;
     let n_f64 = count.max(1) as f64;
@@ -190,6 +376,7 @@ pub fn run_monte_carlo_v4(inputs: Vec<MatchInputV4>) -> Result<MonteCarloReportV
         corner_dist: DurationDistributionMs::merge_summaries(&corner_dists),
         elapsed_ms,
         matches_per_sec: n / secs,
+        position_profiles,
     })
 }
 

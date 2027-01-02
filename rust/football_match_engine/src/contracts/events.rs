@@ -10,6 +10,8 @@ pub use match_contracts::event_types::*;
 pub struct PlayerMatchSummaryV4 {
     pub player_id: String,
     pub side: TeamSideV4,
+    #[serde(default)]
+    pub slot_id: String,
     pub goals: u8,
     #[serde(default)]
     pub own_goals: u8,
@@ -24,6 +26,8 @@ pub struct PlayerMatchSummaryV4 {
     pub morale_delta: i8,
     pub distance_m: f32,
     pub rating: f32,
+    #[serde(default)]
+    pub stats: crate::v4::player_stats::PlayerDetailedStatsV4,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

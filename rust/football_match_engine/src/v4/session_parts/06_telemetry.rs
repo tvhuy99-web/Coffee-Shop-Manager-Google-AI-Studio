@@ -46,6 +46,15 @@ impl MatchSessionV4 {
         // Shootout kicks are a separate phase and do not feed open-play PI.
         if self.state.des_clock.period!=Period::Shootout {
             crate::v4::psychology::observe_personal_outcome(&mut self.state,kind,side,actor.as_deref(),&metadata);
+            crate::v4::player_stats::observe_player_stats(
+                &mut self.state,
+                kind,
+                side,
+                actor.as_deref(),
+                target.as_deref(),
+                ball_pos,
+                &metadata,
+            );
         }
 
         if self.retain_events {
@@ -164,14 +173,17 @@ impl MatchSessionV4 {
                 .iter()
                 .map(|p| {
                     let attrs = lookup_attrs(&self.input, p);
-                    let rating = (p.rating_tenths as f32) / 10.0;
-                    let (won, drew) = match p.side {
-                        TeamSideV4::Home => (home_goals > away_goals, home_goals == away_goals),
-                        TeamSideV4::Away => (away_goals > home_goals, home_goals == away_goals),
+                    let (team_gf, team_ga, won, drew) = match p.side {
+                        TeamSideV4::Home => (home_goals, away_goals, home_goals > away_goals, home_goals == away_goals),
+                        TeamSideV4::Away => (away_goals, home_goals, away_goals > home_goals, home_goals == away_goals),
                     };
+                    let rating = crate::v4::player_stats::compute_fm_match_rating(p, team_gf, team_ga);
+                    let mut stats = p.stats.clone();
+                    stats.finalize_rounding();
                     PlayerMatchSummaryV4 {
                         player_id: p.player_id.clone(),
                         side: p.side,
+                        slot_id: p.slot_id.clone(),
                         goals: p.goals,
                         own_goals: p.own_goals,
                         assists: p.assists,
@@ -185,6 +197,7 @@ impl MatchSessionV4 {
                         morale_delta: compute_post_match_morale_delta(attrs, won, drew, rating),
                         distance_m: p.fatigue.distance_m.round(),
                         rating,
+                        stats,
                     }
                 })
                 .collect(),

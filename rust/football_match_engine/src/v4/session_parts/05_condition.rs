@@ -42,6 +42,15 @@ impl MatchSessionV4 {
                 attrs.physical.stamina,
                 attrs.physical.natural_fitness,
             );
+            let p_stats = &mut self.state.players[idx].stats;
+            p_stats.seconds_played += dt_sec;
+            if high_intensity {
+                p_stats.high_intensity_distance_m += moved_m;
+            }
+            if !is_dead_ball && !is_gk && speed_mps >= 5.5 && moved_m >= 1.5 {
+                p_stats.sprint_distance_m += moved_m;
+                p_stats.sprints = p_stats.sprints.saturating_add(1);
+            }
         }
     }
 

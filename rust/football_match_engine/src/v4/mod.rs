@@ -15,6 +15,7 @@ pub mod observation;
 pub mod own_goal;
 pub mod perception;
 pub(crate) mod pi_adapter;
+pub mod player_stats;
 pub mod psychology;
 pub mod rules;
 pub mod scheduler;
@@ -51,7 +52,8 @@ pub use attributes::{
     normalize_attr, normalize_attr_elite, GoalkeepingAttributes, HiddenAttributes,
     MentalAttributes, PhysicalAttributes, PlayerAttributes, TechnicalAttributes,
 };
-pub use calibration::{run_monte_carlo_v4, verify_seed_replay_parity, MonteCarloReportV4};
+pub use calibration::{run_monte_carlo_v4, verify_seed_replay_parity, MonteCarloReportV4, PositionBenchmarkReportV4};
+pub use player_stats::{compute_fm_match_rating, PlayerDetailedStatsV4, PositionGroupV4};
 pub use checkpoint::{
     compute_checkpoint_checksum, verify_checkpoint, MatchCheckpointV4, MatchSessionSnapshotV4,
     RngSnapshotV4, SessionStatsSnapshotV4, CHECKPOINT_SCHEMA_VERSION_V4,

@@ -4116,3 +4116,113 @@ fn stage3_var_review_event_preserves_summary_invariants() {
     }
     assert!(saw_var, "expected at least one VAR review across 25 full matches");
 }
+
+
+// ============================================================================
+// Stage 4: 100-Match Per-Player Detailed Stats, FM Ratings & Position Profiles
+// ============================================================================
+
+#[test]
+fn stage4_per_player_detailed_stats_and_fm_rating_seed_parity() {
+    use crate::v4::calibration::verify_seed_replay_parity;
+    let input = make_v4_input(64001, SimulationMode::FullEvent, RulesModeV4::Standard);
+    // FastBatch and FullEvent must produce bit-for-bit identical per-player stats & FM ratings
+    assert!(
+        verify_seed_replay_parity(input.clone()).unwrap(),
+        "FastBatch and FullEvent must preserve identical PlayerDetailedStatsV4 and FM ratings"
+    );
+
+    let res = simulate_v4(input).unwrap();
+    assert!(res.ok);
+    let mut outfield_touches = 0u32;
+    let mut outfield_passes = 0u32;
+    for p in &res.summary.players {
+        assert!(!p.slot_id.is_empty(), "every player summary must carry slot_id");
+        assert!(
+            (1.0..=10.0).contains(&p.rating),
+            "FM match rating must stay within 1.0..=10.0, got {}",
+            p.rating
+        );
+        assert!(p.stats.minutes_played <= 130);
+        if p.slot_id != "GK" {
+            outfield_touches += p.stats.touches as u32;
+            outfield_passes += p.stats.passes_attempted as u32;
+        }
+    }
+    assert!(outfield_touches >= 250, "expected active outfield touches, got {}", outfield_touches);
+    assert!(outfield_passes >= 180, "expected active outfield passes, got {}", outfield_passes);
+}
+
+#[test]
+fn stage4_100_match_calibration_and_per_player_position_profiles() {
+    use crate::v4::calibration::run_monte_carlo_v4;
+    use crate::v4::player_stats::PositionGroupV4;
+
+    let inputs: Vec<MatchInputV4> = (1..=100i64)
+        .map(|s| make_v4_input(64100 + s * 131, SimulationMode::FastBatch, RulesModeV4::Standard))
+        .collect();
+
+    let report = run_monte_carlo_v4(inputs).unwrap();
+    assert_eq!(report.match_count, 100);
+
+    // Emit detailed 100-match position profile table in CI test output (--nocapture)
+    let table = report.format_position_report_table();
+    assert!(table.contains("GK") && table.contains("FB") && table.contains("CM") && table.contains("STRIKER"));
+
+    // All 7 core tactical position buckets present in standard 4-3-3
+    let gk = report.position_profile(PositionGroupV4::Gk).expect("GK profile");
+    let cb = report.position_profile(PositionGroupV4::Cb).expect("CB profile");
+    let fb = report.position_profile(PositionGroupV4::Fb).expect("FB profile");
+    let dm = report.position_profile(PositionGroupV4::Dm).expect("DM profile");
+    let cm = report.position_profile(PositionGroupV4::Cm).expect("CM profile");
+    let winger = report.position_profile(PositionGroupV4::Winger).expect("WINGER profile");
+    let striker = report.position_profile(PositionGroupV4::Striker).expect("STRIKER profile");
+
+    // 1. Movement & Workload differentiation (km per 90)
+    assert!(
+        gk.avg_distance_km_per90 < cb.avg_distance_km_per90,
+        "GK distance ({:.2} km) must be well below CB ({:.2} km)",
+        gk.avg_distance_km_per90,
+        cb.avg_distance_km_per90
+    );
+    assert!(
+        fb.avg_distance_km_per90 >= 6.0 && cm.avg_distance_km_per90 >= 6.0,
+        "Outfield runners FB ({:.2} km) and CM ({:.2} km) must log realistic running volume",
+        fb.avg_distance_km_per90,
+        cm.avg_distance_km_per90
+    );
+
+    // 2. Role-specific action signatures
+    assert!(
+        striker.avg_shots_per90 > cb.avg_shots_per90,
+        "Striker shots/90 ({:.2}) must exceed CB shots/90 ({:.2})",
+        striker.avg_shots_per90,
+        cb.avg_shots_per90
+    );
+    assert!(
+        gk.avg_saves_per90 > 0.5,
+        "GK must record saves/90, got {:.2}",
+        gk.avg_saves_per90
+    );
+    assert!(
+        cm.avg_touches_per90 > 15.0 && fb.avg_touches_per90 > 15.0 && dm.avg_touches_per90 > 15.0,
+        "Core outfield positions must record substantial touches/90 (CM={:.1}, FB={:.1}, DM={:.1})",
+        cm.avg_touches_per90,
+        fb.avg_touches_per90,
+        dm.avg_touches_per90
+    );
+    assert!(
+        winger.avg_dribbles_attempted_per90 + striker.avg_dribbles_attempted_per90 > 0.5,
+        "Attackers must attempt dribbles across 100 matches"
+    );
+
+    // 3. FM Rating calibration across all position groups (healthy mean ~6.0..=7.4)
+    for prof in &report.position_profiles {
+        assert!(
+            (5.8..=7.6).contains(&prof.avg_rating),
+            "Position {:?} avg FM rating ({:.2}) out of realistic 5.8..=7.6 band",
+            prof.position,
+            prof.avg_rating
+        );
+    }
+}

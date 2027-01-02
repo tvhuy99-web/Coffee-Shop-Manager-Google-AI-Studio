@@ -117,6 +117,7 @@ fn apply_manual_substitution_single(
         own_goals: 0,
         assists: 0,
         rating_tenths: 60,
+        stats: Default::default(),
     });
 
     state.team_state_mut(side).substitutions_used += 1;

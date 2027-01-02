@@ -130,6 +130,8 @@ pub struct PlayerRuntimeStateV4 {
     pub own_goals: u8,
     pub assists: u8,
     pub rating_tenths: u8,
+    #[serde(default)]
+    pub stats: crate::v4::player_stats::PlayerDetailedStatsV4,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -440,6 +442,7 @@ fn init_team_players(
             own_goals: 0,
             assists: 0,
             rating_tenths: 60,
+            stats: Default::default(),
         });
     }
 
