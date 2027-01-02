@@ -10,13 +10,17 @@ import com.fma11y.football.model.PositionFormatter
 import com.fma11y.football.model.PlayerDevelopmentState
 import com.fma11y.football.model.PlayerMedicalState
 import com.fma11y.football.model.PlayerSeasonStatRow
+import com.fma11y.football.model.ScoutReportRecord
+import com.fma11y.football.model.ScoutingAssignment
+import com.fma11y.football.model.ScoutingFocusType
+import com.fma11y.football.model.ScoutingScope
 import com.fma11y.football.model.SeasonHistoryRecord
 import com.fma11y.football.model.TrainingIntensity
 import org.json.JSONArray
 import org.json.JSONObject
 import com.fma11y.football.model.StaffSummary
 
-class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 5) {
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -186,6 +190,43 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
             """.trimIndent()
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS scout_reports (
+                person_id INTEGER PRIMARY KEY,
+                knowledge_pct INTEGER NOT NULL DEFAULT 0,
+                grade TEXT NOT NULL DEFAULT 'C',
+                ca_stars REAL NOT NULL DEFAULT 2.5,
+                pa_stars REAL NOT NULL DEFAULT 3.0,
+                estimated_fee_gbp INTEGER NOT NULL DEFAULT 0,
+                pros_json TEXT NOT NULL DEFAULT '[]',
+                cons_json TEXT NOT NULL DEFAULT '[]',
+                summary_vi TEXT NOT NULL DEFAULT '',
+                scout_name TEXT NOT NULL DEFAULT '',
+                updated_epoch INTEGER NOT NULL DEFAULT 0,
+                active_tracking INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS scouting_assignments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name_vi TEXT NOT NULL,
+                scout_name TEXT NOT NULL DEFAULT '',
+                position_filter TEXT NOT NULL DEFAULT 'ALL',
+                min_age INTEGER NOT NULL DEFAULT 15,
+                max_age INTEGER NOT NULL DEFAULT 36,
+                max_fee_gbp INTEGER NOT NULL DEFAULT 50000000,
+                scope_code TEXT NOT NULL DEFAULT 'DOMESTIC',
+                focus_type TEXT NOT NULL DEFAULT 'FIRST_TEAM',
+                active INTEGER NOT NULL DEFAULT 1,
+                last_run_epoch INTEGER NOT NULL DEFAULT 0,
+                found_count INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+
 
 
     }
@@ -291,6 +332,44 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
                     retired_count INTEGER NOT NULL DEFAULT 0,
                     expired_count INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (season_year, division_id)
+                )
+                """.trimIndent()
+            )
+        }
+        if (oldVersion < 6) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS scout_reports (
+                    person_id INTEGER PRIMARY KEY,
+                    knowledge_pct INTEGER NOT NULL DEFAULT 0,
+                    grade TEXT NOT NULL DEFAULT 'C',
+                    ca_stars REAL NOT NULL DEFAULT 2.5,
+                    pa_stars REAL NOT NULL DEFAULT 3.0,
+                    estimated_fee_gbp INTEGER NOT NULL DEFAULT 0,
+                    pros_json TEXT NOT NULL DEFAULT '[]',
+                    cons_json TEXT NOT NULL DEFAULT '[]',
+                    summary_vi TEXT NOT NULL DEFAULT '',
+                    scout_name TEXT NOT NULL DEFAULT '',
+                    updated_epoch INTEGER NOT NULL DEFAULT 0,
+                    active_tracking INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS scouting_assignments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name_vi TEXT NOT NULL,
+                    scout_name TEXT NOT NULL DEFAULT '',
+                    position_filter TEXT NOT NULL DEFAULT 'ALL',
+                    min_age INTEGER NOT NULL DEFAULT 15,
+                    max_age INTEGER NOT NULL DEFAULT 36,
+                    max_fee_gbp INTEGER NOT NULL DEFAULT 50000000,
+                    scope_code TEXT NOT NULL DEFAULT 'DOMESTIC',
+                    focus_type TEXT NOT NULL DEFAULT 'FIRST_TEAM',
+                    active INTEGER NOT NULL DEFAULT 1,
+                    last_run_epoch INTEGER NOT NULL DEFAULT 0,
+                    found_count INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent()
             )
@@ -1294,4 +1373,210 @@ object CareerWorldDb {
             )
         )
     }
+
+    fun upsertScoutReport(context: Context, careerId: String, rec: ScoutReportRecord) {
+        val db = getWritableDb(context, careerId)
+        val prosArr = JSONArray().apply { rec.pros.forEach { put(it) } }
+        val consArr = JSONArray().apply { rec.cons.forEach { put(it) } }
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO scout_reports (
+                person_id, knowledge_pct, grade, ca_stars, pa_stars, estimated_fee_gbp,
+                pros_json, cons_json, summary_vi, scout_name, updated_epoch, active_tracking
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                rec.personId,
+                rec.knowledgePct.coerceIn(0, 100),
+                rec.grade,
+                rec.caStars,
+                rec.paStars,
+                rec.estimatedFeeGbp.coerceAtLeast(0L),
+                prosArr.toString(),
+                consArr.toString(),
+                rec.summaryVi,
+                rec.scoutName,
+                rec.updatedEpoch,
+                if (rec.activeTracking) 1 else 0
+            )
+        )
+    }
+
+    private fun readScoutReportCursor(c: android.database.Cursor): ScoutReportRecord {
+        val pros = mutableListOf<String>()
+        runCatching {
+            val a = JSONArray(c.getString(6) ?: "[]")
+            for (i in 0 until a.length()) pros.add(a.optString(i))
+        }
+        val cons = mutableListOf<String>()
+        runCatching {
+            val a = JSONArray(c.getString(7) ?: "[]")
+            for (i in 0 until a.length()) cons.add(a.optString(i))
+        }
+        return ScoutReportRecord(
+            personId = c.getInt(0),
+            knowledgePct = c.getInt(1),
+            grade = c.getString(2) ?: "C",
+            caStars = c.getDouble(3),
+            paStars = c.getDouble(4),
+            estimatedFeeGbp = c.getLong(5),
+            pros = pros,
+            cons = cons,
+            summaryVi = c.getString(8) ?: "",
+            scoutName = c.getString(9) ?: "Đội ngũ Tuyển trạch",
+            updatedEpoch = c.getInt(10),
+            activeTracking = c.getInt(11) == 1
+        )
+    }
+
+    fun getScoutReport(personId: Int): ScoutReportRecord? {
+        val db = getReadableDbIfActive() ?: return null
+        db.rawQuery(
+            """
+            SELECT person_id, knowledge_pct, grade, ca_stars, pa_stars, estimated_fee_gbp,
+                   pros_json, cons_json, summary_vi, scout_name, updated_epoch, active_tracking
+            FROM scout_reports WHERE person_id = ? LIMIT 1
+            """.trimIndent(),
+            arrayOf(personId.toString())
+        ).use { c ->
+            return if (c.moveToFirst()) readScoutReportCursor(c) else null
+        }
+    }
+
+    fun loadAllScoutReports(): List<ScoutReportRecord> {
+        val db = getReadableDbIfActive() ?: return emptyList()
+        val out = mutableListOf<ScoutReportRecord>()
+        db.rawQuery(
+            """
+            SELECT person_id, knowledge_pct, grade, ca_stars, pa_stars, estimated_fee_gbp,
+                   pros_json, cons_json, summary_vi, scout_name, updated_epoch, active_tracking
+            FROM scout_reports ORDER BY updated_epoch DESC
+            """.trimIndent(),
+            null
+        ).use { c ->
+            while (c.moveToNext()) out.add(readScoutReportCursor(c))
+        }
+        return out
+    }
+
+    fun loadActiveTrackedScoutReports(): List<ScoutReportRecord> {
+        val db = getReadableDbIfActive() ?: return emptyList()
+        val out = mutableListOf<ScoutReportRecord>()
+        db.rawQuery(
+            """
+            SELECT person_id, knowledge_pct, grade, ca_stars, pa_stars, estimated_fee_gbp,
+                   pros_json, cons_json, summary_vi, scout_name, updated_epoch, active_tracking
+            FROM scout_reports WHERE active_tracking = 1 AND knowledge_pct < 100
+            """.trimIndent(),
+            null
+        ).use { c ->
+            while (c.moveToNext()) out.add(readScoutReportCursor(c))
+        }
+        return out
+    }
+
+    fun insertScoutingAssignment(context: Context, careerId: String, a: ScoutingAssignment): Int {
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            """
+            INSERT INTO scouting_assignments (
+                name_vi, scout_name, position_filter, min_age, max_age, max_fee_gbp,
+                scope_code, focus_type, active, last_run_epoch, found_count
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                a.nameVi,
+                a.scoutName,
+                a.positionFilter,
+                a.minAge,
+                a.maxAge,
+                a.maxFeeGbp,
+                a.scope.code,
+                a.focusType.code,
+                if (a.active) 1 else 0,
+                a.lastRunEpoch,
+                a.foundCount
+            )
+        )
+        db.rawQuery("SELECT last_insert_rowid()", null).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    fun updateScoutingAssignment(context: Context, careerId: String, a: ScoutingAssignment) {
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            """
+            UPDATE scouting_assignments
+            SET name_vi = ?, scout_name = ?, position_filter = ?, min_age = ?, max_age = ?,
+                max_fee_gbp = ?, scope_code = ?, focus_type = ?, active = ?, last_run_epoch = ?, found_count = ?
+            WHERE id = ?
+            """.trimIndent(),
+            arrayOf(
+                a.nameVi,
+                a.scoutName,
+                a.positionFilter,
+                a.minAge,
+                a.maxAge,
+                a.maxFeeGbp,
+                a.scope.code,
+                a.focusType.code,
+                if (a.active) 1 else 0,
+                a.lastRunEpoch,
+                a.foundCount,
+                a.id
+            )
+        )
+    }
+
+    fun deleteScoutingAssignment(context: Context, careerId: String, assignmentId: Int) {
+        val db = getWritableDb(context, careerId)
+        db.execSQL("DELETE FROM scouting_assignments WHERE id = ?", arrayOf(assignmentId))
+    }
+
+    fun loadScoutingAssignments(): List<ScoutingAssignment> {
+        val db = getReadableDbIfActive() ?: return emptyList()
+        val out = mutableListOf<ScoutingAssignment>()
+        db.rawQuery(
+            """
+            SELECT id, name_vi, scout_name, position_filter, min_age, max_age, max_fee_gbp,
+                   scope_code, focus_type, active, last_run_epoch, found_count
+            FROM scouting_assignments ORDER BY active DESC, id DESC
+            """.trimIndent(),
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    ScoutingAssignment(
+                        id = c.getInt(0),
+                        nameVi = c.getString(1) ?: "",
+                        scoutName = c.getString(2) ?: "Đội ngũ Tuyển trạch",
+                        positionFilter = c.getString(3) ?: "ALL",
+                        minAge = c.getInt(4),
+                        maxAge = c.getInt(5),
+                        maxFeeGbp = c.getLong(6),
+                        scope = ScoutingScope.fromCode(c.getString(7) ?: "DOMESTIC"),
+                        focusType = ScoutingFocusType.fromCode(c.getString(8) ?: "FIRST_TEAM"),
+                        active = c.getInt(9) == 1,
+                        lastRunEpoch = c.getInt(10),
+                        foundCount = c.getInt(11)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun getScoutingScope(context: Context, careerId: String): ScoutingScope {
+        if (careerId.isBlank()) return ScoutingScope.DOMESTIC
+        val code = getMeta(context, careerId, "scouting_scope")
+        return ScoutingScope.fromCode(code.ifBlank { "DOMESTIC" })
+    }
+
+    fun setScoutingScope(context: Context, careerId: String, scope: ScoutingScope) {
+        if (careerId.isBlank()) return
+        val db = getWritableDb(context, careerId)
+        setMeta(db, "scouting_scope", scope.code)
+    }
+
 }

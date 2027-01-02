@@ -14,8 +14,8 @@ android {
         applicationId = "com.fma11y.football"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.25.0-season-rollover"
+        versionCode = 21
+        versionName = "0.26.0-scouting-reports"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "packages": [
+    {
+      "code": "DOMESTIC",
+      "nameVi": "Trong giải & Nội địa",
+      "monthlyCostGbp": 0,
+      "descriptionVi": "Quét toàn bộ các giải đấu trong nước, không tốn phí duy trì hàng tháng."
+    },
+    {
+      "code": "CONTINENTAL",
+      "nameVi": "Châu lục",
+      "monthlyCostGbp": 18000,
+      "descriptionVi": "Mở rộng mạng lưới trinh sát sang các giải đấu hàng đầu trong cùng châu lục."
+    },
+    {
+      "code": "WORLD",
+      "nameVi": "Toàn cầu",
+      "monthlyCostGbp": 55000,
+      "descriptionVi": "Phủ sóng toàn thế giới, săn tìm thần đồng và mục tiêu chuyển nhượng ở mọi châu lục."
+    }
+  ],
+  "knowledgeThresholds": {
+    "partialRangePct": 35,
+    "detailedPct": 70,
+    "fullPct": 100
+  },
+  "dailyProgress": {
+    "basePerDay": 12,
+    "scoutCaBonusPer10": 2,
+    "minPerDay": 10,
+    "maxPerDay": 34
+  },
+  "assignmentRunIntervalDays": 7,
+  "maxActiveAssignmentsByScoutCount": {
+    "0": 1,
+    "1": 2,
+    "2": 3,
+    "3": 4,
+    "4": 5
+  },
+  "oppositionReportLeadDays": 2
+}

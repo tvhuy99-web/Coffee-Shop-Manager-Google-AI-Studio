@@ -20,6 +20,7 @@ import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CalendarDataRepository
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.MedicalEngine
+import com.fma11y.football.data.ScoutingEngine
 import com.fma11y.football.data.PlayerDatabase
 import com.fma11y.football.data.PlayerStateStore
 import com.fma11y.football.data.SettingsStore
@@ -49,6 +50,7 @@ class PlayerProfileActivity : AppCompatActivity() {
     private lateinit var playerState: PlayerStateStore
     private lateinit var transferEngine: TransferAiEngine
     private lateinit var medicalEngine: MedicalEngine
+    private lateinit var scoutingEngine: ScoutingEngine
     private lateinit var devEngine: TrainingDevelopmentEngine
     private lateinit var headingView: TextView
     private lateinit var moreOptionsButton: Button
@@ -80,6 +82,7 @@ class PlayerProfileActivity : AppCompatActivity() {
         playerState = PlayerStateStore(this, careerId)
         transferEngine = TransferAiEngine(this, careerId)
         medicalEngine = MedicalEngine(this, careerId)
+        scoutingEngine = ScoutingEngine(this, careerId)
         devEngine = TrainingDevelopmentEngine(this, careerId)
         detail = PlayerDatabase.getPlayerDetail(this, playerId)
 
@@ -246,16 +249,61 @@ class PlayerProfileActivity : AppCompatActivity() {
         }
         contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Thông tin tổng quan", overviewBody))
 
-        val masked = gp.attributeMasking && !isOwnPlayer() && !playerState.isScouted(s.id)
-        if (masked) {
+        if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
+        val savedReport = CareerWorldDb.getScoutReport(s.id)
+        val knowledgePct = when {
+            isOwnPlayer() || !gp.attributeMasking || playerState.isScouted(s.id) -> 100
+            else -> savedReport?.knowledgePct ?: 0
+        }
+        val activeReport = if (isOwnPlayer()) {
+            scoutingEngine.evaluatePlayerReport(d, userClubId, currentYear, currentMonth, currentEpochDay, 100, false, isOwnPlayer = true)
+        } else {
+            savedReport
+        }
+        if (activeReport != null && (isOwnPlayer() || activeReport.knowledgePct >= 35)) {
+            val reportTitle = if (isOwnPlayer()) "Báo cáo Trợ lý HLV" else "Báo cáo Tuyển trạch viên (Hạng ${activeReport.grade})"
+            val reportBody = buildString {
+                append("Đánh giá: Hiện tại ${ScoutingEngine.formatStars(activeReport.caStars)} • Tiềm năng ${ScoutingEngine.formatStars(activeReport.paStars)}")
+                if (!isOwnPlayer()) append("
+Độ hiểu biết: ${activeReport.knowledgeLabelVi()} • Phụ trách: ${activeReport.scoutName}")
+                append("
+${activeReport.summaryVi}
+")
+                if (activeReport.pros.isNotEmpty()) {
+                    append("
+Ưu điểm:
+")
+                    activeReport.pros.forEach { append("• $it
+") }
+                }
+                if (activeReport.cons.isNotEmpty()) {
+                    append("
+Nhược điểm:
+")
+                    activeReport.cons.forEach { append("• $it
+") }
+                }
+            }.trimEnd()
+            contentContainer.addView(TalkBackHelpers.makeInfoCard(this, reportTitle, reportBody))
+        }
+
+        if (gp.attributeMasking && !isOwnPlayer() && knowledgePct < 35) {
+            val statusMsg = if (savedReport?.activeTracking == true) {
+                "Tuyển trạch viên đang theo dõi cầu thủ này (độ hiểu biết hiện tại: $knowledgePct%). Hãy tiếp tục qua ngày để mở dần các chỉ số."
+            } else {
+                "Cầu thủ này chưa được tuyển trạch (0%). Hãy chọn Cử tuyển trạch viên theo dõi trong Tùy chọn khác để mở dần toàn bộ 42 chỉ số."
+            }
+            contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Chỉ số đang ẩn", statusMsg))
+            return
+        }
+        if (gp.attributeMasking && !isOwnPlayer() && knowledgePct < 100) {
             contentContainer.addView(
                 TalkBackHelpers.makeInfoCard(
                     this,
-                    "Chỉ số đang ẩn",
-                    "Cầu thủ này chưa được tuyển trạch. Hãy chọn Cử tuyển trạch viên theo dõi trong Tùy chọn khác để mở toàn bộ 42 chỉ số."
+                    "Hiểu biết một phần ($knowledgePct%)",
+                    "Các chỉ số đang hiển thị theo khoảng ước lượng. Tuyển trạch viên sẽ tiếp tục thu hẹp sai số cho đến khi đạt 100%."
                 )
             )
-            return
         }
 
         val showFull = forceFullAttributes || gp.profileReadMode == ProfileReadMode.FULL
@@ -277,7 +325,9 @@ class PlayerProfileActivity : AppCompatActivity() {
                         delta < 0 -> " (▼ $delta)"
                         else -> ""
                     }
-                    "$label: ${PlayerFormatters.attrValue(d.attributes, idx)}/20$dTag"
+                    val rawVal = PlayerFormatters.attrValue(d.attributes, idx)
+                    val valStr = if (knowledgePct < 100) ScoutingEngine.formatMaskedAttribute(rawVal, knowledgePct, s.id, idx) else "$rawVal/20$dTag"
+                    "$label: $valStr"
                 }
             contentContainer.addView(TalkBackHelpers.makeInfoCard(this, "Chỉ số nổi bật (Chế độ gọn)", topAttrs))
             contentContainer.addView(
@@ -311,15 +361,26 @@ class PlayerProfileActivity : AppCompatActivity() {
     }
 
     private fun buildAttrGroupCard(title: String, items: List<Pair<Int, String>>, blob: ByteArray): View {
+        val gp = settingsStore.loadGameplay()
+        val savedRep = CareerWorldDb.getScoutReport(playerId)
+        val kPct = when {
+            isOwnPlayer() || !gp.attributeMasking || playerState.isScouted(playerId) -> 100
+            else -> savedRep?.knowledgePct ?: 0
+        }
         val deltaMap = devEngine.getLastDeltaMap(playerId)
         val body = items.joinToString("\n") { (idx, label) ->
-            val delta = deltaMap[idx] ?: 0
-            val dTag = when {
-                delta > 0 -> " (▲ +$delta)"
-                delta < 0 -> " (▼ $delta)"
-                else -> ""
+            val rawVal = PlayerFormatters.attrValue(blob, idx)
+            if (kPct < 100) {
+                "$label: ${ScoutingEngine.formatMaskedAttribute(rawVal, kPct, playerId, idx)}"
+            } else {
+                val delta = deltaMap[idx] ?: 0
+                val dTag = when {
+                    delta > 0 -> " (▲ +$delta)"
+                    delta < 0 -> " (▼ $delta)"
+                    else -> ""
+                }
+                "$label: $rawVal/20$dTag"
             }
-            "$label: ${PlayerFormatters.attrValue(blob, idx)}/20$dTag"
         }
         return TalkBackHelpers.makeInfoCard(this, title, body)
     }
@@ -540,7 +601,14 @@ class PlayerProfileActivity : AppCompatActivity() {
                 TalkBackHelpers.announce(headingView, rep)
             })
             actions.add("Yêu cầu báo cáo trợ lý HLV" to {
-                announceAction("Trợ lý HLV đánh giá ${s.displayName}: ${PlayerFormatters.formatScoutRating(s.ca, s.pa)}.")
+                val rep = scoutingEngine.evaluatePlayerReport(d, userClubId, currentYear, currentMonth, currentEpochDay, 100, false, isOwnPlayer = true)
+                val msg = "${rep.summaryVi}\n\nƯu điểm:\n${rep.pros.joinToString("\n") { "• $it" }}\n\nNhược điểm:\n${rep.cons.joinToString("\n") { "• $it" }}"
+                AlertDialog.Builder(this)
+                    .setTitle("Báo cáo Trợ lý HLV: ${s.displayName}")
+                    .setMessage(msg)
+                    .setPositiveButton(getString(R.string.ng_close), null)
+                    .show()
+                announceAction("Trợ lý HLV đánh giá ${s.displayName}: ${rep.summaryVi}")
             })
             actions.add("Thỏa thuận chấm dứt hợp đồng / Thanh lý tự do" to { confirmReleasePlayer(d) })
             actions.add("Đặt / sửa biệt danh" to { showTextInputDialog("Biệt danh cầu thủ", playerState.getNickname(s.id)) {
@@ -567,11 +635,23 @@ class PlayerProfileActivity : AppCompatActivity() {
                     announceAction("Đã rút đề nghị chuyển nhượng dành cho ${s.displayName}.")
                 })
             }
-            if (!playerState.isScouted(s.id)) {
-                actions.add("Cử tuyển trạch viên theo dõi" to {
-                    playerState.markScouted(s.id)
+            val curRep = CareerWorldDb.getScoutReport(s.id)
+            if (!playerState.isScouted(s.id) && (curRep?.knowledgePct ?: 0) < 100) {
+                val btnText = if (curRep?.activeTracking == true) {
+                    "Thúc đẩy báo cáo tuyển trạch (hiện ${curRep.knowledgePct}%)"
+                } else {
+                    "Cử tuyển trạch viên theo dõi"
+                }
+                actions.add(btnText to {
+                    val rec = scoutingEngine.startIndividualScouting(s.id, userClubId, currentYear, currentMonth, currentEpochDay)
                     renderCurrentTab()
-                    announceAction("Tuyển trạch viên đã hoàn tất báo cáo cho ${s.displayName}. Toàn bộ chỉ số đã được mở.")
+                    val pct = rec?.knowledgePct ?: 0
+                    val notice = if (pct >= 100) {
+                        "Tuyển trạch viên đã hoàn tất 100% báo cáo cho ${s.displayName} (Hạng ${rec?.grade}). Toàn bộ chỉ số đã được mở."
+                    } else {
+                        "Đã cử tuyển trạch viên theo dõi ${s.displayName}. Độ hiểu biết ban đầu đạt $pct% và sẽ tự động tăng mỗi ngày cho đến khi đạt 100%."
+                    }
+                    announceAction(notice)
                 })
             }
             val shortlisted = playerState.isShortlisted(s.id)

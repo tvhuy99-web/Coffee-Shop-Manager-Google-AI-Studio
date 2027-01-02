@@ -23,6 +23,7 @@ import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.FinanceEngine
+import com.fma11y.football.data.ScoutingEngine
 import com.fma11y.football.data.SeasonRolloverEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
 import com.fma11y.football.data.NewsGenerator
@@ -560,7 +561,7 @@ class GameMainActivity : AppCompatActivity() {
         )
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_scouting), R.color.bg_surface) {
-                showPendingFeatureDialog(getString(R.string.game_scouting))
+                openScoutingCenter()
             }
         )
         layout.addView(
@@ -588,6 +589,20 @@ class GameMainActivity : AppCompatActivity() {
         val intent = Intent(this, SeasonSummaryActivity::class.java).apply {
             putExtra(SeasonSummaryActivity.EXTRA_CAREER_ID, career?.id ?: "")
             putExtra(SeasonSummaryActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+        }
+        startActivity(intent)
+    }
+
+    private fun openScoutingCenter(initialTab: Int = 0) {
+        val intent = Intent(this, ScoutingCenterActivity::class.java).apply {
+            putExtra(ScoutingCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(ScoutingCenterActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(ScoutingCenterActivity.EXTRA_USER_DIVISION_ID, userSeasonState?.divisionId ?: resolveUserDivisionId())
+            putExtra(ScoutingCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(ScoutingCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(ScoutingCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(ScoutingCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+            putExtra(ScoutingCenterActivity.EXTRA_INITIAL_TAB, initialTab)
         }
         startActivity(intent)
     }
@@ -1024,6 +1039,17 @@ class GameMainActivity : AppCompatActivity() {
             career?.id?.let { WorldCatalog.applyCareerOverlay(this, it) }
             ensureUserLeagueSeason()
         }
+        ScoutingEngine(this, career?.id ?: "").runDailyScoutingTick(
+            userClubId = clubId,
+            seasonState = userSeasonState,
+            leagueEngine = leagueEngine,
+            financeEngine = finEngine,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
+        )
 
         val added = career?.let {
             NewsGenerator.generateDailyNews(this, it, clubId, inboxState)
