@@ -180,21 +180,27 @@ object PlayerDatabase {
 
     fun getStaffForClub(context: Context, clubId: Int): List<StaffSummary> {
         val database = ensureReady(context)
+        val overrides = CareerWorldDb.getStaffClubOverrides()
         val list = mutableListOf<StaffSummary>()
+        val seenIds = HashSet<Int>()
         database.rawQuery(
             "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, wage FROM people WHERE club_id = ? AND is_staff = 1 ORDER BY ca DESC, second_name ASC",
             arrayOf(clubId.toString())
         ).use { c ->
             while (c.moveToNext()) {
+                val id = c.getInt(0)
+                val ovClub = overrides[id]
+                if (ovClub != null && ovClub != clubId) continue
                 val common = c.getString(3)
                 val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                seenIds.add(id)
                 list.add(
                     StaffSummary(
-                        id = c.getInt(0),
+                        id = id,
                         displayName = full,
                         birthYear = c.getInt(4),
                         nationId = c.getInt(5),
-                        clubId = c.getInt(6),
+                        clubId = clubId,
                         jobVi = PositionFormatter.formatJobVi(c.getString(7)),
                         ca = c.getInt(8),
                         wage = c.getInt(9)
@@ -202,12 +208,97 @@ object PlayerDatabase {
                 )
             }
         }
+        val incomingIds = overrides.filterValues { it == clubId }.keys.filter { it !in seenIds }
+        if (incomingIds.isNotEmpty()) {
+            val placeholders = incomingIds.joinToString(",") { "?" }
+            database.rawQuery(
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, wage FROM people WHERE id IN ($placeholders)",
+                incomingIds.map { it.toString() }.toTypedArray()
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getInt(0)
+                    val common = c.getString(3)
+                    val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                    list.add(
+                        StaffSummary(
+                            id = id,
+                            displayName = full,
+                            birthYear = c.getInt(4),
+                            nationId = c.getInt(5),
+                            clubId = clubId,
+                            jobVi = PositionFormatter.formatJobVi(c.getString(7)),
+                            ca = c.getInt(8),
+                            wage = c.getInt(9)
+                        )
+                    )
+                }
+            }
+        }
         val gen = CareerWorldDb.getGeneratedStaffForClub(clubId)
         if (gen.isNotEmpty()) {
             list.addAll(gen)
-            list.sortWith(compareByDescending<StaffSummary> { it.ca }.thenBy { it.displayName })
         }
+        list.sortWith(compareByDescending<StaffSummary> { it.ca }.thenBy { it.displayName })
         return list
+    }
+
+    fun getFreeAgentManagers(context: Context, limit: Int = 40): List<StaffSummary> {
+        val database = ensureReady(context)
+        val overrides = CareerWorldDb.getStaffClubOverrides()
+        val list = mutableListOf<StaffSummary>()
+        val seen = HashSet<Int>()
+        database.rawQuery(
+            "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, wage FROM people WHERE is_staff = 1 AND lower(job) = 'manager' AND club_id <= 0 ORDER BY ca DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getInt(0)
+                val ovClub = overrides[id]
+                if (ovClub != null && ovClub > 0) continue
+                val common = c.getString(3)
+                val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                seen.add(id)
+                list.add(
+                    StaffSummary(
+                        id = id,
+                        displayName = full,
+                        birthYear = c.getInt(4),
+                        nationId = c.getInt(5),
+                        clubId = -1,
+                        jobVi = PositionFormatter.formatJobVi(c.getString(7)),
+                        ca = c.getInt(8),
+                        wage = c.getInt(9)
+                    )
+                )
+            }
+        }
+        val sackedIds = overrides.filterValues { it <= 0 }.keys.filter { it !in seen }.take(20)
+        if (sackedIds.isNotEmpty()) {
+            val ph = sackedIds.joinToString(",") { "?" }
+            database.rawQuery(
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, wage FROM people WHERE id IN ($ph)",
+                sackedIds.map { it.toString() }.toTypedArray()
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getInt(0)
+                    val common = c.getString(3)
+                    val full = if (common.isNotBlank()) common else "${c.getString(1)} ${c.getString(2)}".trim()
+                    list.add(
+                        StaffSummary(
+                            id = id,
+                            displayName = full,
+                            birthYear = c.getInt(4),
+                            nationId = c.getInt(5),
+                            clubId = -1,
+                            jobVi = PositionFormatter.formatJobVi(c.getString(7)),
+                            ca = c.getInt(8),
+                            wage = c.getInt(9)
+                        )
+                    )
+                }
+            }
+        }
+        return list.sortedByDescending { it.ca }.take(limit)
     }
 
     fun getPlayerDetail(context: Context, personId: Int): PlayerDetail? {

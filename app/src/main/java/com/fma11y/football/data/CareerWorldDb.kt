@@ -1579,4 +1579,42 @@ object CareerWorldDb {
         setMeta(db, "scouting_scope", scope.code)
     }
 
+
+    fun reassignStaffClub(
+        context: Context,
+        careerId: String,
+        staffId: Int,
+        newClubId: Int,
+        ca: Int,
+        wage: Int,
+        job: String = "manager"
+    ) {
+        if (careerId.isBlank() || staffId <= 0) return
+        val db = getWritableDb(context, careerId)
+        if (staffId >= 1_000_000) {
+            db.execSQL(
+                "UPDATE gen_people SET club_id = ?, wage = ? WHERE id = ?",
+                arrayOf(newClubId, wage.coerceAtLeast(0), staffId)
+            )
+            return
+        }
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO people_overrides (
+                person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(staffId, newClubId, ca, ca, wage.coerceAtLeast(0), 0, "", 0, job, 0, 1)
+        )
+    }
+
+    fun getStaffClubOverrides(): Map<Int, Int> {
+        val db = getReadableDbIfActive() ?: return emptyMap()
+        val out = HashMap<Int, Int>()
+        db.rawQuery("SELECT person_id, club_id FROM people_overrides WHERE is_staff = 1", null).use { c ->
+            while (c.moveToNext()) out[c.getInt(0)] = c.getInt(1)
+        }
+        return out
+    }
+
 }

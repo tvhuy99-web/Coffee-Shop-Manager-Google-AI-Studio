@@ -23,6 +23,7 @@ import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
 import com.fma11y.football.data.FinanceEngine
+import com.fma11y.football.data.JobMarketEngine
 import com.fma11y.football.data.ScoutingEngine
 import com.fma11y.football.data.SeasonRolloverEngine
 import com.fma11y.football.data.TrainingDevelopmentEngine
@@ -160,6 +161,12 @@ class GameMainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        career?.id?.let { cid ->
+            careerStore.loadAll().firstOrNull { it.id == cid }?.let { career = it }
+        }
+        if (::newsStore.isInitialized) {
+            inboxState = newsStore.load()
+        }
         ensureUserLeagueSeason()
         val c = career ?: return
         val clubId = resolveUserClubId()
@@ -607,6 +614,138 @@ class GameMainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
+    private fun openJobCenter(initialTab: Int = 0) {
+        val intent = Intent(this, JobCenterActivity::class.java).apply {
+            putExtra(JobCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(JobCenterActivity.EXTRA_YEAR, inboxState.currentYear)
+            putExtra(JobCenterActivity.EXTRA_MONTH, inboxState.currentMonth)
+            putExtra(JobCenterActivity.EXTRA_DAY, inboxState.currentDay)
+            putExtra(JobCenterActivity.EXTRA_EPOCH_DAY, currentEpochDay())
+            putExtra(JobCenterActivity.EXTRA_INITIAL_TAB, initialTab)
+        }
+        startActivity(intent)
+    }
+
+    private fun showHolidayDialog() {
+        val opts = arrayOf(
+            "Đi nghỉ 1 tuần (7 ngày)",
+            "Đi nghỉ 2 tuần (14 ngày)",
+            "Đi nghỉ 1 tháng (30 ngày)",
+            "Nghỉ đến trận đấu kế tiếp của CLB",
+            "Nghỉ cho đến khi có CLB mở ghế HLV (tối đa 90 ngày)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.game_holiday))
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> runHoliday(maxDays = 7, stopOnMatch = false, stopOnVacancy = false)
+                    1 -> runHoliday(maxDays = 14, stopOnMatch = false, stopOnVacancy = false)
+                    2 -> runHoliday(maxDays = 30, stopOnMatch = false, stopOnVacancy = false)
+                    3 -> runHoliday(maxDays = 60, stopOnMatch = true, stopOnVacancy = false)
+                    else -> runHoliday(maxDays = 90, stopOnMatch = false, stopOnVacancy = true)
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun runHoliday(maxDays: Int, stopOnMatch: Boolean, stopOnVacancy: Boolean) {
+        var daysDone = 0
+        var matchesDone = 0
+        var wins = 0
+        var draws = 0
+        var losses = 0
+        var stopReason = "Hoàn thành kỳ nghỉ theo đúng lịch."
+
+        val cid = career?.id ?: ""
+        val finEngine = FinanceEngine(this, cid)
+        val scoutEngine = ScoutingEngine(this, cid)
+        val jobEngine = JobMarketEngine(this, cid)
+        val rolloverEngine = SeasonRolloverEngine(this, cid)
+
+        for (step in 1..maxDays) {
+            NewsStore.advanceOneDay(inboxState)
+            daysDone++
+            val clubId = resolveUserClubId()
+            ensureUserLeagueSeason()
+            val epoch = currentEpochDay()
+
+            if (stopOnMatch && clubId > 0) {
+                val md = userSeasonState?.let { leagueEngine.getMatchdayFixture(it, clubId, epoch) }
+                if (md != null) {
+                    stopReason = "Đã dừng vì hôm nay là ngày thi đấu Vòng ${md.round}: ${md.homeName} gặp ${md.awayName}."
+                    break
+                }
+            }
+
+            userSeasonState?.let { st ->
+                val beforeIds = if (clubId > 0) {
+                    st.fixtures.filter { !it.played && (it.homeClubId == clubId || it.awayClubId == clubId) && it.epochDay <= epoch }.map { it.id }.toSet()
+                } else emptySet()
+                leagueEngine.simulatePastFixtures(st, -1, epoch)
+                if (beforeIds.isNotEmpty()) {
+                    for (fx in st.fixtures.filter { it.id in beforeIds && it.played }) {
+                        matchesDone++
+                        val isH = fx.homeClubId == clubId
+                        val gf = if (isH) fx.homeGoals else fx.awayGoals
+                        val ga = if (isH) fx.awayGoals else fx.homeGoals
+                        when {
+                            gf > ga -> {
+                                wins++
+                                inboxState.boardConfidence = (inboxState.boardConfidence + 2).coerceIn(10, 100)
+                                inboxState.fanConfidence = (inboxState.fanConfidence + 2).coerceIn(10, 100)
+                            }
+                            gf < ga -> {
+                                losses++
+                                inboxState.boardConfidence = (inboxState.boardConfidence - 3).coerceIn(10, 100)
+                                inboxState.fanConfidence = (inboxState.fanConfidence - 2).coerceIn(10, 100)
+                            }
+                            else -> draws++
+                        }
+                    }
+                }
+            }
+
+            finEngine.runDailyFinanceTick(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            val roll = rolloverEngine.runDailyRolloverCheck(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, leagueEngine, finEngine)
+            if (roll.ranRollover && cid.isNotBlank()) {
+                WorldCatalog.applyCareerOverlay(this, cid)
+                ensureUserLeagueSeason()
+            }
+            scoutEngine.runDailyScoutingTick(clubId, userSeasonState, leagueEngine, finEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            val jobOut = jobEngine.runDailyJobTick(career, clubId, userSeasonState, leagueEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            if (jobOut.userSacked) {
+                careerStore.loadAll().firstOrNull { it.id == cid }?.let { career = it }
+                stopReason = jobOut.summaryVi
+                break
+            }
+            if (jobOut.ultimatumIssued) {
+                stopReason = jobOut.summaryVi
+                break
+            }
+            if (stopOnVacancy && jobOut.newVacancyOpened) {
+                stopReason = jobOut.summaryVi
+                break
+            }
+        }
+
+        newsStore.save(inboxState)
+        refreshInboxState()
+
+        val dateText = NewsStore.formatDateVi(inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, inboxState.currentSlice)
+        val matchLine = if (matchesDone > 0) "
+Trợ lý HLV đã cầm quân $matchesDone trận: $wins Thắng • $draws Hòa • $losses Thua." else ""
+        val msg = "Ngày hiện tại: $dateText
+Số ngày đã qua: $daysDone ngày$matchLine
+Lý do dừng: $stopReason"
+        AlertDialog.Builder(this)
+            .setTitle("Tổng kết kỳ nghỉ")
+            .setMessage(msg)
+            .setPositiveButton(getString(R.string.confirm), null)
+            .show()
+        TalkBackHelpers.announce(screenHeading, "Đã kết thúc kỳ nghỉ sau $daysDone ngày. $stopReason")
+    }
+
     private fun openTrainingCenter(initialTab: Int = 0) {
         val intent = Intent(this, TrainingCenterActivity::class.java).apply {
             putExtra(TrainingCenterActivity.EXTRA_CAREER_ID, career?.id ?: "")
@@ -716,12 +855,12 @@ class GameMainActivity : AppCompatActivity() {
         )
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_job_info), R.color.bg_surface) {
-                showPendingFeatureDialog(getString(R.string.game_job_info))
+                openJobCenter()
             }
         )
         layout.addView(
             TalkBackHelpers.makeActionButton(this, getString(R.string.game_holiday), R.color.bg_surface) {
-                showPendingFeatureDialog(getString(R.string.game_holiday))
+                showHolidayDialog()
             }
         )
 
@@ -1050,6 +1189,23 @@ class GameMainActivity : AppCompatActivity() {
             currentEpochDay = epoch,
             inboxState = inboxState
         )
+        val jobOutcome = JobMarketEngine(this, career?.id ?: "").runDailyJobTick(
+            career = career,
+            userClubId = clubId,
+            seasonState = userSeasonState,
+            leagueEngine = leagueEngine,
+            currentYear = inboxState.currentYear,
+            currentMonth = inboxState.currentMonth,
+            currentDay = inboxState.currentDay,
+            currentEpochDay = epoch,
+            inboxState = inboxState
+        )
+        if (jobOutcome.userSacked) {
+            career?.id?.let { cid ->
+                careerStore.loadAll().firstOrNull { it.id == cid }?.let { career = it }
+            }
+            ensureUserLeagueSeason()
+        }
 
         val added = career?.let {
             NewsGenerator.generateDailyNews(this, it, clubId, inboxState)
