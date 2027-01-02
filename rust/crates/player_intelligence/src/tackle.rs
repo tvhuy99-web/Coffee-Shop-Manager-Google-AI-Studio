@@ -75,7 +75,7 @@ pub fn evaluate(o:TackleObservation, access_factor:f32, speed_factor:f32)->Tackl
     // A penalty replaces (rather than adds to) the existing opportunity.
     // A non-penalty free kick is a modest incremental restart risk.
     let foul_cost=if o.own_box {(0.76-before).max(0.0)} else {0.012+0.25*before};
-    let commitment_cost=0.006+0.008*o.reach_time_s.clamp(0.0,3.0)+0.010*(1.0-energy);
+    let commitment_cost=0.003+0.005*o.reach_time_s.clamp(0.0,3.0)+0.007*(1.0-energy);
     let risk_weight=0.75+0.40*o.decisions+0.15*o.composure-0.15*o.aggression;
     // Split the same legal-contact probability. A loose ball that the
     // opponent recovers is not a won possession; value that branch as
@@ -87,7 +87,7 @@ pub fn evaluate(o:TackleObservation, access_factor:f32, speed_factor:f32)->Tackl
         -risk_weight*(miss*missed_cost+foul*foul_cost)-commitment_cost;
     // Continued containment does not guarantee a turnover. Its marginal
     // benefit is denial of a portion of the current possession value.
-    let contain_utility=before*(0.10+0.10*cover)*(1.15-0.40*o.intensity);
+    let contain_utility=before*(0.07+0.07*cover)*(1.15-0.40*o.intensity);
     TackleEvaluation{tackle_utility,contain_utility,access,
         clean_win_probability:clean,foul_probability:foul,
         controlled_probability:controlled,loose_probability:loose,recovery_given_loose:recovery}

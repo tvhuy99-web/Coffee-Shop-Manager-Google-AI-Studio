@@ -672,8 +672,28 @@ impl MatchSessionV4 {
             && kind == PassKindV4::Cross
             && is_in_attacking_penalty_box(att_side, self.state.players[outcome.next_carrier_idx].pos)
         {
-            self.schedule_shot_flight(outcome.next_carrier_idx, Some(passer_idx), Some(ShotKindV4::Header))?;
-            return Ok(());
+            let recv_pos = self.state.players[outcome.next_carrier_idx].pos;
+            let goal_dist = distance_to_attacking_goal(att_side, recv_pos);
+            let central_offset = (recv_pos.y - 34.0).abs();
+            // Only force an immediate first-time finish when in the central finishing zone;
+            // wide or deep box receptions can be controlled, cut back, or struck after a touch.
+            if goal_dist <= 13.5 && central_offset <= 10.5 {
+                let recv_attrs = lookup_attrs(&self.input, &self.state.players[outcome.next_carrier_idx]);
+                let heading_norm = normalize_attr(recv_attrs.technical.heading);
+                let tech_norm = normalize_attr(recv_attrs.technical.technique);
+                let first_time_prob = (0.58 + 0.22 * heading_norm - (goal_dist / 13.5) * 0.16).clamp(0.30, 0.86);
+                if (self.rng.next_double() as f32) < first_time_prob {
+                    let header_prob = (0.55 + 0.25 * (heading_norm - tech_norm)
+                        + if goal_dist <= 10.5 { 0.12 } else { -0.10 }).clamp(0.20, 0.90);
+                    let shot_kind = if (self.rng.next_double() as f32) < header_prob {
+                        Some(ShotKindV4::Header)
+                    } else {
+                        None
+                    };
+                    self.schedule_shot_flight(outcome.next_carrier_idx, Some(passer_idx), shot_kind)?;
+                    return Ok(());
+                }
+            }
         }
 
         let _ = (distance_m, is_one_touch, now_ms);
@@ -805,15 +825,19 @@ impl MatchSessionV4 {
             }
             PlannedActionV4::Clearance => {
                 self.last_passer_idx = None;
+                self.state.team_state_mut(att_side).last_receipt = None;
+                self.state.team_state_mut(att_side).last_passer_idx = None;
                 let carrier_id = self.state.players[carrier_idx].player_id.clone();
                 let dir = match att_side {
                     TeamSideV4::Home => 1.0f32,
                     TeamSideV4::Away => -1.0f32,
                 };
+                let clear_dist = 34.0 + (self.rng.next_double() as f32) * 8.0;
+                let raw_y = carrier_pos.y + (self.rng.next_double() as f32 - 0.5) * 24.0;
+                let out_for_throw = raw_y <= 0.6 || raw_y >= (PITCH_WIDTH_M - 0.6);
                 let clear_pos = Vec3::new(
-                    (carrier_pos.x + dir * 32.0).clamp(5.0, PITCH_LENGTH_M - 5.0),
-                    (carrier_pos.y + (self.rng.next_double() as f32 - 0.5) * 18.0)
-                        .clamp(0.0, 68.0),
+                    (carrier_pos.x + dir * clear_dist).clamp(5.0, PITCH_LENGTH_M - 5.0),
+                    raw_y.clamp(0.0, PITCH_WIDTH_M),
                     4.5,
                 );
                 let flight_ms = estimate_ball_flight_ms(
@@ -840,12 +864,32 @@ impl MatchSessionV4 {
                     None,
                     meta,
                 );
-                let next_idx = self.pick_outfield_index(def_side);
+                if out_for_throw {
+                    let throw_spot = Vec3::ground(clear_pos.x, if raw_y <= 0.6 { 0.0 } else { PITCH_WIDTH_M });
+                    self.open_dead_ball(DeadBallKind::ThrowIn, def_side, throw_spot, false, false)?;
+                    return Ok((def_side, self.pick_outfield_index(def_side), true, 0));
+                }
+                // Contested second ball upfield: pick nearest outfielder from each side,
+                // giving the defending side a natural facing advantage (~65/35).
+                let nearest_on = |side: TeamSideV4| -> Option<(usize, f32)> {
+                    self.state.players.iter().enumerate()
+                        .filter(|(_, p)| p.on_pitch && !p.sent_off && !p.is_goalkeeper && p.side == side)
+                        .map(|(i, p)| (i, p.pos.distance(clear_pos.xy())))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                };
+                let (next_side, next_idx) = match (nearest_on(def_side), nearest_on(att_side)) {
+                    (Some((di, dd)), Some((ai, ad))) if ad + 3.0 < dd && (self.rng.next_double() as f32) < 0.45 => {
+                        (att_side, ai)
+                    }
+                    (Some((di, _)), _) => (def_side, di),
+                    (None, Some((ai, _))) => (att_side, ai),
+                    (None, None) => (def_side, self.pick_outfield_index(def_side)),
+                };
                 let next_id = self.state.players[next_idx].player_id.clone();
                 self.state.ball.control = BallControlState::Controlled;
-                self.state.ball.owner_side = Some(def_side);
+                self.state.ball.owner_side = Some(next_side);
                 self.state.ball.owner_player_id = Some(next_id);
-                Ok((def_side, next_idx, false, flight_ms))
+                Ok((next_side, next_idx, false, flight_ms))
             }
             PlannedActionV4::HoldAndRecycle => {
                 let intent=plan.carry.ok_or_else(||V4Error::InvalidClock("PI hold lacks carry intention".into()))?;

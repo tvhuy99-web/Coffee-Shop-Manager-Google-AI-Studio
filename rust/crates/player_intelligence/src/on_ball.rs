@@ -17,21 +17,37 @@ pub fn choose_carry(state:&DecisionObservation<'_>,forecast:&impl SpatialForecas
     let drib=normalize_attr(attrs.technical.dribbling);
     let agility=normalize_attr(attrs.physical.agility);
     let accel=normalize_attr(attrs.physical.acceleration);
+    let balance=normalize_attr(attrs.physical.balance);
+    let carry_skill=drib*0.50+agility*0.22+accel*0.16+balance*0.12;
     let mut best:Option<(CarryIntentV4,f32,f32)>=None;
-    for (dx,dy) in [(1.0,0.0),(0.707,-0.707),(0.707,0.707),(0.0,-1.0),(0.0,1.0),(-0.707,-0.707),(-0.707,0.707),(-1.0,0.0)] {
-        let intent=CarryIntentV4{direction:Vec2::new(dir*dx,dy),duration_ms:1600,shielding:false};
-        let end=forecast.carry_endpoint(idx,intent.direction,intent.duration_ms);
-        if p.pos.distance(end)<0.4 {continue;}
-        let end_ctx=forecast.local_context(p.side,end);
-        let (risk,_)=forecast.passing_lane(p.side,p.pos,end,false);
-        let target_pressure=(end_ctx.pressure/100.0).clamp(0.0,1.0);
-        let next_progress=attacking_progress_m(p.side,end);
-        let success=(0.70+0.20*drib+0.08*agility+0.05*accel-0.40*risk
-            -0.25*pressure-0.15*target_pressure-0.12*(1.0-readiness)).clamp(0.06,0.98);
-        let value=ActionValue{success,benefit:possession_value(next_progress,end.y,target_pressure)
-            +counter*((next_progress-progress)/12.0).clamp(0.0,1.0),
-            loss:(loss+turnover_cost(next_progress))*0.5,cost:urgency*0.008+0.006*(1.0-readiness)}.expected()-current;
-        if best.as_ref().map_or(true,|(_,old,_)|value>*old) {best=Some((intent,value,1.0-success));}
+    for duration_ms in [1050_i64, 1550_i64] {
+        let dur_scale = duration_ms as f32 / 1600.0;
+        for (dx,dy) in [(1.0,0.0),(0.707,-0.707),(0.707,0.707),(0.0,-1.0),(0.0,1.0),(-0.707,-0.707),(-0.707,0.707),(-1.0,0.0)] {
+            let intent=CarryIntentV4{direction:Vec2::new(dir*dx,dy),duration_ms,shielding:false};
+            let end=forecast.carry_endpoint(idx,intent.direction,intent.duration_ms);
+            if p.pos.distance(end)<0.4 {continue;}
+            let end_ctx=forecast.local_context(p.side,end);
+            let (risk,_)=forecast.passing_lane(p.side,p.pos,end,false);
+            let target_pressure=(end_ctx.pressure/100.0).clamp(0.0,1.0);
+            let next_progress=attacking_progress_m(p.side,end);
+            // Avoid double-counting lane defenders and endpoint pressure on top of start pressure.
+            let path_opposition=risk.max(target_pressure*0.75);
+            let success=(0.74+0.22*carry_skill-0.30*path_opposition
+                -0.14*pressure-0.08*target_pressure-0.08*(1.0-readiness)).clamp(0.10,0.97);
+            let gain_m=(next_progress-progress).max(0.0);
+            let space_drive=(gain_m/14.0).clamp(0.0,1.0)
+                *(0.010+0.018*carry_skill)
+                *(1.0-target_pressure*0.45);
+            let value=ActionValue{
+                success,
+                benefit:possession_value(next_progress,end.y,target_pressure)
+                    +space_drive
+                    +counter*((next_progress-progress)/12.0).clamp(0.0,1.0),
+                loss:(loss+turnover_cost(next_progress))*0.5,
+                cost:urgency*(0.004+0.002*dur_scale)+0.004*(1.0-readiness),
+            }.expected()-current;
+            if best.as_ref().map_or(true,|(_,old,_)|value>*old) {best=Some((intent,value,1.0-success));}
+        }
     }
     best
 }

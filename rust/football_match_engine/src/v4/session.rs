@@ -46,7 +46,7 @@ use crate::v4::set_pieces::{
 };
 use crate::v4::shooting::{resolve_shot_v4_des, ShotKindV4};
 use crate::v4::spatial::{
-    attacking_progress_m, distance_to_attacking_goal, is_in_attacking_penalty_box, TeamSideV4, Vec2, Vec3, PITCH_LENGTH_M,
+    attacking_progress_m, distance_to_attacking_goal, is_in_attacking_penalty_box, TeamSideV4, Vec2, Vec3, PITCH_LENGTH_M, PITCH_WIDTH_M,
 };
 use crate::v4::state::{BallControlState, MatchStateV4};
 use crate::v4::tactics::{

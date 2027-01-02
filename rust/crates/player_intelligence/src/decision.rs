@@ -132,6 +132,11 @@ fn collect_pass_candidates(
             slot_pass_risk_bias
         } else { 0.0 };
         let safe_recycle = 0.008 * time_wasting * (1.0 - target_pressure);
+        let pressure_relief = if pressure_norm > 0.35 && target_pressure < 0.25 {
+            (pressure_norm - 0.35) * (1.0 - target_pressure) * 0.028 * (0.60 + 0.40 * decisions)
+        } else {
+            0.0
+        };
         // Stage 2A: Runs in behind a high defensive line reward incisive through/long balls
         let behind_line_bonus = if def_ti >= 58 && matches!(kind, PassKindV4::Through | PassKindV4::Long) {
             offside_line.map_or(0.0, |line| {
@@ -152,6 +157,15 @@ fn collect_pass_candidates(
             (0.014 + 0.012 * teamwork + 0.008 * vision) * coh_scale * low_block_mult
         } else { 0.0 };
         let gk_cost = if mate.is_goalkeeper && carrier_progress > 35.0 { 0.025 } else { 0.0 };
+        // Discourage sterile non-progressive bounce-backs to the previous passer when unpressured.
+        let redundant_bounce_cost = if state.wall_pass_partner_idx == Some(t_idx)
+            && progress_gain < 2.0
+            && pressure_norm < 0.55
+        {
+            0.012
+        } else {
+            0.0
+        };
         let offside_penalty = offside_line.map_or(0.0, |line| {
             let beyond_m = (mate_progress - line - 0.001).max(0.0);
             if beyond_m <= 0.0 { 0.0 } else {
@@ -161,9 +175,9 @@ fn collect_pass_candidates(
         let success = if wall_pass_bonus > 0.0 { (success + 0.04).clamp(0.06, 0.98) } else { success };
         let utility = ActionValue {
             success,
-            benefit: destination + support + transition + cross_option + safe_recycle + behind_line_bonus + wall_pass_bonus,
+            benefit: destination + support + transition + cross_option + safe_recycle + pressure_relief + behind_line_bonus + wall_pass_bonus,
             loss: (loss + turnover_cost(mate_progress)) * 0.5,
-            cost: urgency * (0.003 + dist_m / 20.0 * 0.004) + gk_cost + offside_penalty,
+            cost: urgency * (0.003 + dist_m / 20.0 * 0.004) + gk_cost + redundant_bounce_cost + offside_penalty,
         }.expected() - current_value;
         let risk = 1.0 - success;
 
@@ -367,22 +381,22 @@ pub fn decide_with_forecast(
         });
     }
 
-    if carrier_progress < 28.0 && pressure_norm > 0.58 {
-        // Clearance sacrifices possession for territorial safety. Value it
-        // only when the immediate danger is greater than the loss of control.
-        let success = (0.70 + 0.20 * normalize_attr(attrs.technical.technique)
-            - 0.15 * pressure_norm).clamp(0.05,0.98);
+    if carrier_progress < 32.0 && pressure_norm > 0.40 {
+        // Clearance sacrifices controlled possession for territorial safety:
+        // a successful clearance resets the ball 38m upfield into a contested
+        // second ball or throw-in rather than gifting clean opponent control.
+        let success = (0.76 + 0.16 * normalize_attr(attrs.technical.technique)
+            - 0.10 * pressure_norm).clamp(0.15,0.98);
+        let relief_opp_value = 0.52 * turnover_cost((carrier_progress + 38.0).min(95.0));
         candidates.push(CandidateOption {
             action: PlannedActionV4::Clearance,
-            // A clearance generally hands possession to the opponent,
-            // but farther from our goal if it succeeds.
-            utility: -(success*turnover_cost((carrier_progress+32.0).min(100.0))
-                +(1.0-success)*loss)-current_value-0.006,
+            utility: -(success * relief_opp_value + (1.0 - success) * loss * 0.85)
+                - current_value - 0.003,
             risk: 1.0 - success,
         });
     }
-    // Hold is a real alternative, but standing still has no free forward gain.
-    let hold_success = (0.95 - pressure_norm * (0.52 - 0.18 * composure)
+    // Hold is a real alternative, but standing still under heavy pressure is hazardous.
+    let hold_success = (0.95 - pressure_norm * (0.58 - 0.18 * composure)
         - 0.08 * (1.0-readiness)).clamp(0.05,0.98);
     candidates.push(CandidateOption {
         action: PlannedActionV4::HoldAndRecycle,

@@ -4327,3 +4327,62 @@ fn dot2_interceptions_trigger_attacking_transition_and_key_passes_appear_in_live
     assert!(total_key_passes >= 20, "expected real KeyP across 8 matches, got {}", total_key_passes);
     assert!(total_transitions >= 20, "expected AttackingTransition triggers on turnovers/interceptions, got {}", total_transitions);
 }
+
+#[test]
+fn dot3_winger_dribble_rate_scales_monotonically_with_dribbling_skill() {
+    use crate::player_intelligence::{perceive_evaluate_and_decide, PlannedActionV4};
+    use crate::v4::movement::evaluate_local_context;
+    use crate::v4::state::MatchStateV4;
+
+    let mut counts = [0u32; 2];
+    for (slot, drib_val) in [5u8, 18u8].into_iter().enumerate() {
+        let mut input = make_v4_input(66001, SimulationMode::FullEvent, RulesModeV4::Standard);
+        // Set LW (index 8 in home_team.lineup) dribbling/agility/acceleration
+        let winger_id = input.home_team.lineup[8].player_id.clone();
+        let w = input.home_team.lineup.iter_mut().find(|p| p.player_id == winger_id).unwrap();
+        w.attributes.technical.dribbling = drib_val;
+        w.attributes.physical.agility = drib_val;
+        w.attributes.physical.acceleration = drib_val;
+        w.attributes.physical.balance = drib_val;
+
+        let mut state = MatchStateV4::from_input(&input);
+        let idx = state.players.iter().position(|p| p.player_id == winger_id).unwrap();
+        state.players[idx].pos = Vec2::new(66.0, 10.0);
+        // Place one defender 5m ahead-inside, teammates slightly deeper/marked
+        for p in state.players.iter_mut() {
+            if p.side == TeamSideV4::Away && !p.is_goalkeeper {
+                p.pos = Vec2::new(72.0, 22.0);
+            }
+        }
+        let ctx = evaluate_local_context(&state, &input, TeamSideV4::Home, state.players[idx].pos);
+        for s in 0..120i64 {
+            let mut rng = DeterministicRng::new(66100 + s * 37);
+            if matches!(
+                perceive_evaluate_and_decide(&state, &input, idx, ctx, &mut rng),
+                PlannedActionV4::Dribble { .. }
+            ) {
+                counts[slot] += 1;
+            }
+        }
+    }
+    assert!(
+        counts[1] > counts[0] && counts[1] >= 10,
+        "elite dribbler (18) must choose Dribble more often than low dribbler (5): got {:?}",
+        counts
+    );
+}
+
+#[test]
+fn dot3_own_box_heavy_pressure_produces_clearances_in_live_matches() {
+    let mut total_clearances = 0u32;
+    let mut total_dribbles = 0u32;
+    for seed in 0..10i64 {
+        let res = simulate_v4(make_v4_input(66500 + seed * 71, SimulationMode::FullEvent, RulesModeV4::Standard)).unwrap();
+        assert!(res.ok);
+        crate::v4::stats::audit_result(&res).unwrap();
+        total_clearances += res.summary.players.iter().map(|p| p.stats.clearances as u32).sum::<u32>();
+        total_dribbles += res.summary.players.iter().map(|p| p.stats.dribbles_attempted as u32).sum::<u32>();
+    }
+    assert!(total_clearances >= 3, "expected natural clearances under own-box pressure across 10 matches, got {}", total_clearances);
+    assert!(total_dribbles >= 20, "expected natural dribbles across 10 matches, got {}", total_dribbles);
+}
