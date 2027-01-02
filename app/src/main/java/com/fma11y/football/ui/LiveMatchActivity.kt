@@ -25,6 +25,9 @@ import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.audio.MatchCommentaryDirector
 import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.CareerWorldDb
+import com.fma11y.football.data.CupEngine
+import com.fma11y.football.data.LeagueEngine
+import com.fma11y.football.data.MatchSnapshotRecord
 import com.fma11y.football.data.MatchCommentaryRepository
 import com.fma11y.football.data.MatchHistoryStore
 import com.fma11y.football.data.MedicalEngine
@@ -86,6 +89,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         const val EXTRA_INTL_FIXTURE_ID = "extra_intl_fixture_id"
         const val EXTRA_USER_CLUB_ID = "extra_user_club_id"
         const val EXTRA_FIXTURE_ID = "extra_fixture_id"
+        const val EXTRA_SPECTATOR_MODE = "extra_spectator_mode"
+        const val EXTRA_COMPETITION_TYPE = "extra_competition_type"
+        const val EXTRA_COMPETITION_ID = "extra_competition_id"
         private const val STATE_CHECKPOINT_UI_PATH = "state_checkpoint_ui_path"
         private const val STATE_MATCH_SEED = "state_match_seed"
         private const val MAX_SUBS = 5
@@ -115,6 +121,10 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
     private var careerId: String = ""
     private var squadTier: String = CareerWorldDb.TIER_FIRST
     private var replayMode: Boolean = false
+    private var spectatorMode: Boolean = false
+    private var competitionType: String = ""
+    private var competitionId: String = ""
+    private val isObserverMode: Boolean get() = replayMode || spectatorMode
     private var intlFixtureId: String = ""
     private var fixtureId: String = ""
     private var userClubId: Int = -1
@@ -200,32 +210,49 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         if (careerId.isNotBlank()) CareerWorldDb.setActiveCareer(this, careerId)
         squadTier = intent.getStringExtra(EXTRA_SQUAD_TIER) ?: CareerWorldDb.TIER_FIRST
         replayMode = intent.getBooleanExtra(EXTRA_REPLAY_MODE, false)
+        spectatorMode = intent.getBooleanExtra(EXTRA_SPECTATOR_MODE, false)
+        competitionType = intent.getStringExtra(EXTRA_COMPETITION_TYPE) ?: ""
+        competitionId = intent.getStringExtra(EXTRA_COMPETITION_ID) ?: ""
         intlFixtureId = intent.getStringExtra(EXTRA_INTL_FIXTURE_ID) ?: ""
         fixtureId = intent.getStringExtra(EXTRA_FIXTURE_ID) ?: ""
-        val homeId = intent.getIntExtra(EXTRA_HOME_CLUB_ID, 6049)
-        val homeName = intent.getStringExtra(EXTRA_HOME_CLUB_NAME) ?: "Đội của bạn"
-        val awayId = intent.getIntExtra(EXTRA_AWAY_CLUB_ID, 6050)
-        val awayName = intent.getStringExtra(EXTRA_AWAY_CLUB_NAME) ?: "Đội khách"
+
+        val replaySnap = if (replayMode && careerId.isNotBlank() && fixtureId.isNotBlank()) {
+            runCatching { CareerWorldDb.getMatchSnapshot(this, careerId, fixtureId) }.getOrNull()
+        } else {
+            null
+        }
+        if (replaySnap != null && replaySnap.squadTier.isNotBlank()) {
+            squadTier = replaySnap.squadTier
+        }
+        val homeId = replaySnap?.homeClubId ?: intent.getIntExtra(EXTRA_HOME_CLUB_ID, 6049)
+        val homeName = replaySnap?.homeName?.takeIf { it.isNotBlank() } ?: intent.getStringExtra(EXTRA_HOME_CLUB_NAME) ?: "Đội của bạn"
+        val awayId = replaySnap?.awayClubId ?: intent.getIntExtra(EXTRA_AWAY_CLUB_ID, 6050)
+        val awayName = replaySnap?.awayName?.takeIf { it.isNotBlank() } ?: intent.getStringExtra(EXTRA_AWAY_CLUB_NAME) ?: "Đội khách"
         val passedUserClubId = intent.getIntExtra(EXTRA_USER_CLUB_ID, -1)
         userClubId = if (passedUserClubId > 0) passedUserClubId else homeId
         userIsHome = when {
-            replayMode -> true
+            isObserverMode -> true
             passedUserClubId > 0 && passedUserClubId == awayId && passedUserClubId != homeId -> false
             else -> true
         }
 
         commentaryRepo = MatchCommentaryRepository(this)
         director = MatchCommentaryDirector(this, settingsStore, this)
-        val homePresetExtra = intent.getStringExtra(EXTRA_HOME_PRESET)
-        val awayPresetExtra = intent.getStringExtra(EXTRA_AWAY_PRESET)
-        val homeFlagsExtra = intent.getLongExtra(EXTRA_HOME_FLAGS, -1L)
-        val awayFlagsExtra = intent.getLongExtra(EXTRA_AWAY_FLAGS, -1L)
-        val knockoutExtra = intent.getBooleanExtra(EXTRA_KNOCKOUT, false)
+        val homePresetExtra = replaySnap?.homePreset?.takeIf { it.isNotBlank() } ?: intent.getStringExtra(EXTRA_HOME_PRESET)
+        val awayPresetExtra = replaySnap?.awayPreset?.takeIf { it.isNotBlank() } ?: intent.getStringExtra(EXTRA_AWAY_PRESET)
+        val homeFlagsExtra = replaySnap?.homeFlags?.takeIf { it >= 0L } ?: intent.getLongExtra(EXTRA_HOME_FLAGS, -1L)
+        val awayFlagsExtra = replaySnap?.awayFlags?.takeIf { it >= 0L } ?: intent.getLongExtra(EXTRA_AWAY_FLAGS, -1L)
+        val knockoutExtra = replaySnap?.knockout ?: intent.getBooleanExtra(EXTRA_KNOCKOUT, false)
         val savedSeed = savedInstanceState?.getLong(STATE_MATCH_SEED, -1L)?.takeIf { it > 0L }
-        val fixedSeedExtra = intent.getLongExtra(EXTRA_FIXED_SEED, -1L).let { if (it > 0L) it else null } ?: savedSeed
-        val homePlayerIdsExtra = intent.getIntArrayExtra(EXTRA_HOME_PLAYER_IDS)?.toList()?.takeIf { it.isNotEmpty() }
-        val awayPlayerIdsExtra = intent.getIntArrayExtra(EXTRA_AWAY_PLAYER_IDS)?.toList()?.takeIf { it.isNotEmpty() }
-        val competitionLabelExtra = intent.getStringExtra(EXTRA_COMPETITION_LABEL)
+        val fixedSeedExtra = replaySnap?.matchSeed?.takeIf { it > 0L }
+            ?: intent.getLongExtra(EXTRA_FIXED_SEED, -1L).let { if (it > 0L) it else null }
+            ?: savedSeed
+        val homePlayerIdsExtra = replaySnap?.homePlayerIds?.takeIf { it.isNotEmpty() }
+            ?: intent.getIntArrayExtra(EXTRA_HOME_PLAYER_IDS)?.toList()?.takeIf { it.isNotEmpty() }
+        val awayPlayerIdsExtra = replaySnap?.awayPlayerIds?.takeIf { it.isNotEmpty() }
+            ?: intent.getIntArrayExtra(EXTRA_AWAY_PLAYER_IDS)?.toList()?.takeIf { it.isNotEmpty() }
+        val competitionLabelExtra = replaySnap?.competitionLabel?.takeIf { it.isNotBlank() }
+            ?: intent.getStringExtra(EXTRA_COMPETITION_LABEL)
         val prepStartMs = android.os.SystemClock.elapsedRealtime()
         try {
             bundle = MatchInputBuilder.prepareMatch(
@@ -235,15 +262,15 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 homeClubName = homeName,
                 awayClubId = awayId,
                 awayClubName = awayName,
-                homePresetOverride = if (replayMode) (homePresetExtra ?: RustBatchSimulator.DEFAULT_AI_PRESET) else homePresetExtra,
-                awayPresetOverride = if (replayMode) (awayPresetExtra ?: RustBatchSimulator.DEFAULT_AI_PRESET) else awayPresetExtra,
+                homePresetOverride = homePresetExtra,
+                awayPresetOverride = awayPresetExtra,
                 homeInstructionsOverride = if (homeFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(homeFlagsExtra) else null,
                 awayInstructionsOverride = if (awayFlagsExtra >= 0L) CmTeamInstructions.fromTeamFlags(awayFlagsExtra) else null,
                 knockoutRules = knockoutExtra,
                 fixedSeed = fixedSeedExtra,
                 squadTier = squadTier,
-                aiHomeManager = replayMode || !userIsHome,
-                aiAwayManager = replayMode || userIsHome,
+                aiHomeManager = isObserverMode || !userIsHome,
+                aiAwayManager = isObserverMode || userIsHome,
                 customHomePlayerIds = homePlayerIdsExtra,
                 customAwayPlayerIds = awayPlayerIdsExtra,
                 competitionContextLabel = competitionLabelExtra
@@ -585,6 +612,9 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
                 )
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { selectTab(index, announce = true) }
+            }
+            if (isObserverMode && index == 4) {
+                btn.visibility = View.GONE
             }
             tabButtons.add(btn)
             bar.addView(btn)
@@ -1381,7 +1411,12 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
             CareerWorldDb.TIER_U18 -> " U18"
             else -> ""
         }
-        val replayPrefix = if (replayMode) "[XEM LẠI$tierLabel] " else if (tierLabel.isNotBlank()) "[$tierLabel] " else ""
+        val replayPrefix = when {
+            replayMode -> "[XEM LẠI$tierLabel] "
+            spectatorMode -> "[DỰ KHÁN$tierLabel] "
+            tierLabel.isNotBlank() -> "[$tierLabel] "
+            else -> ""
+        }
         val penLabel = if (wentToShootout) " (Pen $shootoutHomeGoals-$shootoutAwayGoals)" else ""
         val title = "$replayPrefix${bundle.homeClubName} $homeGoals - $awayGoals ${bundle.awayClubName}$penLabel"
         val detail = "Phút $currentMinuteLabel • $phaseVi • Đã thay $subsUsed/$MAX_SUBS (Đợt $subWindowsUsed/3)"
@@ -1874,8 +1909,125 @@ class LiveMatchActivity : AppCompatActivity(), MatchCommentaryDirector.Listener 
         enterFullTime()
     }
 
+    private fun commitSpectatorMatchResult() {
+        if (careerId.isBlank() || fixtureId.isBlank()) return
+        val nStore = NewsStore(this, careerId)
+        val inbox = nStore.load()
+        val epoch = NewsStore.toEpochDay(inbox.currentYear, inbox.currentMonth, inbox.currentDay)
+        val seasonStartYear = if (inbox.currentMonth >= 7) inbox.currentYear else inbox.currentYear - 1
+        val scorersHomeList = bundle.homePlayers.filter { it.goals > 0 }.map { "${it.displayName} (${it.goals})" }
+        val scorersAwayList = bundle.awayPlayers.filter { it.goals > 0 }.map { "${it.displayName} (${it.goals})" }
+        val hxg = Math.round(homeStats.xg * 100.0) / 100.0
+        val axg = Math.round(awayStats.xg * 100.0) / 100.0
+        when (competitionType) {
+            "LEAGUE" -> {
+                if (competitionId.isNotBlank()) {
+                    val le = LeagueEngine(this, careerId)
+                    val st = le.loadOrCreateDivision(competitionId, seasonStartYear, squadTier)
+                    le.recordSpectatorMatchResult(
+                        state = st,
+                        fixtureId = fixtureId,
+                        homeGoals = homeGoals,
+                        awayGoals = awayGoals,
+                        homeXg = hxg,
+                        awayXg = axg,
+                        scorersHome = scorersHomeList,
+                        scorersAway = scorersAwayList,
+                        matchSeed = bundle.seed
+                    )
+                }
+            }
+            "DOMESTIC_CUP" -> {
+                if (competitionId.isNotBlank()) {
+                    val ce = CupEngine(this, careerId)
+                    val st = ce.loadOrCreateDomesticCup(competitionId, seasonStartYear, squadTier)
+                    ce.recordSpectatorCupResult(
+                        state = st,
+                        matchId = fixtureId,
+                        homeGoals = homeGoals,
+                        awayGoals = awayGoals,
+                        wentToShootout = wentToShootout,
+                        penHome = shootoutHomeGoals,
+                        penAway = shootoutAwayGoals,
+                        scorersHome = scorersHomeList,
+                        scorersAway = scorersAwayList,
+                        matchSeed = bundle.seed
+                    )
+                }
+            }
+            "CONTINENTAL_CUP" -> {
+                if (competitionId.isNotBlank()) {
+                    val ce = CupEngine(this, careerId)
+                    val st = ce.loadOrCreateContinentalCup(competitionId, seasonStartYear, squadTier)
+                    ce.recordSpectatorCupResult(
+                        state = st,
+                        matchId = fixtureId,
+                        homeGoals = homeGoals,
+                        awayGoals = awayGoals,
+                        wentToShootout = wentToShootout,
+                        penHome = shootoutHomeGoals,
+                        penAway = shootoutAwayGoals,
+                        scorersHome = scorersHomeList,
+                        scorersAway = scorersAwayList,
+                        matchSeed = bundle.seed
+                    )
+                }
+            }
+            "INTERNATIONAL" -> {
+                InternationalTournamentEngine(this, careerId).recordUserMatchResult(
+                    fixtureId = fixtureId,
+                    homeGoals = homeGoals,
+                    awayGoals = awayGoals,
+                    wentToShootout = wentToShootout,
+                    shootoutHomeGoals = shootoutHomeGoals,
+                    shootoutAwayGoals = shootoutAwayGoals,
+                    scorersHome = scorersHomeList,
+                    scorersAway = scorersAwayList,
+                    matchSeed = bundle.seed,
+                    currentYear = inbox.currentYear,
+                    currentMonth = inbox.currentMonth,
+                    currentDay = inbox.currentDay,
+                    currentEpochDay = epoch,
+                    inboxState = inbox
+                )
+                nStore.save(inbox)
+            }
+        }
+        CareerWorldDb.removeAttendedFixture(this, careerId, fixtureId)
+    }
+
     private fun saveReportIfNeeded() {
         if (reportSaved || replayMode) return
+        if (careerId.isNotBlank() && fixtureId.isNotBlank()) {
+            runCatching {
+                CareerWorldDb.saveMatchSnapshot(
+                    this,
+                    careerId,
+                    MatchSnapshotRecord(
+                        fixtureId = fixtureId,
+                        matchSeed = bundle.seed,
+                        homeClubId = bundle.homeClubId,
+                        awayClubId = bundle.awayClubId,
+                        homeName = bundle.homeClubName,
+                        awayName = bundle.awayClubName,
+                        squadTier = squadTier,
+                        knockout = intent.getBooleanExtra(EXTRA_KNOCKOUT, false),
+                        homePlayerIds = bundle.homePlayers.map { it.playerId }.filter { it > 0 },
+                        awayPlayerIds = bundle.awayPlayers.map { it.playerId }.filter { it > 0 },
+                        homePreset = bundle.homePreset.name,
+                        awayPreset = bundle.awayPreset.name,
+                        homeFlags = bundle.homeInstructions.toTeamFlags(),
+                        awayFlags = bundle.awayInstructions.toTeamFlags(),
+                        competitionLabel = intent.getStringExtra(EXTRA_COMPETITION_LABEL).orEmpty()
+                    )
+                )
+            }
+        }
+        if (spectatorMode) {
+            reportSaved = true
+            commitSpectatorMatchResult()
+            return
+        }
         val historyStore = MatchHistoryStore(this, careerId)
         if (historyStore.isMatchProcessed(bundle.matchId)) {
             reportSaved = true

@@ -15,6 +15,7 @@ import androidx.core.view.ViewCompat
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CalendarDataRepository
+import com.fma11y.football.data.AttendedFixtureRecord
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.WorldCatalog
@@ -173,7 +174,7 @@ class LeagueTableActivity : AppCompatActivity() {
         seasonState = leagueEngine.loadOrCreateDivision(divisionId, seasonYear, activeSquadTier)
         val userDiv = WorldCatalog.clubById("c_$userClubId")?.divisionId
         if (currentEpochDay > 0 && (divisionId != userDiv || activeSquadTier != CareerWorldDb.TIER_FIRST)) {
-            leagueEngine.simulatePastFixtures(seasonState, -1, currentEpochDay)
+            leagueEngine.simulatePastFixtures(seasonState, -1, currentEpochDay, CareerWorldDb.getAttendedFixtureIdsForDay(this, careerId, currentEpochDay))
         }
         val divInfo = WorldCatalog.divisionById(divisionId)
         rulesSummary = CalendarDataRepository.getLeagueRules(
@@ -463,6 +464,7 @@ class LeagueTableActivity : AppCompatActivity() {
                         val seed = if (fx.matchSeed != 0L) fx.matchSeed else ((fx.id.hashCode().toLong() * 7919L + fx.epochDay.toLong()) and 0x7FFF_FFFF_FFFF_FFFFL)
                         val intent = Intent(this, LiveMatchActivity::class.java).apply {
                             putExtra(LiveMatchActivity.EXTRA_CAREER_ID, careerId)
+                            putExtra(LiveMatchActivity.EXTRA_FIXTURE_ID, fx.id)
                             putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, fx.homeClubId)
                             putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, fx.homeName)
                             putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, fx.awayClubId)
@@ -473,6 +475,36 @@ class LeagueTableActivity : AppCompatActivity() {
                             putExtra(LiveMatchActivity.EXTRA_REPLAY_MODE, true)
                         }
                         startActivity(intent)
+                    }
+                } else if (careerId.isNotBlank() && (!isMine || activeSquadTier != CareerWorldDb.TIER_FIRST)) {
+                    val alreadyAttended = CareerWorldDb.isFixtureAttended(this, careerId, fx.id)
+                    val attendLabel = if (alreadyAttended) "Hủy đăng ký dự khán" else "Dự khán trực tiếp trận này"
+                    dlg.setPositiveButton(attendLabel) { _, _ ->
+                        if (alreadyAttended) {
+                            CareerWorldDb.removeAttendedFixture(this, careerId, fx.id)
+                            TalkBackHelpers.announce(contentContainer, "Đã hủy dự khán trận ${fx.homeName} gặp ${fx.awayName}.")
+                        } else {
+                            val seed = if (fx.matchSeed != 0L) fx.matchSeed else ((fx.id.hashCode().toLong() * 7919L + fx.epochDay.toLong()) and 0x7FFF_FFFF_FFFF_FFFFL)
+                            CareerWorldDb.setAttendedFixture(
+                                this,
+                                careerId,
+                                AttendedFixtureRecord(
+                                    fixtureId = fx.id,
+                                    competitionType = "LEAGUE",
+                                    competitionId = fx.divisionId,
+                                    squadTier = activeSquadTier,
+                                    epochDay = fx.epochDay,
+                                    homeClubId = fx.homeClubId,
+                                    awayClubId = fx.awayClubId,
+                                    homeName = fx.homeName,
+                                    awayName = fx.awayName,
+                                    competitionLabel = "Vòng ${fx.round}",
+                                    knockout = false,
+                                    matchSeed = seed
+                                )
+                            )
+                            TalkBackHelpers.announce(contentContainer, "Đã đăng ký dự khán trực tiếp trận ${fx.homeName} gặp ${fx.awayName} vào ${fx.dateLabelVi}.")
+                        }
                     }
                 }
                 dlg.show()

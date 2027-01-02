@@ -66,8 +66,33 @@ data class SavedCareerSummary(
     val attributeMasking: Boolean,
     val createdAtMillis: Long,
     val clubId: Int = -1,
-    val nationalTeamCode: String = ""
-)
+    val nationalTeamCode: String = "",
+    val loadedLeagues: List<LoadedLeagueChoice> = emptyList()
+) {
+    fun activeLeagueChoices(): List<LoadedLeagueChoice> =
+        loadedLeagues.filter { it.mode != LeagueLoadMode.NOT_LOADED }
+
+    fun activeNationCodes(fallbackDivisionId: String = ""): Set<String> {
+        val out = linkedSetOf<String>()
+        activeLeagueChoices().forEach { if (it.nationCode.isNotBlank()) out.add(it.nationCode) }
+        if (fallbackDivisionId.isNotBlank()) {
+            WorldCatalog.divisionById(fallbackDivisionId)?.nationCode?.let { if (it.isNotBlank()) out.add(it) }
+        }
+        return out
+    }
+
+    fun activeDivisions(fallbackDivisionId: String = ""): List<DivisionInfo> {
+        val out = LinkedHashMap<String, DivisionInfo>()
+        for (choice in activeLeagueChoices()) {
+            WorldCatalog.divisionsForNation(choice.nationCode, includeExtra = choice.includeExtraDivision)
+                .forEach { d -> out[d.id] = d }
+        }
+        if (fallbackDivisionId.isNotBlank() && !out.containsKey(fallbackDivisionId)) {
+            WorldCatalog.divisionById(fallbackDivisionId)?.let { out[it.id] = it }
+        }
+        return out.values.toList()
+    }
+}
 
 data class NewGameDraft(
     var firstName: String = "",

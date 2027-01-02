@@ -253,14 +253,18 @@ class CupEngine(private val context: Context, private val careerId: String) {
         return out
     }
 
-    fun simulatePastCupMatches(state: CupCompetitionState, upToEpochDay: Int): Int {
+    fun simulatePastCupMatches(
+        state: CupCompetitionState,
+        upToEpochDay: Int,
+        excludeFixtureIds: Set<String> = emptySet()
+    ): Int {
         var totalSim = 0
         var keepGoing = true
         while (keepGoing) {
             keepGoing = false
             val maxRound = state.matches.maxOfOrNull { it.roundIndex } ?: break
             val currentRoundMatches = state.matches.filter { it.roundIndex == maxRound }
-            val pending = currentRoundMatches.filter { !it.played && it.epochDay <= upToEpochDay }
+            val pending = currentRoundMatches.filter { !it.played && it.epochDay <= upToEpochDay && it.id !in excludeFixtureIds }
             val roundSim = pending.size
             if (pending.isNotEmpty()) {
                 simulateCupMatchesBatch(state, pending)
@@ -276,6 +280,58 @@ class CupEngine(private val context: Context, private val careerId: String) {
         }
         if (totalSim > 0) saveCup(state)
         return totalSim
+    }
+
+    fun recordSpectatorCupResult(
+        state: CupCompetitionState,
+        matchId: String,
+        homeGoals: Int,
+        awayGoals: Int,
+        wentToShootout: Boolean,
+        penHome: Int,
+        penAway: Int,
+        scorersHome: List<String>,
+        scorersAway: List<String>,
+        matchSeed: Long
+    ): Boolean {
+        val m = state.matches.firstOrNull { it.id == matchId } ?: return false
+        if (m.played) return false
+        m.played = true
+        m.homeGoals = homeGoals
+        m.awayGoals = awayGoals
+        if (matchSeed > 0L) m.matchSeed = matchSeed
+        m.scorersHome.clear()
+        m.scorersHome.addAll(scorersHome)
+        m.scorersAway.clear()
+        m.scorersAway.addAll(scorersAway)
+        when {
+            homeGoals > awayGoals -> {
+                m.decidedOnPenalties = false
+                m.winnerClubId = m.homeClubId
+            }
+            awayGoals > homeGoals -> {
+                m.decidedOnPenalties = false
+                m.winnerClubId = m.awayClubId
+            }
+            wentToShootout && penHome != penAway -> {
+                m.decidedOnPenalties = true
+                m.penHome = penHome
+                m.penAway = penAway
+                m.winnerClubId = if (penHome > penAway) m.homeClubId else m.awayClubId
+            }
+            else -> {
+                m.decidedOnPenalties = true
+                m.penHome = 5
+                m.penAway = 4
+                m.winnerClubId = m.homeClubId
+            }
+        }
+        val roundMatches = state.matches.filter { it.roundIndex == m.roundIndex }
+        if (roundMatches.isNotEmpty() && roundMatches.all { it.played }) {
+            advanceToNextRoundIfReady(state, m.roundIndex)
+        }
+        saveCup(state)
+        return true
     }
 
     fun simulateNextRound(state: CupCompetitionState): Int {

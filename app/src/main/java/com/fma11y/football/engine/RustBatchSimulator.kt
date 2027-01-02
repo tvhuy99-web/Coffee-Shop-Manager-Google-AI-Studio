@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.CareerWorldDb
+import com.fma11y.football.data.MatchSnapshotRecord
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -56,9 +57,13 @@ object RustBatchSimulator {
 
     fun simulateBatch(context: Context, requests: List<BatchMatchRequest>): Map<String, BatchMatchOutcome> {
         if (requests.isEmpty() || !NativeMatchBridge.isAvailable()) return emptyMap()
-        val startMs = SystemClock.elapsedRealtime()
+        val perfEnabled = AppLogger.isEnabled()
+        val startMs = if (perfEnabled) SystemClock.elapsedRealtime() else 0L
         val activeCareerId = CareerWorldDb.getActiveCareerId().orEmpty()
         val out = HashMap<String, BatchMatchOutcome>(requests.size)
+        val snapshotsToSave = ArrayList<MatchSnapshotRecord>(requests.size)
+        var totalPrepMs = 0L
+        var totalRustMs = 0L
 
         var offset = 0
         while (offset < requests.size) {
@@ -66,6 +71,7 @@ object RustBatchSimulator {
             val chunk = requests.subList(offset, end)
             offset = end
 
+            val prepT0 = if (perfEnabled) SystemClock.elapsedRealtime() else 0L
             val prepared = ArrayList<Pair<BatchMatchRequest, PreparedMatchBundle>>(chunk.size)
             val inputsArr = JSONArray()
             for (req in chunk) {
@@ -92,10 +98,13 @@ object RustBatchSimulator {
                 prepared.add(req to bundle)
                 inputsArr.put(JSONObject(bundle.matchInputJson))
             }
+            if (perfEnabled) totalPrepMs += (SystemClock.elapsedRealtime() - prepT0)
             if (prepared.isEmpty()) continue
 
+            val rustT0 = if (perfEnabled) SystemClock.elapsedRealtime() else 0L
             val raw = runCatching { NativeMatchBridge.nativeSimulateBatchJson(inputsArr.toString()) }.getOrNull()
                 ?: continue
+            if (perfEnabled) totalRustMs += (SystemClock.elapsedRealtime() - rustT0)
             val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: continue
             val results = parsed.optJSONArray("results") ?: continue
 
@@ -208,11 +217,42 @@ object RustBatchSimulator {
                     scorersAway = scorersAway.sortedBy { it.first }.map { it.second },
                     players = playersOut
                 )
+                if (activeCareerId.isNotBlank()) {
+                    snapshotsToSave.add(
+                        MatchSnapshotRecord(
+                            fixtureId = req.id,
+                            matchSeed = req.seed,
+                            homeClubId = req.homeClubId,
+                            awayClubId = req.awayClubId,
+                            homeName = req.homeName,
+                            awayName = req.awayName,
+                            squadTier = req.squadTier,
+                            knockout = req.knockoutRules,
+                            homePlayerIds = bundle.homePlayers.map { it.playerId }.filter { it > 0 },
+                            awayPlayerIds = bundle.awayPlayers.map { it.playerId }.filter { it > 0 },
+                            homePreset = bundle.homePreset.name,
+                            awayPreset = bundle.awayPreset.name,
+                            homeFlags = bundle.homeInstructions.toTeamFlags(),
+                            awayFlags = bundle.awayInstructions.toTeamFlags(),
+                            competitionLabel = req.competitionContextLabel.orEmpty()
+                        )
+                    )
+                }
             }
         }
 
-        val elapsed = SystemClock.elapsedRealtime() - startMs
-        AppLogger.metric("RUST_BATCH", "simulate_batch", "req=${requests.size} ok=${out.size} elapsed=${elapsed}ms")
+        if (activeCareerId.isNotBlank() && snapshotsToSave.isNotEmpty()) {
+            runCatching { CareerWorldDb.saveMatchSnapshotsBatch(context, activeCareerId, snapshotsToSave) }
+                .onFailure { AppLogger.e("RUST_BATCH", "Failed to save match snapshots", it) }
+        }
+        if (perfEnabled) {
+            val elapsed = SystemClock.elapsedRealtime() - startMs
+            AppLogger.metric(
+                "PERF",
+                "rust_batch",
+                "req=${requests.size} ok=${out.size} prep=${totalPrepMs}ms rust=${totalRustMs}ms total=${elapsed}ms"
+            )
+        }
         return out
     }
 }

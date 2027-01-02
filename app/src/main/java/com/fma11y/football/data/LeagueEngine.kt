@@ -218,14 +218,50 @@ class LeagueEngine(private val context: Context, private val careerId: String) {
         return true
     }
 
-    fun simulatePastFixtures(state: LeagueSeasonState, excludeClubId: Int, upToEpochDay: Int): Int {
+    fun simulatePastFixtures(
+        state: LeagueSeasonState,
+        excludeClubId: Int,
+        upToEpochDay: Int,
+        excludeFixtureIds: Set<String> = emptySet()
+    ): Int {
         val pending = state.fixtures.filter { fx ->
-            !fx.played && fx.epochDay <= upToEpochDay && fx.homeClubId != excludeClubId && fx.awayClubId != excludeClubId
+            !fx.played &&
+                fx.epochDay <= upToEpochDay &&
+                fx.homeClubId != excludeClubId &&
+                fx.awayClubId != excludeClubId &&
+                fx.id !in excludeFixtureIds
         }
         if (pending.isEmpty()) return 0
         simulateFixturesBatch(state, pending)
         saveDivision(state)
         return pending.size
+    }
+
+    fun recordSpectatorMatchResult(
+        state: LeagueSeasonState,
+        fixtureId: String,
+        homeGoals: Int,
+        awayGoals: Int,
+        homeXg: Double,
+        awayXg: Double,
+        scorersHome: List<String>,
+        scorersAway: List<String>,
+        matchSeed: Long
+    ): Boolean {
+        val fx = state.fixtures.firstOrNull { it.id == fixtureId } ?: return false
+        if (fx.played) return false
+        fx.played = true
+        fx.homeGoals = homeGoals
+        fx.awayGoals = awayGoals
+        fx.homeXg = homeXg
+        fx.awayXg = awayXg
+        if (matchSeed > 0L) fx.matchSeed = matchSeed
+        fx.scorersHome.clear()
+        fx.scorersHome.addAll(scorersHome)
+        fx.scorersAway.clear()
+        fx.scorersAway.addAll(scorersAway)
+        saveDivision(state)
+        return true
     }
 
     fun finishRemainingFixtures(state: LeagueSeasonState): Int {

@@ -17,7 +17,9 @@ import androidx.core.view.ViewCompat
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
 import com.fma11y.football.data.CalendarDataRepository
+import com.fma11y.football.data.AttendedFixtureRecord
 import com.fma11y.football.data.CareerStore
+import com.fma11y.football.data.WorldSimulationCoordinator
 import com.fma11y.football.data.CupEngine
 import com.fma11y.football.data.LeagueEngine
 import com.fma11y.football.data.MatchHistoryStore
@@ -533,6 +535,29 @@ class GameMainActivity : AppCompatActivity() {
             putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, fx.homeName)
             putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, fx.awayClubId)
             putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_NAME, fx.awayName)
+        }
+        startActivity(intent)
+    }
+
+    private fun launchAttendedMatch(att: AttendedFixtureRecord) {
+        val intent = Intent(this, LiveMatchActivity::class.java).apply {
+            putExtra(LiveMatchActivity.EXTRA_CAREER_ID, career?.id ?: "")
+            putExtra(LiveMatchActivity.EXTRA_USER_CLUB_ID, resolveUserClubId())
+            putExtra(LiveMatchActivity.EXTRA_FIXTURE_ID, att.fixtureId)
+            putExtra(LiveMatchActivity.EXTRA_FIXED_SEED, att.matchSeed)
+            putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, att.homeClubId)
+            putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, att.homeName)
+            putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, att.awayClubId)
+            putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_NAME, att.awayName)
+            putExtra(LiveMatchActivity.EXTRA_SQUAD_TIER, att.squadTier)
+            putExtra(LiveMatchActivity.EXTRA_KNOCKOUT, att.knockout)
+            putExtra(LiveMatchActivity.EXTRA_COMPETITION_LABEL, att.competitionLabel)
+            putExtra(LiveMatchActivity.EXTRA_SPECTATOR_MODE, true)
+            putExtra(LiveMatchActivity.EXTRA_COMPETITION_TYPE, att.competitionType)
+            putExtra(LiveMatchActivity.EXTRA_COMPETITION_ID, att.competitionId)
+            if (att.competitionType == "INTERNATIONAL") {
+                putExtra(LiveMatchActivity.EXTRA_INTL_FIXTURE_ID, att.fixtureId)
+            }
         }
         startActivity(intent)
     }
@@ -1269,6 +1294,14 @@ Lý do dừng: $stopReason"
             launchFixtureMatch(matchdayFx)
             return
         }
+        val cId = career?.id.orEmpty()
+        if (cId.isNotBlank()) {
+            val attendedToday = CareerWorldDb.getAttendedFixturesForDay(this, cId, currentEpochDay()).firstOrNull()
+            if (attendedToday != null) {
+                launchAttendedMatch(attendedToday)
+                return
+            }
+        }
         val nextImportantUnread = inboxState.items.firstOrNull { it.isImportantUnread() }
         if (nextImportantUnread != null) {
             openNewsDialog(nextImportantUnread)
@@ -1278,25 +1311,17 @@ Lý do dừng: $stopReason"
         NewsStore.advanceOneDay(inboxState)
         ensureUserLeagueSeason()
         val epoch = currentEpochDay()
-        userSeasonState?.let { st ->
-            leagueEngine.simulatePastFixtures(st, clubId, epoch)
-            val yr = currentSeasonStartYear()
-            val u21State = leagueEngine.loadOrCreateDivision(st.divisionId, yr, CareerWorldDb.TIER_U21)
-            leagueEngine.simulatePastFixtures(u21State, -1, epoch)
-            val u18State = leagueEngine.loadOrCreateDivision(st.divisionId, yr, CareerWorldDb.TIER_U18)
-            leagueEngine.simulatePastFixtures(u18State, -1, epoch)
-
-            val natCode = WorldCatalog.divisionById(st.divisionId)?.nationCode ?: "ENG"
-            val confed = CupEngine.confedForNationRegion(WorldCatalog.nationByCode(natCode).regionVi)
-            val topContId = CupEngine.loadContinentalRules(this)
-                .firstOrNull { it.confed.equals(confed, ignoreCase = true) && it.tier == 1 }?.id ?: "uefa_ucl"
-            for (tier in listOf(CareerWorldDb.TIER_FIRST, CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)) {
-                val domCup = cupEngine.loadOrCreateDomesticCup(natCode, yr, tier)
-                cupEngine.simulatePastCupMatches(domCup, epoch)
-                val contCup = cupEngine.loadOrCreateContinentalCup(topContId, yr, tier)
-                cupEngine.simulatePastCupMatches(contCup, epoch)
-            }
-        }
+        val userDivIdForSim = userSeasonState?.divisionId ?: resolveUserDivisionId()
+        WorldSimulationCoordinator(this, cId).simulateAllLoadedCompetitionsForDay(
+            career = career,
+            userClubId = clubId,
+            userDivisionId = userDivIdForSim,
+            userSeasonState = userSeasonState,
+            seasonStartYear = currentSeasonStartYear(),
+            epochDay = epoch,
+            leagueEngine = leagueEngine,
+            cupEngine = cupEngine
+        )
 
         val userDivId = userSeasonState?.divisionId ?: resolveUserDivisionId()
         TransferAiEngine(this, career?.id ?: "").runDailyAiMarketTick(

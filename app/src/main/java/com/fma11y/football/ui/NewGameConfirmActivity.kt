@@ -150,7 +150,18 @@ class NewGameConfirmActivity : BaseScreenActivity() {
             attributeMasking = draft.attributeMasking,
             createdAtMillis = System.currentTimeMillis(),
             clubId = if (draft.startRoleMode == StartRoleMode.CLUB) draft.selectedClubId.removePrefix("c_").toIntOrNull() ?: -1 else -1,
-            nationalTeamCode = if (draft.startRoleMode == StartRoleMode.NATIONAL_TEAM) draft.selectedNationalTeamCode else ""
+            nationalTeamCode = if (draft.startRoleMode == StartRoleMode.NATIONAL_TEAM) draft.selectedNationalTeamCode else "",
+            loadedLeagues = buildList {
+                val seen = HashSet<String>()
+                draft.loadedLeagues.values
+                    .filter { it.mode != LeagueLoadMode.NOT_LOADED }
+                    .forEach {
+                        if (seen.add(it.nationCode)) add(it)
+                    }
+                if (draft.selectedNationCode.isNotBlank() && seen.add(draft.selectedNationCode)) {
+                    add(LoadedLeagueChoice(draft.selectedNationCode, LeagueLoadMode.SELECTED, false))
+                }
+            }
         )
         MatchInputBuilder.clearConvertedAttrCache()
         CareerStore(this).saveCareer(career)

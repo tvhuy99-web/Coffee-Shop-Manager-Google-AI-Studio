@@ -20,7 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.fma11y.football.model.StaffSummary
 
-class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 6) {
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 7) {
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         runCatching { db.enableWriteAheadLogging() }
@@ -231,6 +231,46 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS match_snapshots (
+                fixture_id TEXT PRIMARY KEY,
+                match_seed INTEGER NOT NULL,
+                home_club_id INTEGER NOT NULL,
+                away_club_id INTEGER NOT NULL,
+                home_name TEXT NOT NULL,
+                away_name TEXT NOT NULL,
+                squad_tier TEXT NOT NULL DEFAULT 'FIRST',
+                knockout INTEGER NOT NULL DEFAULT 0,
+                home_player_ids_json TEXT NOT NULL,
+                away_player_ids_json TEXT NOT NULL,
+                home_preset TEXT NOT NULL,
+                away_preset TEXT NOT NULL,
+                home_flags INTEGER NOT NULL DEFAULT -1,
+                away_flags INTEGER NOT NULL DEFAULT -1,
+                competition_label TEXT NOT NULL DEFAULT ''
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS attended_fixtures (
+                fixture_id TEXT PRIMARY KEY,
+                competition_type TEXT NOT NULL,
+                competition_id TEXT NOT NULL,
+                squad_tier TEXT NOT NULL DEFAULT 'FIRST',
+                epoch_day INTEGER NOT NULL,
+                home_club_id INTEGER NOT NULL,
+                away_club_id INTEGER NOT NULL,
+                home_name TEXT NOT NULL,
+                away_name TEXT NOT NULL,
+                competition_label TEXT NOT NULL DEFAULT '',
+                knockout INTEGER NOT NULL DEFAULT 0,
+                match_seed INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_attended_epoch ON attended_fixtures(epoch_day)")
 
 
 
@@ -253,6 +293,39 @@ data class PersonOverrideRow(
     val job: String,
     val isPlayer: Boolean,
     val isStaff: Boolean
+)
+
+data class MatchSnapshotRecord(
+    val fixtureId: String,
+    val matchSeed: Long,
+    val homeClubId: Int,
+    val awayClubId: Int,
+    val homeName: String,
+    val awayName: String,
+    val squadTier: String = CareerWorldDb.TIER_FIRST,
+    val knockout: Boolean = false,
+    val homePlayerIds: List<Int> = emptyList(),
+    val awayPlayerIds: List<Int> = emptyList(),
+    val homePreset: String = "",
+    val awayPreset: String = "",
+    val homeFlags: Long = -1L,
+    val awayFlags: Long = -1L,
+    val competitionLabel: String = ""
+)
+
+data class AttendedFixtureRecord(
+    val fixtureId: String,
+    val competitionType: String,
+    val competitionId: String,
+    val squadTier: String = CareerWorldDb.TIER_FIRST,
+    val epochDay: Int,
+    val homeClubId: Int,
+    val awayClubId: Int,
+    val homeName: String,
+    val awayName: String,
+    val competitionLabel: String = "",
+    val knockout: Boolean = false,
+    val matchSeed: Long = 0L
 )
 
 object CareerWorldDb {
@@ -1631,4 +1704,183 @@ object CareerWorldDb {
         return out
     }
 
+
+    private fun intListToJson(ids: List<Int>): String {
+        val arr = JSONArray()
+        ids.forEach { arr.put(it) }
+        return arr.toString()
+    }
+
+    private fun jsonToIntList(raw: String?): List<Int> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val out = ArrayList<Int>(arr.length())
+            for (i in 0 until arr.length()) out.add(arr.getInt(i))
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveMatchSnapshot(context: Context, careerId: String, snap: MatchSnapshotRecord) {
+        if (careerId.isBlank() || snap.fixtureId.isBlank()) return
+        saveMatchSnapshotsBatch(context, careerId, listOf(snap))
+    }
+
+    fun saveMatchSnapshotsBatch(context: Context, careerId: String, snaps: List<MatchSnapshotRecord>) {
+        if (careerId.isBlank() || snaps.isEmpty()) return
+        val db = getWritableDb(context, careerId)
+        db.beginTransaction()
+        try {
+            val stmt = db.compileStatement(
+                """
+                INSERT OR REPLACE INTO match_snapshots (
+                    fixture_id, match_seed, home_club_id, away_club_id, home_name, away_name,
+                    squad_tier, knockout, home_player_ids_json, away_player_ids_json,
+                    home_preset, away_preset, home_flags, away_flags, competition_label
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """.trimIndent()
+            )
+            for (snap in snaps) {
+                if (snap.fixtureId.isBlank()) continue
+                stmt.clearBindings()
+                stmt.bindString(1, snap.fixtureId)
+                stmt.bindLong(2, snap.matchSeed)
+                stmt.bindLong(3, snap.homeClubId.toLong())
+                stmt.bindLong(4, snap.awayClubId.toLong())
+                stmt.bindString(5, snap.homeName)
+                stmt.bindString(6, snap.awayName)
+                stmt.bindString(7, snap.squadTier)
+                stmt.bindLong(8, if (snap.knockout) 1L else 0L)
+                stmt.bindString(9, intListToJson(snap.homePlayerIds))
+                stmt.bindString(10, intListToJson(snap.awayPlayerIds))
+                stmt.bindString(11, snap.homePreset)
+                stmt.bindString(12, snap.awayPreset)
+                stmt.bindLong(13, snap.homeFlags)
+                stmt.bindLong(14, snap.awayFlags)
+                stmt.bindString(15, snap.competitionLabel)
+                stmt.executeInsert()
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getMatchSnapshot(context: Context, careerId: String, fixtureId: String): MatchSnapshotRecord? {
+        if (careerId.isBlank() || fixtureId.isBlank()) return null
+        val db = getWritableDb(context, careerId)
+        db.rawQuery(
+            """
+            SELECT fixture_id, match_seed, home_club_id, away_club_id, home_name, away_name,
+                   squad_tier, knockout, home_player_ids_json, away_player_ids_json,
+                   home_preset, away_preset, home_flags, away_flags, competition_label
+            FROM match_snapshots WHERE fixture_id = ? LIMIT 1
+            """.trimIndent(),
+            arrayOf(fixtureId)
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return MatchSnapshotRecord(
+                fixtureId = c.getString(0),
+                matchSeed = c.getLong(1),
+                homeClubId = c.getInt(2),
+                awayClubId = c.getInt(3),
+                homeName = c.getString(4),
+                awayName = c.getString(5),
+                squadTier = c.getString(6),
+                knockout = c.getInt(7) != 0,
+                homePlayerIds = jsonToIntList(c.getString(8)),
+                awayPlayerIds = jsonToIntList(c.getString(9)),
+                homePreset = c.getString(10),
+                awayPreset = c.getString(11),
+                homeFlags = c.getLong(12),
+                awayFlags = c.getLong(13),
+                competitionLabel = c.getString(14)
+            )
+        }
+    }
+
+    fun setAttendedFixture(context: Context, careerId: String, record: AttendedFixtureRecord) {
+        if (careerId.isBlank() || record.fixtureId.isBlank()) return
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO attended_fixtures (
+                fixture_id, competition_type, competition_id, squad_tier, epoch_day,
+                home_club_id, away_club_id, home_name, away_name, competition_label, knockout, match_seed
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                record.fixtureId,
+                record.competitionType,
+                record.competitionId,
+                record.squadTier,
+                record.epochDay,
+                record.homeClubId,
+                record.awayClubId,
+                record.homeName,
+                record.awayName,
+                record.competitionLabel,
+                if (record.knockout) 1 else 0,
+                record.matchSeed
+            )
+        )
+    }
+
+    fun removeAttendedFixture(context: Context, careerId: String, fixtureId: String) {
+        if (careerId.isBlank() || fixtureId.isBlank()) return
+        val db = getWritableDb(context, careerId)
+        db.execSQL("DELETE FROM attended_fixtures WHERE fixture_id = ?", arrayOf(fixtureId))
+    }
+
+    fun isFixtureAttended(context: Context, careerId: String, fixtureId: String): Boolean {
+        if (careerId.isBlank() || fixtureId.isBlank()) return false
+        val db = getWritableDb(context, careerId)
+        db.rawQuery("SELECT 1 FROM attended_fixtures WHERE fixture_id = ? LIMIT 1", arrayOf(fixtureId)).use { c ->
+            return c.moveToFirst()
+        }
+    }
+
+    fun getAttendedFixtureIdsForDay(context: Context, careerId: String, epochDay: Int): Set<String> {
+        if (careerId.isBlank()) return emptySet()
+        val db = getWritableDb(context, careerId)
+        val out = HashSet<String>()
+        db.rawQuery("SELECT fixture_id FROM attended_fixtures WHERE epoch_day = ?", arrayOf(epochDay.toString())).use { c ->
+            while (c.moveToNext()) out.add(c.getString(0))
+        }
+        return out
+    }
+
+    fun getAttendedFixturesForDay(context: Context, careerId: String, epochDay: Int): List<AttendedFixtureRecord> {
+        if (careerId.isBlank()) return emptyList()
+        val db = getWritableDb(context, careerId)
+        val out = mutableListOf<AttendedFixtureRecord>()
+        db.rawQuery(
+            """
+            SELECT fixture_id, competition_type, competition_id, squad_tier, epoch_day,
+                   home_club_id, away_club_id, home_name, away_name, competition_label, knockout, match_seed
+            FROM attended_fixtures WHERE epoch_day <= ? ORDER BY epoch_day ASC, fixture_id ASC
+            """.trimIndent(),
+            arrayOf(epochDay.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    AttendedFixtureRecord(
+                        fixtureId = c.getString(0),
+                        competitionType = c.getString(1),
+                        competitionId = c.getString(2),
+                        squadTier = c.getString(3),
+                        epochDay = c.getInt(4),
+                        homeClubId = c.getInt(5),
+                        awayClubId = c.getInt(6),
+                        homeName = c.getString(7),
+                        awayName = c.getString(8),
+                        competitionLabel = c.getString(9),
+                        knockout = c.getInt(10) != 0,
+                        matchSeed = c.getLong(11)
+                    )
+                )
+            }
+        }
+        return out
+    }
 }

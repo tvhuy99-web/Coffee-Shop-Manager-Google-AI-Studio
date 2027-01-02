@@ -546,7 +546,13 @@ class InternationalCenterActivity : BaseScreenActivity() {
             putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_NAME, fx.awayNationName)
             putExtra(LiveMatchActivity.EXTRA_KNOCKOUT, fx.knockoutRules)
             putExtra(LiveMatchActivity.EXTRA_FIXED_SEED, fx.matchSeed)
+            putExtra(LiveMatchActivity.EXTRA_FIXTURE_ID, fx.id)
             putExtra(LiveMatchActivity.EXTRA_REPLAY_MODE, replay)
+            if (!replay && userManagedId <= 0) {
+                putExtra(LiveMatchActivity.EXTRA_SPECTATOR_MODE, true)
+                putExtra(LiveMatchActivity.EXTRA_COMPETITION_TYPE, "INTERNATIONAL")
+                putExtra(LiveMatchActivity.EXTRA_COMPETITION_ID, fx.competitionId)
+            }
             putExtra(LiveMatchActivity.EXTRA_HOME_PLAYER_IDS, homeIds)
             putExtra(LiveMatchActivity.EXTRA_AWAY_PLAYER_IDS, awayIds)
             putExtra(LiveMatchActivity.EXTRA_COMPETITION_LABEL, "${fx.competitionNameVi} ${fx.editionYear} - ${fx.stageNameVi}")

@@ -1,6 +1,8 @@
 package com.fma11y.football.data
 
 import android.content.Context
+import com.fma11y.football.model.LeagueLoadMode
+import com.fma11y.football.model.LoadedLeagueChoice
 import com.fma11y.football.model.SavedCareerSummary
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,7 +30,8 @@ class CareerStore(context: Context) {
                     attributeMasking = obj.optBoolean("attributeMasking", true),
                     createdAtMillis = obj.optLong("createdAtMillis", 0L),
                     clubId = obj.optInt("clubId", -1),
-                    nationalTeamCode = obj.optString("nationalTeamCode", "")
+                    nationalTeamCode = obj.optString("nationalTeamCode", ""),
+                    loadedLeagues = parseLoadedLeagues(obj.optJSONArray("loadedLeagues"))
                 )
             )
         }
@@ -80,9 +83,40 @@ class CareerStore(context: Context) {
                     put("createdAtMillis", item.createdAtMillis)
                     put("clubId", item.clubId)
                     put("nationalTeamCode", item.nationalTeamCode)
+                    val leaguesArr = JSONArray()
+                    item.loadedLeagues.forEach { lc ->
+                        leaguesArr.put(
+                            JSONObject().apply {
+                                put("nationCode", lc.nationCode)
+                                put("mode", lc.mode.key)
+                                put("includeExtraDivision", lc.includeExtraDivision)
+                            }
+                        )
+                    }
+                    put("loadedLeagues", leaguesArr)
                 }
             )
         }
         prefs.edit().putString("careers_json", arr.toString()).apply()
+    }
+
+    private fun parseLoadedLeagues(arr: JSONArray?): List<LoadedLeagueChoice> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<LoadedLeagueChoice>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val code = o.optString("nationCode", "").trim()
+            if (code.isBlank()) continue
+            val mode = LeagueLoadMode.fromKey(o.optString("mode", LeagueLoadMode.SELECTED.key))
+            if (mode == LeagueLoadMode.NOT_LOADED) continue
+            out.add(
+                LoadedLeagueChoice(
+                    nationCode = code,
+                    mode = mode,
+                    includeExtraDivision = o.optBoolean("includeExtraDivision", false)
+                )
+            )
+        }
+        return out
     }
 }

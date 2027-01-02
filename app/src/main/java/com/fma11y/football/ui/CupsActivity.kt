@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.fma11y.football.R
 import com.fma11y.football.a11y.TalkBackHelpers
+import com.fma11y.football.data.AttendedFixtureRecord
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.CupEngine
 import com.fma11y.football.data.WorldCatalog
@@ -242,7 +243,7 @@ class CupsActivity : AppCompatActivity() {
             cupEngine.loadOrCreateDomesticCup(nationCode, seasonYear, activeSquadTier)
         }
         if (currentEpochDay > 0) {
-            cupEngine.simulatePastCupMatches(cupState, currentEpochDay)
+            cupEngine.simulatePastCupMatches(cupState, currentEpochDay, CareerWorldDb.getAttendedFixtureIdsForDay(this, careerId, currentEpochDay))
         }
         refreshSwitcherColors()
         TalkBackHelpers.updateValueRow(compPickerBtn, "Giải Cúp đang xem", cupState.nameVi)
@@ -342,6 +343,7 @@ class CupsActivity : AppCompatActivity() {
                 val seed = if (m.matchSeed != 0L) m.matchSeed else ((m.id.hashCode().toLong() * 7919L + m.epochDay.toLong()) and 0x7FFF_FFFF_FFFF_FFFFL)
                 val intent = Intent(this, LiveMatchActivity::class.java).apply {
                     putExtra(LiveMatchActivity.EXTRA_CAREER_ID, careerId)
+                    putExtra(LiveMatchActivity.EXTRA_FIXTURE_ID, m.id)
                     putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, m.homeClubId)
                     putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, m.homeName)
                     putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, m.awayClubId)
@@ -352,6 +354,38 @@ class CupsActivity : AppCompatActivity() {
                     putExtra(LiveMatchActivity.EXTRA_REPLAY_MODE, true)
                 }
                 startActivity(intent)
+            }
+        } else if (careerId.isNotBlank()) {
+            val alreadyAttended = CareerWorldDb.isFixtureAttended(this, careerId, m.id)
+            val attendLabel = if (alreadyAttended) "Hủy đăng ký dự khán" else "Dự khán trực tiếp trận này"
+            val compType = if (isContinentalMode) "CONTINENTAL_CUP" else "DOMESTIC_CUP"
+            val compId = if (isContinentalMode) activeContinentalRuleId else nationCode
+            dlg.setPositiveButton(attendLabel) { _, _ ->
+                if (alreadyAttended) {
+                    CareerWorldDb.removeAttendedFixture(this, careerId, m.id)
+                    TalkBackHelpers.announce(headingView, "Đã hủy dự khán trận ${m.homeName} gặp ${m.awayName}.")
+                } else {
+                    val seed = if (m.matchSeed != 0L) m.matchSeed else ((m.id.hashCode().toLong() * 7919L + m.epochDay.toLong()) and 0x7FFF_FFFF_FFFF_FFFFL)
+                    CareerWorldDb.setAttendedFixture(
+                        this,
+                        careerId,
+                        AttendedFixtureRecord(
+                            fixtureId = m.id,
+                            competitionType = compType,
+                            competitionId = compId,
+                            squadTier = activeSquadTier,
+                            epochDay = m.epochDay,
+                            homeClubId = m.homeClubId,
+                            awayClubId = m.awayClubId,
+                            homeName = m.homeName,
+                            awayName = m.awayName,
+                            competitionLabel = "${cupState.nameVi} - ${m.roundNameVi}",
+                            knockout = true,
+                            matchSeed = seed
+                        )
+                    )
+                    TalkBackHelpers.announce(headingView, "Đã đăng ký dự khán trực tiếp trận ${m.homeName} gặp ${m.awayName} vào ${m.dateLabelVi}.")
+                }
             }
         }
         dlg.show()

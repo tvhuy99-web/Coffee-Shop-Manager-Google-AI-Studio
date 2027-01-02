@@ -303,6 +303,7 @@ class FixturesActivity : AppCompatActivity() {
                     val seed = if (fx.matchSeed != 0L) fx.matchSeed else ((fx.id.hashCode().toLong() * 7919L + fx.epochDay.toLong()) and 0x7FFF_FFFF_FFFF_FFFFL)
                     val intent = Intent(this, LiveMatchActivity::class.java).apply {
                         putExtra(LiveMatchActivity.EXTRA_CAREER_ID, careerId)
+                        putExtra(LiveMatchActivity.EXTRA_FIXTURE_ID, fx.id)
                         putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, fx.homeClubId)
                         putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, fx.homeName)
                         putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, fx.awayClubId)
@@ -344,6 +345,10 @@ class FixturesActivity : AppCompatActivity() {
             builder.setPositiveButton("Vào trận đấu ngay") { _, _ ->
                 val intent = Intent(this, LiveMatchActivity::class.java).apply {
                     putExtra(LiveMatchActivity.EXTRA_CAREER_ID, careerId)
+                    putExtra(LiveMatchActivity.EXTRA_USER_CLUB_ID, clubId)
+                    putExtra(LiveMatchActivity.EXTRA_FIXTURE_ID, fx.id)
+                    putExtra(LiveMatchActivity.EXTRA_FIXED_SEED, fx.matchSeed)
+                    putExtra(LiveMatchActivity.EXTRA_SQUAD_TIER, activeSquadTier)
                     putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_ID, fx.homeClubId)
                     putExtra(LiveMatchActivity.EXTRA_HOME_CLUB_NAME, fx.homeName)
                     putExtra(LiveMatchActivity.EXTRA_AWAY_CLUB_ID, fx.awayClubId)
