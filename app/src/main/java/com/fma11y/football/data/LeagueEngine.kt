@@ -369,6 +369,26 @@ class LeagueEngine(private val context: Context, private val careerId: String) {
                 MedicalEngine(context, careerId).applyPostMatchLoadBatch(medEntries, fx.epochDay)
                 TrainingDevelopmentEngine(context, careerId).recordMatchParticipationBatch(devEntries)
             }
+            if (state.squadTier == CareerWorldDb.TIER_FIRST) {
+                val pState = PlayerStateStore(context, careerId)
+                val playedIds = out.players.mapNotNull { it.dbPlayerId.takeIf { id -> id > 0 } }.toHashSet()
+                val suspendedIds = pState.getAllSuspendedPlayerIds()
+                if (suspendedIds.isNotEmpty()) {
+                    for (cid in listOf(fx.homeClubId, fx.awayClubId)) {
+                        val squad = PlayerDatabase.getSquadForClubByTier(context, cid, CareerWorldDb.TIER_FIRST)
+                        for (sp in squad) {
+                            if (sp.id in suspendedIds && sp.id !in playedIds) {
+                                pState.decrementSuspensionMatch(sp.id)
+                            }
+                        }
+                    }
+                }
+                for (po in out.players) {
+                    if (po.dbPlayerId > 0 && po.redCards > 0) {
+                        pState.addSuspensionMatches(po.dbPlayerId, 1)
+                    }
+                }
+            }
         }
     }
 

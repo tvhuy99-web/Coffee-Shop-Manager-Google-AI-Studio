@@ -79,7 +79,6 @@ class WorldSimulationCoordinator(
             setOf(fallbackNat)
         }
 
-        val contRules = CupEngine.loadContinentalRules(context)
         val simulatedContCups = HashSet<String>()
         var cupMatches = 0
 
@@ -94,17 +93,17 @@ class WorldSimulationCoordinator(
             }
 
             val confed = CupEngine.confedForNationRegion(WorldCatalog.nationByCode(natCode).regionVi)
-            val topContId = contRules
-                .firstOrNull { it.confed.equals(confed, ignoreCase = true) && it.tier == 1 }?.id
-                ?: "uefa_ucl"
-            if (simulatedContCups.add(topContId)) {
-                for (tier in listOf(CareerWorldDb.TIER_FIRST, CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)) {
-                    val contCup = cupEngine.loadOrCreateContinentalCup(topContId, seasonStartYear, tier)
-                    cupMatches += cupEngine.simulatePastCupMatches(
-                        state = contCup,
-                        upToEpochDay = epochDay,
-                        excludeFixtureIds = attendedTodayIds
-                    )
+            val eligibleContRules = CupEngine.eligibleContinentalRulesForConfed(context, confed)
+            for (rule in eligibleContRules) {
+                if (simulatedContCups.add(rule.id)) {
+                    for (tier in listOf(CareerWorldDb.TIER_FIRST, CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)) {
+                        val contCup = cupEngine.loadOrCreateContinentalCup(rule.id, seasonStartYear, tier)
+                        cupMatches += cupEngine.simulatePastCupMatches(
+                            state = contCup,
+                            upToEpochDay = epochDay,
+                            excludeFixtureIds = attendedTodayIds
+                        )
+                    }
                 }
             }
         }

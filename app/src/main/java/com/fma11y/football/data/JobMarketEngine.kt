@@ -67,7 +67,8 @@ class JobMarketEngine(private val context: Context, private val careerId: String
         currentMonth: Int,
         currentDay: Int,
         currentEpochDay: Int,
-        inboxState: CareerInboxState
+        inboxState: CareerInboxState,
+        loadedDivisionIds: List<String> = emptyList()
     ): JobTickOutcome {
         if (careerId.isBlank()) return JobTickOutcome()
         CareerWorldDb.setActiveCareer(context, careerId)
@@ -179,7 +180,8 @@ class JobMarketEngine(private val context: Context, private val careerId: String
                 currentMonth = currentMonth,
                 currentDay = currentDay,
                 currentEpochDay = currentEpochDay,
-                inboxState = inboxState
+                inboxState = inboxState,
+                loadedDivisionIds = loadedDivisionIds
             )
             if (opened > 0) {
                 newVacancyOpened = true
@@ -202,19 +204,24 @@ class JobMarketEngine(private val context: Context, private val careerId: String
         currentMonth: Int,
         currentDay: Int,
         currentEpochDay: Int,
-        inboxState: CareerInboxState
+        inboxState: CareerInboxState,
+        loadedDivisionIds: List<String> = emptyList()
     ): Int {
         if (seasonState == null) return 0
         val div = WorldCatalog.divisionById(seasonState.divisionId) ?: return 0
-        val nationDivs = WorldCatalog.divisionsForNation(div.nationCode, includeExtra = false).take(3)
-        val otherTopDivs = WorldCatalog.divisions.filter { it.tier == 1 && it.nationCode != div.nationCode }
-        val rotatedExtra = if (otherTopDivs.isNotEmpty()) {
-            val weekIdx = (currentEpochDay / 7).coerceAtLeast(0)
-            listOf(otherTopDivs[weekIdx % otherTopDivs.size])
+        val evalDivs = if (loadedDivisionIds.isNotEmpty()) {
+            loadedDivisionIds.mapNotNull { WorldCatalog.divisionById(it) }.distinctBy { it.id }
         } else {
-            emptyList()
+            val nationDivs = WorldCatalog.divisionsForNation(div.nationCode, includeExtra = false).take(3)
+            val otherTopDivs = WorldCatalog.divisions.filter { it.tier == 1 && it.nationCode != div.nationCode }
+            val rotatedExtra = if (otherTopDivs.isNotEmpty()) {
+                val weekIdx = (currentEpochDay / 7).coerceAtLeast(0)
+                listOf(otherTopDivs[weekIdx % otherTopDivs.size])
+            } else {
+                emptyList()
+            }
+            (nationDivs + rotatedExtra).distinctBy { it.id }
         }
-        val evalDivs = (nationDivs + rotatedExtra).distinctBy { it.id }
         var newlyOpened = 0
 
         for (d in evalDivs) {

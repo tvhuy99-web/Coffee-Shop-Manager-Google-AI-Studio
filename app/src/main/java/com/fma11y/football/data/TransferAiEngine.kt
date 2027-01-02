@@ -522,6 +522,23 @@ class TransferAiEngine(private val context: Context, private val careerId: Strin
         playerState.setActiveOfferLabel(offer.playerId, "")
         playerState.setTransferStatus(offer.playerId, "Không rao bán")
         CareerWorldDb.removeAiTransferListing(context, careerId, offer.playerId)
+        if (offer.isLoan && offer.fromClubId > 0 && offer.toClubId > 0) {
+            val endYear = currentYear + 1
+            CareerWorldDb.upsertActiveLoan(
+                context = context,
+                careerId = careerId,
+                row = ActiveLoanRow(
+                    personId = offer.playerId,
+                    parentClubId = offer.fromClubId,
+                    loanClubId = offer.toClubId,
+                    loanWagePct = offer.loanWagePct.coerceIn(30, 100),
+                    endYear = endYear,
+                    endMonth = 6
+                )
+            )
+        } else {
+            CareerWorldDb.removeActiveLoan(context, careerId, offer.playerId)
+        }
 
         if (!offer.isBosman && !offer.isLoan) {
             val upfront = offer.upfrontFeeGbp.toLong().coerceAtLeast(0L)

@@ -67,14 +67,56 @@ class CupEngine(private val context: Context, private val careerId: String) {
             else -> ""
         }
 
-        fun confedForNationRegion(regionVi: String): String = when {
-            regionVi.contains("Châu Âu", ignoreCase = true) -> "UEFA"
-            regionVi.contains("Châu Á", ignoreCase = true) || regionVi.contains("Đông Nam Á", ignoreCase = true) -> "AFC"
-            regionVi.contains("Nam Mỹ", ignoreCase = true) -> "CONMEBOL"
-            regionVi.contains("Bắc", ignoreCase = true) || regionVi.contains("Trung Mỹ", ignoreCase = true) -> "CONCACAF"
-            regionVi.contains("Châu Phi", ignoreCase = true) -> "CAF"
-            regionVi.contains("Châu Đại Dương", ignoreCase = true) -> "OFC"
-            else -> "UEFA"
+        const val MIN_CLUBS_FOR_CONTINENTAL_TIER = 2
+
+        fun confedForNationRegion(regionVi: String): String {
+            val r = regionVi.trim().lowercase(Locale.US)
+            return when {
+                r.contains("châu phi") || r.contains("north africa") || r.contains("south africa") || r.contains("africa") -> "CAF"
+                r.contains("nam mỹ") || r.contains("brazil") -> "CONMEBOL"
+                r.contains("bắc") || r.contains("trung mỹ") || r.contains("caribe") -> "CONCACAF"
+                r.contains("châu á") || r.contains("đông nam á") || r.contains("japan") || r.contains("trung đông") -> "AFC"
+                r.contains("châu đại dương") -> "OFC"
+                r.contains("châu âu") || r.contains("balkan") || r.contains("britain") ||
+                    r.contains("france") || r.contains("germany") || r.contains("holland") ||
+                    r.contains("italy") || r.contains("nam âu") || r.contains("spain") || r.contains("đông âu") -> "UEFA"
+                else -> "UEFA"
+            }
+        }
+
+        /**
+         * Returns all continental club competitions (Tier 1, 2, 3...) available in data for a confederation.
+         * Runs every confederation normally (UEFA, AFC, CAF, CONMEBOL, CONCACAF, OFC) as long as
+         * there are at least 2 clubs in data to form a bracket.
+         */
+        fun eligibleContinentalRulesForConfed(
+            context: Context,
+            confed: String
+        ): List<ContinentalCompRule> {
+            WorldCatalog.ensureLoaded(context)
+            val confedNations = WorldCatalog.nations.filter {
+                confedForNationRegion(it.regionVi).equals(confed, ignoreCase = true)
+            }
+            val topTierDivs = confedNations.flatMap { n ->
+                WorldCatalog.divisionsForNation(n.code, includeExtra = false).filter { it.tier == 1 }
+            }
+            val totalEligibleClubs = topTierDivs
+                .flatMap { d -> WorldCatalog.clubsForDivision(d.id).take(4) }
+                .distinctBy { it.id }
+                .size
+            if (totalEligibleClubs < MIN_CLUBS_FOR_CONTINENTAL_TIER) return emptyList()
+
+            return loadContinentalRules(context)
+                .filter { it.confed.equals(confed, ignoreCase = true) }
+                .sortedBy { it.tier }
+                .filter { rule ->
+                    val offsetStart = when (rule.tier) {
+                        1 -> 0
+                        2 -> 16
+                        else -> 28
+                    }
+                    rule.tier == 1 || (totalEligibleClubs - offsetStart) >= MIN_CLUBS_FOR_CONTINENTAL_TIER
+                }
         }
     }
 
@@ -454,6 +496,40 @@ class CupEngine(private val context: Context, private val careerId: String) {
                 m.penHome = ph
                 m.penAway = pa
                 m.winnerClubId = if (ph > pa) m.homeClubId else m.awayClubId
+            }
+        }
+        if (careerId.isNotBlank() && out.players.isNotEmpty()) {
+            val medEntries = ArrayList<Triple<Int, Int, Int>>(out.players.size)
+            val devEntries = ArrayList<Triple<Int, Int, Double>>(out.players.size)
+            val pState = PlayerStateStore(context, careerId)
+            val playedIds = HashSet<Int>(out.players.size)
+            for (po in out.players) {
+                if (po.dbPlayerId <= 0) continue
+                playedIds.add(po.dbPlayerId)
+                val cId = if (po.isHome) m.homeClubId else m.awayClubId
+                medEntries.add(Triple(po.dbPlayerId, cId, 84))
+                devEntries.add(Triple(po.dbPlayerId, 84, po.rating))
+            }
+            if (medEntries.isNotEmpty()) {
+                MedicalEngine(context, careerId).applyPostMatchLoadBatch(medEntries, m.epochDay)
+                TrainingDevelopmentEngine(context, careerId).recordMatchParticipationBatch(devEntries)
+            }
+            val suspendedIds = pState.getAllSuspendedPlayerIds()
+            if (suspendedIds.isNotEmpty()) {
+                val matchClubIds = setOf(m.homeClubId, m.awayClubId)
+                for (cid in matchClubIds) {
+                    val squad = PlayerDatabase.getSquadForClubByTier(context, cid, CareerWorldDb.TIER_FIRST)
+                    for (sp in squad) {
+                        if (sp.id in suspendedIds && sp.id !in playedIds) {
+                            pState.decrementSuspensionMatch(sp.id)
+                        }
+                    }
+                }
+            }
+            for (po in out.players) {
+                if (po.dbPlayerId > 0 && po.redCards > 0) {
+                    pState.addSuspensionMatches(po.dbPlayerId, 1)
+                }
             }
         }
     }

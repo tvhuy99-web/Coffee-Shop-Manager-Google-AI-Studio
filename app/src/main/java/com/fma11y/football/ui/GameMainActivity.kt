@@ -873,38 +873,48 @@ class GameMainActivity : AppCompatActivity() {
 
             val hDivId = userSeasonState?.divisionId ?: resolveUserDivisionId()
             val hYr = currentSeasonStartYear()
-            userSeasonState?.let { st ->
-                val u21St = leagueEngine.loadOrCreateDivision(st.divisionId, hYr, CareerWorldDb.TIER_U21)
-                leagueEngine.simulatePastFixtures(u21St, -1, epoch)
-                val u18St = leagueEngine.loadOrCreateDivision(st.divisionId, hYr, CareerWorldDb.TIER_U18)
-                leagueEngine.simulatePastFixtures(u18St, -1, epoch)
-                val natCode = WorldCatalog.divisionById(st.divisionId)?.nationCode ?: "ENG"
-                val confed = CupEngine.confedForNationRegion(WorldCatalog.nationByCode(natCode).regionVi)
-                val topContId = CupEngine.loadContinentalRules(this)
-                    .firstOrNull { it.confed.equals(confed, ignoreCase = true) && it.tier == 1 }?.id ?: "uefa_ucl"
-                for (tier in listOf(CareerWorldDb.TIER_FIRST, CareerWorldDb.TIER_U21, CareerWorldDb.TIER_U18)) {
-                    cupEngine.simulatePastCupMatches(cupEngine.loadOrCreateDomesticCup(natCode, hYr, tier), epoch)
-                    cupEngine.simulatePastCupMatches(cupEngine.loadOrCreateContinentalCup(topContId, hYr, tier), epoch)
-                }
-            }
+            WorldSimulationCoordinator(this, cid).simulateAllLoadedCompetitionsForDay(
+                career = career,
+                userClubId = clubId,
+                userDivisionId = hDivId,
+                userSeasonState = userSeasonState,
+                seasonStartYear = hYr,
+                epochDay = epoch,
+                leagueEngine = leagueEngine,
+                cupEngine = cupEngine
+            )
+            val hLoadedDivIds = career?.activeDivisions(hDivId)?.map { it.id }.orEmpty().ifEmpty { listOf(hDivId) }
+            val hLoadedNations = career?.activeNationCodes(hDivId).orEmpty()
+            val hLoadedClubIds = hLoadedDivIds
+                .flatMap { WorldCatalog.clubsForDivision(it) }
+                .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
+                .distinct()
+                .filter { it > 0 }
             val hAiBrain = AiBrainEngine(this, cid)
             val hTrainingCode = hAiBrain.getAppliedTrainingCode()
-            TransferAiEngine(this, cid).runDailyAiMarketTick(clubId, hDivId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
-            MedicalEngine(this, cid).runDailyMedicalTick(clubId, hTrainingCode, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
-            TrainingDevelopmentEngine(this, cid).runDailyDevelopmentTick(clubId, hTrainingCode, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            val hTransferEngine = TransferAiEngine(this, cid)
+            hTransferEngine.runDailyAiMarketTick(clubId, hDivId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, hLoadedDivIds)
+            hTransferEngine.runDailyAiContractRenewals(hLoadedDivIds, clubId, inboxState.currentYear, inboxState.currentMonth, epoch)
+            hAiBrain.runDailyAiClubGovernanceTick(clubId, hDivId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, hLoadedDivIds)
+            val hMedEngine = MedicalEngine(this, cid)
+            hMedEngine.runDailyMedicalTick(clubId, hTrainingCode, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            hMedEngine.runAiClubsWeeklyMedicalTick(hLoadedClubIds, clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch)
+            val hDevEngine = TrainingDevelopmentEngine(this, cid)
+            hDevEngine.runDailyDevelopmentTick(clubId, hTrainingCode, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            hDevEngine.runAiClubsWeeklyDevelopmentTick(hLoadedClubIds, clubId, inboxState.currentYear, epoch)
             SquadRegistrationEngine(this, cid).runDailyRegistrationTick(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
             MediaEngine(this, cid).runDailyMediaTick(clubId, userSeasonState, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
-            finEngine.runDailyFinanceTick(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
-            val roll = rolloverEngine.runDailyRolloverCheck(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, leagueEngine, finEngine)
+            finEngine.runDailyWorldFinanceTick(hLoadedClubIds, clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            val roll = rolloverEngine.runDailyRolloverCheck(clubId, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, leagueEngine, finEngine, hLoadedNations, hLoadedDivIds)
             if (roll.ranRollover && cid.isNotBlank()) {
                 WorldCatalog.applyCareerOverlay(this, cid)
                 ensureUserLeagueSeason()
             }
             scoutEngine.runDailyScoutingTick(clubId, userSeasonState, leagueEngine, finEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
             intlEngine.runDailyInternationalTick(career, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, autoSimUserMatch = true)
-            staffEngine.runDailyStaffTick(clubId, userSeasonState, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            staffEngine.runDailyStaffTick(clubId, userSeasonState, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, hLoadedClubIds)
             dynamicsEngine.runDailyDynamicsTick(clubId, userSeasonState, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
-            val jobOut = jobEngine.runDailyJobTick(career, clubId, userSeasonState, leagueEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState)
+            val jobOut = jobEngine.runDailyJobTick(career, clubId, userSeasonState, leagueEngine, inboxState.currentYear, inboxState.currentMonth, inboxState.currentDay, epoch, inboxState, hLoadedDivIds)
             if (jobOut.userSacked) {
                 careerStore.loadAll().firstOrNull { it.id == cid }?.let { career = it }
                 stopReason = jobOut.summaryVi
@@ -1403,6 +1413,7 @@ Lý do dừng: $stopReason"
             currentEpochDay = epoch,
             inboxState = inboxState
         )
+        val loadedNations = career?.activeNationCodes(userDivId).orEmpty()
         val rolloverOutcome = SeasonRolloverEngine(this, career?.id ?: "").runDailyRolloverCheck(
             userClubId = clubId,
             currentYear = inboxState.currentYear,
@@ -1411,7 +1422,9 @@ Lý do dừng: $stopReason"
             currentEpochDay = epoch,
             inboxState = inboxState,
             leagueEngine = leagueEngine,
-            financeEngine = finEngine
+            financeEngine = finEngine,
+            loadedNationCodes = loadedNations,
+            loadedDivisionIds = loadedDivIds
         )
         if (rolloverOutcome.ranRollover) {
             career?.id?.let { WorldCatalog.applyCareerOverlay(this, it) }
@@ -1482,7 +1495,8 @@ Lý do dừng: $stopReason"
             currentMonth = inboxState.currentMonth,
             currentDay = inboxState.currentDay,
             currentEpochDay = epoch,
-            inboxState = inboxState
+            inboxState = inboxState,
+            loadedDivisionIds = loadedDivIds
         )
         if (jobOutcome.userSacked) {
             career?.id?.let { cid ->

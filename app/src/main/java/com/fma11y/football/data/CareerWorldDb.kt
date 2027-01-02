@@ -20,7 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.fma11y.football.model.StaffSummary
 
-class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 9) {
+class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper(context, dbName, null, 10) {
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         runCatching { db.enableWriteAheadLogging() }
@@ -302,6 +302,18 @@ class CareerWorldOpenHelper(context: Context, dbName: String) : SQLiteOpenHelper
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS active_loans (
+                person_id INTEGER PRIMARY KEY,
+                parent_club_id INTEGER NOT NULL,
+                loan_club_id INTEGER NOT NULL,
+                loan_wage_pct INTEGER NOT NULL DEFAULT 70,
+                end_year INTEGER NOT NULL,
+                end_month INTEGER NOT NULL DEFAULT 6
+            )
+            """.trimIndent()
+        )
 
 
 
@@ -373,6 +385,15 @@ data class ClubAiStateRow(
     val primaryFormation: String,
     val tacticalFamiliarity: Int,
     val lastUpdatedEpoch: Int
+)
+
+data class ActiveLoanRow(
+    val personId: Int,
+    val parentClubId: Int,
+    val loanClubId: Int,
+    val loanWagePct: Int,
+    val endYear: Int,
+    val endMonth: Int
 )
 
 object CareerWorldDb {
@@ -2059,5 +2080,52 @@ object CareerWorldDb {
             existing.copy(tacticalFamiliarity = updated, lastUpdatedEpoch = currentEpochDay)
         )
         return updated
+    }
+
+    fun upsertActiveLoan(context: Context, careerId: String, row: ActiveLoanRow) {
+        if (careerId.isBlank() || row.personId <= 0 || row.parentClubId <= 0 || row.loanClubId <= 0) return
+        val db = getWritableDb(context, careerId)
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO active_loans (
+                person_id, parent_club_id, loan_club_id, loan_wage_pct, end_year, end_month
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(row.personId, row.parentClubId, row.loanClubId, row.loanWagePct, row.endYear, row.endMonth)
+        )
+    }
+
+    fun removeActiveLoan(context: Context, careerId: String, personId: Int) {
+        if (careerId.isBlank() || personId <= 0) return
+        val db = getWritableDb(context, careerId)
+        db.execSQL("DELETE FROM active_loans WHERE person_id = ?", arrayOf(personId))
+    }
+
+    fun getExpiredLoans(context: Context, careerId: String, currentYear: Int, currentMonth: Int): List<ActiveLoanRow> {
+        if (careerId.isBlank()) return emptyList()
+        val db = getWritableDb(context, careerId)
+        val out = mutableListOf<ActiveLoanRow>()
+        db.rawQuery(
+            """
+            SELECT person_id, parent_club_id, loan_club_id, loan_wage_pct, end_year, end_month
+            FROM active_loans
+            WHERE end_year < ? OR (end_year = ? AND end_month <= ?)
+            """.trimIndent(),
+            arrayOf(currentYear.toString(), currentYear.toString(), currentMonth.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    ActiveLoanRow(
+                        personId = c.getInt(0),
+                        parentClubId = c.getInt(1),
+                        loanClubId = c.getInt(2),
+                        loanWagePct = c.getInt(3),
+                        endYear = c.getInt(4),
+                        endMonth = c.getInt(5)
+                    )
+                )
+            }
+        }
+        return out
     }
 }

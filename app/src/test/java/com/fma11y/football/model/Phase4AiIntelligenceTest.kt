@@ -1,7 +1,9 @@
 package com.fma11y.football.model
 
 import com.fma11y.football.ai.AiMatchDirectives
+import com.fma11y.football.data.ActiveLoanRow
 import com.fma11y.football.data.ClubAiStateRow
+import com.fma11y.football.data.CupEngine
 import com.fma11y.football.data.TransferAiEngine
 import com.fma11y.football.engine.MatchInputBuilder
 import org.junit.Assert.assertEquals
@@ -204,5 +206,37 @@ class Phase4AiIntelligenceTest {
         assertTrue("Fresh striker 12 should start", 12 in starters)
         assertTrue("Wonderkid 13 should start ahead of exhausted striker 11", 13 in starters)
         assertFalse("Exhausted striker 11 should be rested on bench", 11 in starters)
+    }
+
+    @Test
+    fun confedMappingCoversAllWorldRegionsAccurately() {
+        assertEquals("CAF", CupEngine.confedForNationRegion("North Africa"))
+        assertEquals("CAF", CupEngine.confedForNationRegion("South Africa"))
+        assertEquals("CAF", CupEngine.confedForNationRegion("Châu Phi"))
+        assertEquals("CONMEBOL", CupEngine.confedForNationRegion("Brazil"))
+        assertEquals("CONMEBOL", CupEngine.confedForNationRegion("Nam Mỹ"))
+        assertEquals("AFC", CupEngine.confedForNationRegion("Japan"))
+        assertEquals("AFC", CupEngine.confedForNationRegion("Trung Đông"))
+        assertEquals("AFC", CupEngine.confedForNationRegion("Đông Nam Á"))
+        assertEquals("CONCACAF", CupEngine.confedForNationRegion("Caribe"))
+        assertEquals("OFC", CupEngine.confedForNationRegion("Châu Đại Dương"))
+        assertEquals("UEFA", CupEngine.confedForNationRegion("Britain"))
+        assertEquals("UEFA", CupEngine.confedForNationRegion("Balkan"))
+        assertEquals("UEFA", CupEngine.confedForNationRegion("Đông Âu"))
+    }
+
+    @Test
+    fun activeLoanRowStoresParentAndLoanClub() {
+        val loan = ActiveLoanRow(
+            personId = 1234,
+            parentClubId = 10,
+            loanClubId = 25,
+            loanWagePct = 70,
+            endYear = 2027,
+            endMonth = 6
+        )
+        assertEquals(10, loan.parentClubId)
+        assertEquals(25, loan.loanClubId)
+        assertEquals(2027, loan.endYear)
     }
 }

@@ -641,7 +641,12 @@ object MatchInputBuilder {
             put("setPiecePlan", setPiecePlan)
             val cohesionVal = (cachedDynState?.cohesion ?: 65).coerceIn(20, 100)
             val confidenceVal = (cachedDynState?.atmosphere ?: 65).coerceIn(20, 100)
-            val familiarityVal = (68 + (cohesionVal - 50) / 3).coerceIn(45, 95)
+            val aiSavedFam = if (dynamicsEngine == null && clubId > 0 && activeCareerId.isNotBlank()) {
+                runCatching { CareerWorldDb.getClubAiState(context, activeCareerId, clubId)?.tacticalFamiliarity }.getOrNull()
+            } else {
+                null
+            }
+            val familiarityVal = (aiSavedFam ?: (68 + (cohesionVal - 50) / 3)).coerceIn(30, 98)
             put("collectiveState", JSONObject().apply {
                 put("cohesion", cohesionVal)
                 put("systemFamiliarity", familiarityVal)

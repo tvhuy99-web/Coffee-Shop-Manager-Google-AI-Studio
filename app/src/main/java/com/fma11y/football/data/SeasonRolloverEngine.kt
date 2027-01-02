@@ -26,7 +26,9 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
         currentEpochDay: Int,
         inboxState: CareerInboxState,
         leagueEngine: LeagueEngine,
-        financeEngine: FinanceEngine
+        financeEngine: FinanceEngine,
+        loadedNationCodes: Set<String> = emptySet(),
+        loadedDivisionIds: List<String> = emptyList()
     ): SeasonRolloverOutcome {
         if (careerId.isBlank() || userClubId <= 0) {
             return SeasonRolloverOutcome(false, currentYear - 1, "")
@@ -54,7 +56,8 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
                     currentEpochDay = currentEpochDay,
                     inboxState = inboxState,
                     leagueEngine = leagueEngine,
-                    financeEngine = financeEngine
+                    financeEngine = financeEngine,
+                    loadedNationCodes = loadedNationCodes
                 )
                 val db = CareerWorldDb.getWritableDb(context, careerId)
                 CareerWorldDb.setMeta(db, doneKey, "1")
@@ -69,7 +72,8 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
                     userClubId = userClubId,
                     currentYear = currentYear,
                     currentEpochDay = currentEpochDay,
-                    inboxState = inboxState
+                    inboxState = inboxState,
+                    loadedDivisionIds = loadedDivisionIds
                 )
                 val db = CareerWorldDb.getWritableDb(context, careerId)
                 CareerWorldDb.setMeta(db, doneKey, "1")
@@ -134,28 +138,18 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
         currentEpochDay: Int,
         inboxState: CareerInboxState,
         leagueEngine: LeagueEngine,
-        financeEngine: FinanceEngine
+        financeEngine: FinanceEngine,
+        loadedNationCodes: Set<String> = emptySet()
     ): String {
         val userClub = WorldCatalog.clubById("c_$userClubId")
         val userDivId = userClub?.divisionId ?: ""
         val userDiv = WorldCatalog.divisionById(userDivId)
         val nationCode = userDiv?.nationCode ?: "ENG"
-        val nationDivisions = WorldCatalog.divisionsForNation(nationCode, includeExtra = true).sortedBy { it.tier }
+        val allRolloverNations = (loadedNationCodes + nationCode).filter { it.isNotBlank() }.distinct()
 
         val divStates = LinkedHashMap<String, LeagueSeasonState>()
         val divStandings = LinkedHashMap<String, List<LeagueStandingRow>>()
         val divRules = LinkedHashMap<String, com.fma11y.football.model.LeagueRulesSummary>()
-
-        for (div in nationDivisions) {
-            val st = leagueEngine.loadOrCreateDivision(div.id, completedSeasonYear, CareerWorldDb.TIER_FIRST)
-            leagueEngine.finishRemainingFixtures(st)
-            val rules = CalendarDataRepository.getLeagueRules(context, div.id, div.nameVi, div.tier, st.clubIds.size)
-            val table = leagueEngine.computeStandings(st, rules)
-            divStates[div.id] = st
-            divStandings[div.id] = table
-            divRules[div.id] = rules
-        }
-
         val overrides = HashMap<Int, String>()
         val promotedToUserDiv = mutableListOf<String>()
         val relegatedFromUserDiv = mutableListOf<String>()
@@ -163,9 +157,21 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
         var userRelegated = false
         var userNewDivId = userDivId
 
-        for (i in 0 until nationDivisions.size - 1) {
-            val upper = nationDivisions[i]
-            val lower = nationDivisions[i + 1]
+        for (nc in allRolloverNations) {
+            val nationDivisions = WorldCatalog.divisionsForNation(nc, includeExtra = true).sortedBy { it.tier }
+            for (div in nationDivisions) {
+                val st = leagueEngine.loadOrCreateDivision(div.id, completedSeasonYear, CareerWorldDb.TIER_FIRST)
+                leagueEngine.finishRemainingFixtures(st)
+                val rules = CalendarDataRepository.getLeagueRules(context, div.id, div.nameVi, div.tier, st.clubIds.size)
+                val table = leagueEngine.computeStandings(st, rules)
+                divStates[div.id] = st
+                divStandings[div.id] = table
+                divRules[div.id] = rules
+            }
+
+            for (i in 0 until nationDivisions.size - 1) {
+                val upper = nationDivisions[i]
+                val lower = nationDivisions[i + 1]
             if (lower.tier != upper.tier + 1) continue
             val upperTable = divStandings[upper.id].orEmpty()
             val lowerTable = divStandings[lower.id].orEmpty()
@@ -211,6 +217,7 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
                     userPromoted = true
                     userNewDivId = upper.id
                 }
+            }
             }
         }
 
@@ -337,27 +344,52 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
         userClubId: Int,
         currentYear: Int,
         currentEpochDay: Int,
-        inboxState: CareerInboxState
+        inboxState: CareerInboxState,
+        loadedDivisionIds: List<String> = emptyList()
     ) {
         val transferEngine = TransferAiEngine(context, careerId)
         val playerState = PlayerStateStore(context, careerId)
         val rng = Random(currentYear.toLong() * 31337L + userClubId.toLong())
 
+        // Return all expired loans (AI & User) back to their parent clubs symmetrically
+        val expiredLoans = CareerWorldDb.getExpiredLoans(context, careerId, currentYear, 6)
+        var returnedLoansCount = 0
+        for (loan in expiredLoans) {
+            val p = PlayerDatabase.getPlayersByIds(context, listOf(loan.personId)).firstOrNull()
+            if (p != null && p.clubId == loan.loanClubId) {
+                val existingEnd = PlayerDatabase.getPlayerContractEnd(context, p.id).ifBlank { "${currentYear + 2}-06-30" }
+                CareerWorldDb.applyPlayerTransfer(
+                    context = context,
+                    careerId = careerId,
+                    personId = p.id,
+                    newClubId = loan.parentClubId,
+                    newCa = p.ca,
+                    newPa = p.pa,
+                    newWage = p.wage,
+                    newValue = p.value,
+                    newContractEnd = existingEnd,
+                    squadTier = CareerWorldDb.TIER_FIRST
+                )
+                returnedLoansCount++
+            }
+            CareerWorldDb.removeActiveLoan(context, careerId, loan.personId)
+        }
+
         val userClub = WorldCatalog.clubById("c_$userClubId")
         val userDiv = userClub?.let { WorldCatalog.divisionById(it.divisionId) }
-        val nationDivs = userDiv?.let { WorldCatalog.divisionsForNation(it.nationCode, includeExtra = false) }.orEmpty()
-        val otherTopDivs = WorldCatalog.divisions.filter { it.tier == 1 && it.nationCode != userDiv?.nationCode }.take(4)
         val targetClubIds = LinkedHashSet<Int>()
-        targetClubIds.add(userClubId)
-        userClub?.let { WorldCatalog.clubsForDivision(it.divisionId) }.orEmpty()
-            .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
-            .forEach { targetClubIds.add(it) }
-        for (d in (nationDivs + otherTopDivs)) {
-            if (targetClubIds.size >= 48) break
-            WorldCatalog.clubsForDivision(d.id)
+        if (userClubId > 0) targetClubIds.add(userClubId)
+        val effectiveDivIds = if (loadedDivisionIds.isNotEmpty()) {
+            loadedDivisionIds
+        } else {
+            val nationDivs = userDiv?.let { WorldCatalog.divisionsForNation(it.nationCode, includeExtra = false) }.orEmpty()
+            (listOfNotNull(userDiv?.id) + nationDivs.map { it.id }).distinct()
+        }
+        for (divId in effectiveDivIds) {
+            WorldCatalog.clubsForDivision(divId)
                 .mapNotNull { it.id.removePrefix("c_").toIntOrNull() }
-                .take(8)
-                .forEach { if (targetClubIds.size < 48) targetClubIds.add(it) }
+                .filter { it > 0 }
+                .forEach { targetClubIds.add(it) }
         }
 
         var expiredCount = 0
@@ -412,11 +444,11 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
                 }
             }
 
-            if (isUser) {
-                for (p in u18) {
-                    val age = (currentYear - p.birthYear).coerceIn(15, 50)
-                    if (age >= 19 && !playerState.isReleased(p.id)) {
-                        CareerWorldDb.setPlayerSquadTier(context, careerId, p.id, CareerWorldDb.TIER_U21)
+            for (p in u18) {
+                val age = (currentYear - p.birthYear).coerceIn(15, 50)
+                if (age >= 19 && !playerState.isReleased(p.id)) {
+                    CareerWorldDb.setPlayerSquadTier(context, careerId, p.id, CareerWorldDb.TIER_U21)
+                    if (isUser) {
                         graduatedCount++
                         userGraduatedNames.add("${p.displayName} ($age tuổi)")
                     }
@@ -446,7 +478,7 @@ class SeasonRolloverEngine(private val context: Context, private val careerId: S
                 if (userGraduatedNames.isNotEmpty()) {
                     append("• Đôn cầu thủ trẻ U18 lên đội U21 (${userGraduatedNames.size}): ${userGraduatedNames.joinToString(", ")}.\n")
                 }
-                append("\nToàn giải ghi nhận $retiredCount cầu thủ giải nghệ và $expiredCount cầu thủ hết hạn hợp đồng trở thành cầu thủ tự do.")
+                append("\nToàn thế giới ghi nhận $retiredCount cầu thủ giải nghệ, $expiredCount cầu thủ hết hợp đồng tự do và $returnedLoansCount cầu thủ cho mượn trở về CLB chủ quản.")
             }
             val item = CareerNewsItem(
                 id = inboxState.nextNewsId++,

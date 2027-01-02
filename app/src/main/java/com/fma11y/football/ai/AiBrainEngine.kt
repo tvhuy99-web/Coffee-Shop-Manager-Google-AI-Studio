@@ -364,7 +364,8 @@ class AiBrainEngine(private val context: Context, private val careerId: String) 
             defTarget = blueprint.defTarget,
             midTarget = blueprint.midTarget,
             fwdTarget = blueprint.fwdTarget,
-            youthTrust = managerDna.youthTrust
+            youthTrust = managerDna.youthTrust,
+            currentMonth = currentMonth
         )
         val schedule = analyzeScheduleHorizon(clubId, currentMonth, currentDay, currentEpochDay, seasonState)
         val firstTeam = PlayerDatabase.getSquadForClubByTier(context, clubId, CareerWorldDb.TIER_FIRST)
