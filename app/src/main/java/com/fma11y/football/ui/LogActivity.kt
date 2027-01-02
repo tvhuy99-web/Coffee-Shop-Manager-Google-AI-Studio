@@ -86,7 +86,7 @@ class LogActivity : BaseScreenActivity() {
         val sizeKb = String.format(Locale.US, "%.1f KB", st.sizeBytes / 1024.0)
         val statusBody = buildString {
             append("Trạng thái: $stateLabel\n")
-            append("Tổng số dòng: ${st.lineCount} ($sizeKb)\n")
+            append("Tổng số dòng: ${st.lineCount} • ${String.format(Locale.US, "%,d", st.charCount)} / 500,000 ký tự ($sizeKb)\n")
             append("Crash: ${st.crashCount} • Lỗi: ${st.errorCount} • Cảnh báo: ${st.warnCount} • Thông số đo: ${st.metricCount}")
         }
         statusCard.text = "${getString(R.string.log_status_title)}\n$statusBody"

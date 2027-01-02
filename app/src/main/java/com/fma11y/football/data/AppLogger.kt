@@ -24,19 +24,24 @@ data class LogStats(
     val errorCount: Int,
     val warnCount: Int,
     val metricCount: Int,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val charCount: Int = 0
 )
 
 object AppLogger {
     private const val PREFS_NAME = "fm_a11y_logger_prefs"
     private const val KEY_ENABLED = "logging_enabled"
+    private const val KEY_PRESERVE_NEXT_LAUNCH = "preserve_log_next_launch"
     private const val LOG_DIR = "logs"
     private const val LOG_FILE = "fm_a11y.log"
-    private const val MAX_FILE_BYTES = 2L * 1024L * 1024L
-    private const val TRIM_KEEP_BYTES = 1024L * 1024L
+    const val MAX_CHARS = 500_000
 
     private val lock = Any()
     private val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    private val memoryBuffer = StringBuilder()
+
+    @Volatile
+    private var dirty: Boolean = false
 
     @Volatile
     private var enabled: Boolean = false
@@ -55,6 +60,21 @@ object AppLogger {
         appContext = app
         val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         enabled = prefs.getBoolean(KEY_ENABLED, false)
+        val preserve = prefs.getBoolean(KEY_PRESERVE_NEXT_LAUNCH, false)
+        synchronized(lock) {
+            memoryBuffer.setLength(0)
+            val f = logFile(app)
+            if (preserve && f.exists()) {
+                val restored = runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
+                memoryBuffer.append(trimToMaxChars(restored, MAX_CHARS))
+                dirty = false
+                prefs.edit().putBoolean(KEY_PRESERVE_NEXT_LAUNCH, false).apply()
+            } else {
+                if (f.exists()) runCatching { f.delete() }
+                dirty = false
+                if (preserve) prefs.edit().putBoolean(KEY_PRESERVE_NEXT_LAUNCH, false).apply()
+            }
+        }
         installCrashHandler()
         if (enabled) {
             writeRawLine("INFO", "APP", "SESSION_START | ${buildCompactHeader(app)}", syncDisk = false)
@@ -112,6 +132,7 @@ object AppLogger {
         } else {
             "$message | thread=${Thread.currentThread().name} | screen=$lastScreen"
         }
+        markPreserveOnNextLaunch()
         writeRawLine("ERROR", tag, full, syncDisk = true)
     }
 
@@ -154,9 +175,35 @@ object AppLogger {
         val app = context.applicationContext
         appContext = app
         synchronized(lock) {
+            memoryBuffer.setLength(0)
+            dirty = false
+            app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_PRESERVE_NEXT_LAUNCH, false)
+                .apply()
             val f = logFile(app)
             if (f.exists()) {
                 f.delete()
+            }
+        }
+    }
+
+    fun flushToDisk(syncDisk: Boolean = false) {
+        val app = appContext ?: return
+        synchronized(lock) {
+            if (!dirty) return
+            runCatching {
+                val f = logFile(app)
+                f.parentFile?.mkdirs()
+                val text = memoryBuffer.toString()
+                FileOutputStream(f, false).use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                    if (syncDisk) {
+                        out.flush()
+                        runCatching { out.fd.sync() }
+                    }
+                }
+                dirty = false
             }
         }
     }
@@ -165,6 +212,7 @@ object AppLogger {
         val app = context.applicationContext
         appContext = app
         synchronized(lock) {
+            if (memoryBuffer.isNotEmpty()) return memoryBuffer.toString()
             val f = logFile(app)
             if (!f.exists()) return ""
             return runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
@@ -182,32 +230,28 @@ object AppLogger {
     fun stats(context: Context): LogStats {
         val app = context.applicationContext
         appContext = app
-        synchronized(lock) {
-            val f = logFile(app)
-            if (!f.exists()) {
-                return LogStats(enabled, 0, 0, 0, 0, 0, 0L)
-            }
-            val size = f.length()
-            var lines = 0
-            var crashes = 0
-            var errors = 0
-            var warns = 0
-            var metrics = 0
-            runCatching {
-                f.useLines { seq ->
-                    seq.forEach { line ->
-                        lines++
-                        when {
-                            line.contains(" | CRASH | ") -> crashes++
-                            line.contains(" | ERROR | ") -> errors++
-                            line.contains(" | WARN | ") -> warns++
-                            line.contains(" | METRIC | ") -> metrics++
-                        }
-                    }
+        val text = readAll(app)
+        if (text.isEmpty()) {
+            return LogStats(enabled, 0, 0, 0, 0, 0, 0L, 0)
+        }
+        val size = text.toByteArray(Charsets.UTF_8).size.toLong()
+        var lines = 0
+        var crashes = 0
+        var errors = 0
+        var warns = 0
+        var metrics = 0
+        text.lineSequence().forEach { line ->
+            if (line.isNotEmpty()) {
+                lines++
+                when {
+                    line.contains(" | CRASH | ") -> crashes++
+                    line.contains(" | ERROR | ") -> errors++
+                    line.contains(" | WARN | ") -> warns++
+                    line.contains(" | METRIC | ") -> metrics++
                 }
             }
-            return LogStats(enabled, lines, crashes, errors, warns, metrics, size)
         }
+        return LogStats(enabled, lines, crashes, errors, warns, metrics, size, text.length)
     }
 
     fun buildFullDiagnosticReport(context: Context): String {
@@ -334,6 +378,7 @@ object AppLogger {
                     val maxMb = rt.maxMemory() / (1024L * 1024L)
                     val sw = StringWriter()
                     throwable.printStackTrace(PrintWriter(sw))
+                    markPreserveOnNextLaunch()
                     writeRawLine(
                         "CRASH",
                         "UNCAUGHT",
@@ -357,40 +402,44 @@ object AppLogger {
         return "app=$ver device=${Build.MANUFACTURER} ${Build.MODEL} android=${Build.VERSION.RELEASE}(SDK${Build.VERSION.SDK_INT}) abi=$abis rust=$rustReady(v$proto)"
     }
 
+    private fun markPreserveOnNextLaunch() {
+        val app = appContext ?: return
+        runCatching {
+            app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_PRESERVE_NEXT_LAUNCH, true)
+                .commit()
+        }
+    }
+
     private fun writeRawLine(level: String, tag: String, message: String, syncDisk: Boolean) {
         if (!enabled) return
-        val app = appContext ?: return
         synchronized(lock) {
             if (!enabled) return
-            runCatching {
-                val f = logFile(app)
-                f.parentFile?.mkdirs()
-                if (f.exists() && f.length() > MAX_FILE_BYTES) {
-                    trimLogFile(f)
-                }
-                val ts = synchronized(dateFmt) { dateFmt.format(Date()) }
-                val line = "$ts | $level | $tag | $message\n"
-                FileOutputStream(f, true).use { out ->
-                    out.write(line.toByteArray(Charsets.UTF_8))
-                    if (syncDisk) {
-                        out.flush()
-                        runCatching { out.fd.sync() }
-                    }
-                }
+            val ts = synchronized(dateFmt) { dateFmt.format(Date()) }
+            val line = "$ts | $level | $tag | $message\n"
+            memoryBuffer.append(line)
+            if (memoryBuffer.length > MAX_CHARS) {
+                val trimmed = trimToMaxChars(memoryBuffer.toString(), MAX_CHARS)
+                memoryBuffer.setLength(0)
+                memoryBuffer.append(trimmed)
+            }
+            dirty = true
+            if (syncDisk) {
+                flushToDisk(syncDisk = true)
             }
         }
     }
 
-    private fun trimLogFile(file: File) {
-        val bytes = file.readBytes()
-        if (bytes.size <= TRIM_KEEP_BYTES) return
-        val start = (bytes.size - TRIM_KEEP_BYTES.toInt()).coerceAtLeast(0)
-        var newlineIdx = start
-        while (newlineIdx < bytes.size && bytes[newlineIdx] != '\n'.code.toByte()) {
-            newlineIdx++
+    internal fun trimToMaxChars(text: String, maxChars: Int = MAX_CHARS): String {
+        if (text.length <= maxChars) return text
+        val start = (text.length - maxChars).coerceAtLeast(0)
+        val nl = text.indexOf('\n', start)
+        return if (nl >= 0 && nl + 1 < text.length) {
+            text.substring(nl + 1)
+        } else {
+            text.substring(start)
         }
-        val sliceStart = if (newlineIdx + 1 < bytes.size) newlineIdx + 1 else start
-        file.writeBytes(bytes.copyOfRange(sliceStart, bytes.size))
     }
 
     private fun logFile(app: Context): File = File(File(app.filesDir, LOG_DIR), LOG_FILE)

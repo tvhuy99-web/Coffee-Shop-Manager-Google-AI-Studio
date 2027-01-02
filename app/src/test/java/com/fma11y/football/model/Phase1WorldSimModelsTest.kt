@@ -1,5 +1,6 @@
 package com.fma11y.football.model
 
+import com.fma11y.football.data.AppLogger
 import com.fma11y.football.data.AttendedFixtureRecord
 import com.fma11y.football.data.CareerWorldDb
 import com.fma11y.football.data.MatchSnapshotRecord
@@ -80,5 +81,17 @@ class Phase1WorldSimModelsTest {
         assertTrue(attended.knockout)
         assertEquals("DOMESTIC_CUP", attended.competitionType)
         assertEquals(CareerWorldDb.TIER_U21, attended.squadTier)
+    }
+
+    @Test
+    fun appLogger_trimToMaxChars_keepsRecentCompleteLinesUnderLimit() {
+        val sb = StringBuilder()
+        for (i in 1..200) {
+            sb.append("line-$i-payload-0123456789\n")
+        }
+        val trimmed = AppLogger.trimToMaxChars(sb.toString(), maxChars = 500)
+        assertTrue(trimmed.length <= 500)
+        assertTrue(trimmed.contains("line-200-payload-0123456789"))
+        assertFalse(trimmed.contains("line-1-payload-0123456789"))
     }
 }

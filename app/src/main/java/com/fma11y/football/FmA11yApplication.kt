@@ -36,13 +36,20 @@ class FmA11yApplication : Application() {
                 AppLogger.screen("PAUSE", activity.javaClass.simpleName)
             }
 
-            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {
+                if (AppLogger.isEnabled()) {
+                    AppLogger.flushToDisk(syncDisk = false)
+                }
+            }
 
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
 
             override fun onActivityDestroyed(activity: Activity) {
                 if (!AppLogger.isEnabled()) return
                 AppLogger.screen("DESTROY", activity.javaClass.simpleName, "finishing=${activity.isFinishing}")
+                if (activity.isFinishing) {
+                    AppLogger.flushToDisk(syncDisk = false)
+                }
             }
         })
     }
