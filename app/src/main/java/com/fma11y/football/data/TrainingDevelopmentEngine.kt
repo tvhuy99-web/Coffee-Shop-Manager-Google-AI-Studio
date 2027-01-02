@@ -156,7 +156,9 @@ class TrainingDevelopmentEngine(private val context: Context, private val career
         }
         val (_, facility) = PlayerDatabase.getClubMeta(context, clubId)
         val avgCoachCa = if (coaches.isNotEmpty()) coaches.map { it.ca }.average() else 90.0
-        val coachPart = ((avgCoachCa - 60.0) / 36.0).coerceIn(0.6, 3.0)
+        val areaCats = StaffManagementEngine(context, careerId).computeCoachingCategories(clubId)
+        val areaStars = if (areaCats.isNotEmpty()) areaCats.map { it.stars }.average() else 2.0
+        val coachPart = (((avgCoachCa - 60.0) / 36.0).coerceIn(0.6, 3.0) * 0.55 + (areaStars * 0.6).coerceIn(0.6, 3.0) * 0.45)
         val facPart = (facility / 10.0).coerceIn(0.4, 2.0)
         val stars = ((coachPart + facPart) * 2.0).roundToInt() / 2.0
         val clamped = stars.coerceIn(1.0, 5.0)

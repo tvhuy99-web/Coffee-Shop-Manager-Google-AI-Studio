@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "limitsByReputation": [
+    {
+      "tier": "ELITE",
+      "minReputation": 7500,
+      "maxAssistant": 2,
+      "maxDof": 1,
+      "maxCoach": 8,
+      "maxScout": 8,
+      "maxPhysio": 4
+    },
+    {
+      "tier": "TOP",
+      "minReputation": 5800,
+      "maxAssistant": 1,
+      "maxDof": 1,
+      "maxCoach": 6,
+      "maxScout": 6,
+      "maxPhysio": 3
+    },
+    {
+      "tier": "MID",
+      "minReputation": 3800,
+      "maxAssistant": 1,
+      "maxDof": 1,
+      "maxCoach": 4,
+      "maxScout": 4,
+      "maxPhysio": 2
+    },
+    {
+      "tier": "LOWER",
+      "minReputation": 0,
+      "maxAssistant": 1,
+      "maxDof": 1,
+      "maxCoach": 3,
+      "maxScout": 2,
+      "maxPhysio": 1
+    }
+  ],
+  "compensationWeeks": 26,
+  "severanceWeeks": 16,
+  "advertResolveDays": 6,
+  "workloadLightPlayersPerCoach": 7.0,
+  "workloadHeavyPlayersPerCoach": 12.0
+}

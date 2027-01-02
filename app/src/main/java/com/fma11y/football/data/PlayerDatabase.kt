@@ -8,6 +8,9 @@ import com.fma11y.football.model.PlayerDbStats
 import com.fma11y.football.model.PlayerDetail
 import com.fma11y.football.model.PlayerSummary
 import com.fma11y.football.model.PositionFormatter
+import com.fma11y.football.model.StaffAttributes12
+import com.fma11y.football.model.StaffProfile
+import com.fma11y.football.model.StaffRoleCategory
 import com.fma11y.football.model.StaffSummary
 import java.io.File
 import java.io.FileOutputStream
@@ -738,5 +741,229 @@ object PlayerDatabase {
             }.onFailure { AppLogger.e("DB", "getPlayersByIds failed", it) }
         }
         return playerIds.mapNotNull { byId[it] }
+    }
+
+    fun computeStaffAttributes12(staffId: Int, jobCode: String, ca: Int, pa: Int, rep: Int): StaffAttributes12 {
+        val base = ((ca.coerceIn(40, 200) - 30) / 8.5).toInt().coerceIn(4, 18)
+        val rng = kotlin.random.Random(staffId.toLong() * 31337L xor jobCode.hashCode().toLong())
+        fun roll(bonus: Int): Int = (base + bonus + rng.nextInt(-2, 3)).coerceIn(1, 20)
+        val j = jobCode.lowercase()
+        val isGk = j.contains("coach") && (staffId % 6 == 0)
+        val isFit = j.contains("coach") && (staffId % 6 == 1)
+        val isScout = j.contains("scout")
+        val isPhysio = j.contains("physio")
+        val isAsst = j.contains("assistant")
+        val isDof = j.contains("director") || j.contains("general_manager")
+        return StaffAttributes12(
+            attacking = roll(if (j.contains("coach") || isAsst) 2 else -3),
+            defending = roll(if (j.contains("coach") || isAsst) 2 else -3),
+            technical = roll(if (j.contains("coach")) 2 else -2),
+            tactical = roll(if (isAsst || j.contains("coach") || j.contains("manager")) 2 else -2),
+            goalkeeping = roll(if (isGk) 4 else -5),
+            fitness = roll(if (isFit || isPhysio) 3 else -3),
+            youngsters = roll(if (j.contains("coach") || isDof) 2 else -1),
+            jpa = roll(if (isScout || isDof || isAsst) 3 else -2),
+            jpp = roll(if (isScout || isDof) 3 else -2),
+            physio = roll(if (isPhysio) 5 else -6),
+            manManagement = roll(if (isAsst || isDof || j.contains("manager")) 3 else -1),
+            motivating = roll(if (isAsst || j.contains("coach") || j.contains("manager")) 2 else -2)
+        )
+    }
+
+    fun getClubStaffProfiles(context: Context, clubId: Int): List<StaffProfile> {
+        val database = ensureReady(context)
+        val povMap = CareerWorldDb.loadPersonOverridesMap()
+        val list = mutableListOf<StaffProfile>()
+        val seen = HashSet<Int>()
+        WorldCatalog.ensureLoaded(context)
+
+        fun buildProfile(
+            id: Int,
+            firstName: String,
+            secondName: String,
+            commonName: String,
+            birthYear: Int,
+            nationId: Int,
+            effClubId: Int,
+            effJob: String,
+            ca: Int,
+            pa: Int,
+            rep: Int,
+            effWage: Int,
+            effContractEnd: String
+        ): StaffProfile {
+            val full = if (commonName.isNotBlank()) commonName else "$firstName $secondName".trim()
+            val cName = if (effClubId > 0) WorldCatalog.clubNameByIntId(effClubId) else "Tự do"
+            return StaffProfile(
+                id = id,
+                displayName = full,
+                birthYear = birthYear,
+                nationId = nationId,
+                clubId = effClubId,
+                clubName = cName,
+                jobCode = effJob,
+                jobVi = PositionFormatter.formatJobVi(effJob),
+                roleCategory = StaffRoleCategory.fromJobCode(effJob),
+                ca = ca,
+                pa = pa,
+                rep = rep,
+                wage = effWage,
+                contractEnd = effContractEnd,
+                attrs = computeStaffAttributes12(id, effJob, ca, pa, rep)
+            )
+        }
+
+        runCatching {
+            database.rawQuery(
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, pa, rep, wage, contract_end FROM people WHERE club_id = ? AND is_staff = 1 ORDER BY ca DESC",
+                arrayOf(clubId.toString())
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getInt(0)
+                    val pov = povMap[id]
+                    if (pov != null && (pov.retired || pov.clubId != clubId)) continue
+                    val effJob = pov?.job?.takeIf { it.isNotBlank() } ?: (c.getString(7) ?: "coach")
+                    val effWage = if (pov != null && pov.wage > 0) pov.wage else c.getInt(11)
+                    val effEnd = pov?.contractEnd?.takeIf { it.isNotBlank() } ?: (c.getString(12) ?: "")
+                    seen.add(id)
+                    list.add(
+                        buildProfile(
+                            id, c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "",
+                            c.getInt(4), c.getInt(5), clubId, effJob,
+                            pov?.ca ?: c.getInt(8), pov?.pa ?: c.getInt(9), c.getInt(10), effWage, effEnd
+                        )
+                    )
+                }
+            }
+        }
+
+        val incomingIds = povMap.values
+            .filter { !it.retired && it.isStaff && it.clubId == clubId && it.personId !in seen }
+            .map { it.personId }
+        if (incomingIds.isNotEmpty()) {
+            val ph = incomingIds.joinToString(",") { "?" }
+            runCatching {
+                database.rawQuery(
+                    "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, pa, rep, wage, contract_end FROM people WHERE id IN ($ph)",
+                    incomingIds.map { it.toString() }.toTypedArray()
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getInt(0)
+                        val pov = povMap[id] ?: continue
+                        val effJob = pov.job.takeIf { it.isNotBlank() } ?: (c.getString(7) ?: "coach")
+                        val effWage = if (pov.wage > 0) pov.wage else c.getInt(11)
+                        val effEnd = pov.contractEnd.takeIf { it.isNotBlank() } ?: (c.getString(12) ?: "")
+                        list.add(
+                            buildProfile(
+                                id, c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "",
+                                c.getInt(4), c.getInt(5), clubId, effJob,
+                                pov.ca, pov.pa, c.getInt(10), effWage, effEnd
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return list.sortedWith(compareByDescending<StaffProfile> { it.ca }.thenBy { it.displayName })
+    }
+
+    fun getStaffProfileById(context: Context, staffId: Int): StaffProfile? {
+        val database = ensureReady(context)
+        val pov = CareerWorldDb.getPersonOverride(staffId)
+        WorldCatalog.ensureLoaded(context)
+        return runCatching {
+            database.rawQuery(
+                "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, pa, rep, wage, contract_end FROM people WHERE id = ? LIMIT 1",
+                arrayOf(staffId.toString())
+            ).use { c ->
+                if (!c.moveToFirst()) return@use null
+                val effClub = pov?.clubId ?: c.getInt(6)
+                val effJob = pov?.job?.takeIf { it.isNotBlank() } ?: (c.getString(7) ?: "coach")
+                val effWage = if (pov != null && pov.wage > 0) pov.wage else c.getInt(11)
+                val effEnd = pov?.contractEnd?.takeIf { it.isNotBlank() } ?: (c.getString(12) ?: "")
+                val common = c.getString(3) ?: ""
+                val full = if (common.isNotBlank()) common else "${c.getString(1) ?: ""} ${c.getString(2) ?: ""}".trim()
+                val cName = if (effClub > 0) WorldCatalog.clubNameByIntId(effClub) else "Tự do"
+                StaffProfile(
+                    id = staffId,
+                    displayName = full,
+                    birthYear = c.getInt(4),
+                    nationId = c.getInt(5),
+                    clubId = effClub,
+                    clubName = cName,
+                    jobCode = effJob,
+                    jobVi = PositionFormatter.formatJobVi(effJob),
+                    roleCategory = StaffRoleCategory.fromJobCode(effJob),
+                    ca = pov?.ca ?: c.getInt(8),
+                    pa = pov?.pa ?: c.getInt(9),
+                    rep = c.getInt(10),
+                    wage = effWage,
+                    contractEnd = effEnd,
+                    attrs = computeStaffAttributes12(staffId, effJob, pov?.ca ?: c.getInt(8), pov?.pa ?: c.getInt(9), c.getInt(10))
+                )
+            }
+        }.getOrNull()
+    }
+
+    fun searchStaffMarket(
+        context: Context,
+        roleCategory: StaffRoleCategory?,
+        freeAgentOnly: Boolean,
+        excludeClubId: Int = -1,
+        maxCa: Int = 200,
+        limit: Int = 50
+    ): List<StaffProfile> {
+        val database = ensureReady(context)
+        val povMap = CareerWorldDb.loadPersonOverridesMap()
+        WorldCatalog.ensureLoaded(context)
+        val list = mutableListOf<StaffProfile>()
+        val jobFilterSql = when (roleCategory) {
+            StaffRoleCategory.ASSISTANT -> "AND lower(job) = 'assistant_manager'"
+            StaffRoleCategory.COACH -> "AND lower(job) IN ('coach', 'player_coach')"
+            StaffRoleCategory.SCOUT -> "AND lower(job) = 'scout'"
+            StaffRoleCategory.PHYSIO -> "AND lower(job) = 'physio'"
+            StaffRoleCategory.DOF -> "AND lower(job) IN ('director_of_football', 'general_manager')"
+            null -> "AND lower(job) IN ('assistant_manager', 'coach', 'scout', 'physio', 'director_of_football')"
+        }
+        val clubFilterSql = if (freeAgentOnly) "AND club_id <= 0" else ""
+        val sql = "SELECT id, first_name, second_name, common_name, birth_year, nation_id, club_id, job, ca, pa, rep, wage, contract_end FROM people WHERE is_staff = 1 AND ca <= ? $jobFilterSql $clubFilterSql ORDER BY ca DESC, rep DESC LIMIT ?"
+        runCatching {
+            database.rawQuery(sql, arrayOf(maxCa.toString(), (limit * 2).toString())).use { c ->
+                while (c.moveToNext() && list.size < limit) {
+                    val id = c.getInt(0)
+                    val pov = povMap[id]
+                    if (pov != null && pov.retired) continue
+                    val effClub = pov?.clubId ?: c.getInt(6)
+                    if (effClub == excludeClubId && excludeClubId > 0) continue
+                    if (freeAgentOnly && effClub > 0) continue
+                    val effJob = pov?.job?.takeIf { it.isNotBlank() } ?: (c.getString(7) ?: "coach")
+                    val effWage = if (pov != null && pov.wage > 0) pov.wage else c.getInt(11)
+                    val effEnd = pov?.contractEnd?.takeIf { it.isNotBlank() } ?: (c.getString(12) ?: "")
+                    val common = c.getString(3) ?: ""
+                    val full = if (common.isNotBlank()) common else "${c.getString(1) ?: ""} ${c.getString(2) ?: ""}".trim()
+                    val cName = if (effClub > 0) WorldCatalog.clubNameByIntId(effClub) else "Tự do"
+                    list.add(
+                        StaffProfile(
+                            id = id,
+                            displayName = full,
+                            birthYear = c.getInt(4),
+                            nationId = c.getInt(5),
+                            clubId = effClub,
+                            clubName = cName,
+                            jobCode = effJob,
+                            jobVi = PositionFormatter.formatJobVi(effJob),
+                            roleCategory = StaffRoleCategory.fromJobCode(effJob),
+                            ca = pov?.ca ?: c.getInt(8),
+                            pa = pov?.pa ?: c.getInt(9),
+                            rep = c.getInt(10),
+                            wage = effWage,
+                            contractEnd = effEnd,
+                            attrs = computeStaffAttributes12(id, effJob, pov?.ca ?: c.getInt(8), pov?.pa ?: c.getInt(9), c.getInt(10))
+                        )
+                    )
+                }
+            }
+        }.onFailure { AppLogger.e("DB", "searchStaffMarket failed", it) }
+        return list
     }
 }

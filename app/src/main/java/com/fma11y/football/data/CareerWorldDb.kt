@@ -1587,7 +1587,8 @@ object CareerWorldDb {
         newClubId: Int,
         ca: Int,
         wage: Int,
-        job: String = "manager"
+        job: String = "manager",
+        contractEnd: String = ""
     ) {
         if (careerId.isBlank() || staffId <= 0) return
         val db = getWritableDb(context, careerId)
@@ -1604,7 +1605,7 @@ object CareerWorldDb {
                 person_id, club_id, ca, pa, wage, value, contract_end, retired, job, is_player, is_staff
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
-            arrayOf(staffId, newClubId, ca, ca, wage.coerceAtLeast(0), 0, "", 0, job, 0, 1)
+            arrayOf(staffId, newClubId, ca, ca, wage.coerceAtLeast(0), 0, contractEnd, 0, job, 0, 1)
         )
     }
 
